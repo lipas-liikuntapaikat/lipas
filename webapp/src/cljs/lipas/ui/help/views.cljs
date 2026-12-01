@@ -53,6 +53,7 @@
             ["@mui/material/useMediaQuery$default" :as useMediaQuery]
             ["react-markdown$default" :as ReactMarkdown]
             [clojure.string :as str]
+            [lipas.ui.components.text-fields :as tf]
             [lipas.ui.help.events :as events]
             [lipas.ui.help.subs :as subs]
             [lipas.ui.lazy :as lazy]
@@ -664,7 +665,8 @@
         :placeholder (tr :search/search)
         :value search-term
         :onChange #(==> [::events/set-search-term (.. % -target -value)])
-        :InputProps #js{:startAdornment
+        :InputProps #js{:inputComponent tf/patched-input
+                        :startAdornment
                         (r/as-element
                           [:> InputAdornment {:position "start"}
                            [:> SearchIcon {:fontSize "small"}]])}}]]
