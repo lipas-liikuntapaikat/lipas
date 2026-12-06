@@ -23,7 +23,11 @@
 (rf/reg-event-fx ::start-editing
   (fn [{:keys [db]} _]
     (let [geoms (-> db :loi :selected-loi :geometries)]
-      {:db (assoc-in db [:loi :view-mode] :editing)
+      ;; The edit starts from the saved LOI, as its geometry does: a
+      ;; discarded edit's values would come back otherwise.
+      {:db (-> db
+               (assoc-in [:loi :view-mode] :editing)
+               (assoc-in [:loi :editing] (get-in db [:loi :selected-loi])))
        :fx [[:dispatch [:lipas.ui.map.events/new-geom-drawn geoms]]]})))
 
 (rf/reg-event-db ::stop-editing
