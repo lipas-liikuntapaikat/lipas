@@ -3,6 +3,10 @@
             ["@mui/material/Card$default" :as Card]
             ["@mui/material/CardContent$default" :as CardContent]
             ["@mui/material/CardHeader$default" :as CardHeader]
+            ["@mui/material/Dialog$default" :as Dialog]
+            ["@mui/material/DialogActions$default" :as DialogActions]
+            ["@mui/material/DialogContent$default" :as DialogContent]
+            ["@mui/material/DialogTitle$default" :as DialogTitle]
             ["@mui/material/FormGroup$default" :as FormGroup]
             ["@mui/material/GridLegacy$default" :as Grid]
             ["@mui/material/Icon$default" :as Icon]
@@ -10,6 +14,7 @@
             ["@mui/material/Paper$default" :as Paper]
             ["@mui/material/Tab$default" :as Tab]
             ["@mui/material/Tabs$default" :as Tabs]
+            ["@mui/material/TextField$default" :as TextField]
             ["@mui/material/Tooltip$default" :as Tooltip]
             ["@mui/material/Typography$default" :as Typography]
             [lipas.schema.users :as users-schema]
@@ -20,7 +25,8 @@
             [lipas.ui.utils :refer [==>] :as utils]
             [malli.core :as m]
             [re-frame.core :as rf]
-            [reagent.core :as r]))
+            [reagent.core :as r]
+            [reagent.hooks :as hooks]))
 
 (defn set-field [& args]
   (==> [::events/set-field (butlast args) (last args)]))
@@ -28,27 +34,31 @@
 (defn clear-errors []
   (==> [::events/clear-errors]))
 
-(r/defc error-msg [{:keys [tr error]}]
-  (let [error (or (-> error :response :error)
-                  (-> error :response :type))]
-    [:> Grid {:container true
-              :spacing 1
-              :style {:margin-top "0.5em"}}
+(defn- error-text
+  "The words for a failed login request's `error`."
+  [tr error]
+  ;; NOTE: "user-not-found" / "email-not-found" used to be handled here,
+  ;; with a "register instead" button below. /actions/order-magic-link
+  ;; answers 200 for every address now — telling an anonymous caller
+  ;; whether an account exists was an enumeration oracle — so neither can
+  ;; occur. Removed rather than kept as dead code, so nobody reinstates the
+  ;; 404 to make the button reappear. Password login still returns
+  ;; "Not authorized" without distinguishing a bad password from an
+  ;; unknown user, which is the behaviour we want.
+  (case (or (-> error :response :error)
+            (-> error :response :type))
+    "Not authorized" (tr :login/bad-credentials)
+    (tr :error/unknown)))
 
-     ;; Error message
-     [:> Grid {:item true :xs 12}
-      [:> Typography {:color "error"}
-       ;; NOTE: "user-not-found" / "email-not-found" used to be handled here,
-       ;; with a "register instead" button below. /actions/order-magic-link
-       ;; answers 200 for every address now — telling an anonymous caller
-       ;; whether an account exists was an enumeration oracle — so neither can
-       ;; occur. Removed rather than kept as dead code, so nobody reinstates the
-       ;; 404 to make the button reappear. Password login still returns
-       ;; "Not authorized" without distinguishing a bad password from an
-       ;; unknown user, which is the behaviour we want.
-       (case error
-         "Not authorized" (tr :login/bad-credentials)
-         (tr :error/unknown))]]]))
+(r/defc error-msg [{:keys [tr error]}]
+  [:> Grid {:container true
+            :spacing 1
+            :style {:margin-top "0.5em"}}
+
+   ;; Error message
+   [:> Grid {:item true :xs 12}
+    [:> Typography {:color "error"}
+     (error-text tr error)]]])
 
 (r/defc magic-link-form [{:keys [tr]}]
   (let [form-data @(rf/subscribe [::subs/login-form])
@@ -219,3 +229,59 @@
       token (do (rf/dispatch [:lipas.ui.login.events/login-with-magic-link token]) nil)
       logged-in? (do (utils/navigate! (or comeback-path "/profiili")) nil)
       :else [login-panel {:tr tr}])))
+
+(r/defc relogin-dialog
+  "Asks a user whose session has died while editing to log in again: the
+   app stays as it is, edits included (::events/session-expired). A login
+   link logs in in another tab, which this one notices."
+  []
+  (let [tr                                  @(rf/subscribe [:lipas.ui.subs/translator])
+        {:keys [email in-progress? error]}  @(rf/subscribe [::subs/session-relogin])
+        link-ordered?                       @(rf/subscribe [::subs/magic-link-ordered?])
+        [password set-password!]            (hooks/use-state "")]
+    [:> Dialog {:open                    true
+                :on-close                #()
+                :disable-escape-key-down true
+                :full-width              true
+                :max-width               "xs"}
+     ;; A form with the account's name, so password managers fill it in
+     [:form {:on-submit (fn [e]
+                          (.preventDefault e)
+                          (==> [::events/submit-relogin password]))}
+      [:> DialogTitle (tr :login/session-expired-title)]
+      [:> DialogContent
+       [:> Typography {:variant "body2" :style {:margin-bottom "0.5em"}}
+        (tr :login/relogin-message)]
+       [:> TextField {:id            "relogin-email"
+                      :label         (tr :lipas.user/email)
+                      :value         (or email "")
+                      :auto-complete "username"
+                      :slotProps     #js {:input #js {:readOnly true}}
+                      :full-width    true
+                      :margin        "dense"}]
+       [:> TextField {:id            "relogin-password"
+                      :label         (tr :login/password)
+                      :type          "password"
+                      :value         password
+                      :auto-complete "current-password"
+                      :auto-focus    true
+                      :full-width    true
+                      :margin        "dense"
+                      :error         (some? error)
+                      :helper-text   (when error (error-text tr error))
+                      :on-change     #(set-password! (.. % -target -value))}]
+       (if link-ordered?
+         [:> Typography {:variant "body2" :style {:margin-top "1em"}}
+          (tr :login/magic-link-ordered) " " (tr :login/relogin-other-tab)]
+         [:> Button {:color    "secondary"
+                     :style    {:margin-top "0.5em"}
+                     :on-click #(==> [::events/order-magic-link {:email email}])}
+          (tr :login/order-magic-link)])]
+      [:> DialogActions
+       [:> Button {:on-click #(==> [::events/relogin-logout])}
+        (tr :login/logout-without-saving)]
+       [:> Button {:type     "submit"
+                   :variant  "contained"
+                   :color    "secondary"
+                   :disabled (or in-progress? (empty? password))}
+        (tr :login/login)]]]]))

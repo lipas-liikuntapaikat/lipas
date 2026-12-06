@@ -18,4 +18,8 @@
  :password "Lösenord",
  :session-expired "Din session har avslutats. Logga in igen.",
  :username "E-post / användarnamn",
- :username-example "paavo.paivittaja@kunta.fi"}
+ :username-example "paavo.paivittaja@kunta.fi",
+ :logout-without-saving "Logga ut utan att spara",
+ :relogin-message "Logga in igen för att fortsätta. Eventuella osparade ändringar finns kvar.",
+ :relogin-other-tab "När du har loggat in med länken kan du fortsätta i den här fliken.",
+ :session-expired-title "Din session har avslutats"}
