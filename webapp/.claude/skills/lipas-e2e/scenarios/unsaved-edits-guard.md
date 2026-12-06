@@ -2,8 +2,10 @@
 
 Verifies `lipas.ui.unsaved` + the router guard (`lipas.ui.routes`): Lipas asks
 before an open edit (site, new site, LOI, new LOI) is left by navigation,
-logout or exiting impersonation; the browser asks on reload, tab close and
-external links. Design and follow-ups: `docs/wip/unsaved-edits-guard.md`.
+Back/Forward (travelling, history unchanged), an assistant action, an
+external page, logout or exiting impersonation; the browser asks on reload
+and tab close; a dying session opens a login dialog instead of wiping the
+edit. Design and follow-ups: `docs/wip/unsaved-edits-guard.md`.
 
 This is a DOM-level scenario (dialogs, Back button, reload), so it runs in a
 fresh Playwright session, not through `cljs-eval`.
@@ -21,9 +23,24 @@ playwright-cli -s=unsaved open --config=.playwright/cli.config.json https://loca
 playwright-cli -s=unsaved run-code "$(sed '1,2d' .claude/skills/lipas-e2e/scenarios/unsaved-edits-guard.js)"
 ```
 
-It prints one `PASS`/`FAIL` line per check; `ERROR` means a step threw.
-S5 saves the site once (a new revision). The order matters: S12
-(impersonation) needs the admin session, and S9 logs out last.
+It prints one `PASS`/`FAIL` line per check (130 when all pass); `ERROR`
+means a step threw. S5 and S16a save the site (a new revision each). The
+order matters: S14 needs no LOI selected, the session scenarios (S16*) and
+S12 (impersonation) need the admin session, and S9 logs out last. S16* fake
+expired or forged tokens from a copy of the real login kept in
+`sessionStorage` (`__valid`), and log back in from it.
+
+The login dialog's password path needs the real password, which must not go
+into the script. Run it between commands, refs from a snapshot:
+
+```bash
+# with an edit open, expire the stored token (setToken('expired') in the
+# harness), press Save: the dialog "Istuntosi on päättynyt" opens
+playwright-cli -s=unsaved snapshot       # refs of "Salasana" and "Kirjaudu"
+(source ../.env.sh; playwright-cli -s=unsaved fill <password-ref> "$ADMIN_PASSWORD"; \
+ playwright-cli -s=unsaved click <kirjaudu-ref>)
+# the dialog closes and the stopped save writes its revision
+```
 
 The browser's own prompt (S4) can't run inside `run-code`, see below:
 
@@ -71,3 +88,18 @@ playwright-cli -s=unsaved dialog-dismiss  # stay: the edit must still be there
 - Dialog titles are uppercased by CSS: compare `innerText` case-insensitively.
 - An add without a type stays open when you come back to the map, so the
   "+" button isn't there.
+- A selected LOI stays selected when you go to the map list: the LOI panel
+  covers the list and its "+". Dispatch `[:lipas.ui.map.events/unselected]`.
+- **History at its limit.** Chrome keeps 50 entries; long runs reach it. Right
+  after a push there, `navigation.currentEntry.index` still counts the
+  dropped entry, so compare entries by key (the app does). The checks of
+  `idx`/`hlen` in S2 read them after things settle.
+- `navigation` is an own property of `window` (a global's attributes are):
+  to fake a browser without the Navigation API, keep its descriptor and put
+  it back (`delete` removes the API for the rest of the page).
+- `storage` events fire only in *other* documents of the origin: S16c/S16a
+  log in "in another tab" by setting local storage from a second page at
+  `https://localhost/favicon.ico` (same origin, no app to boot).
+- A password login takes over a second (bcrypt): wait for
+  `#relogin-password-helper-text`, not a fixed sleep.
+- The magic-link order is stubbed with `page.route`, or dev would send mail.

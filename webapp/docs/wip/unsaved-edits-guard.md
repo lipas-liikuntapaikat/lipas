@@ -1,18 +1,22 @@
-# Unsaved edits guard: v1 as built, and the follow-ups
+# Unsaved edits guard: as built, and the follow-ups
 
 Branch `feat/unsaved-edits-guard`. Lipas now asks before the user leaves an
 open edit in the map's forms (an existing sports site, a new site, an existing
-or new LOI) and loses it.
+or new LOI) and loses it. v1 plus follow-ups 1, 3 and 6 are built; 2, 4 and 5
+remain (end of this file).
 
-## v1: what it does
+## What it does
 
 | User action while editing | What happens |
 |---|---|
 | Menu link, a link in the page, any `::navigate` from code | Our dialog, before the URL changes |
-| Browser Back / Forward | The URL is put back, then our dialog |
+| Browser Back / Forward | The browser travels back to the shown page, our dialog; leaving travels on (history unchanged) |
+| An assistant action that leaves (not a map pan/zoom) | Our dialog; the action runs if the user leaves |
+| An external page opened from code (`navigate!` "https://…") | Our dialog (not the browser's too) |
 | Log out, exit impersonation (both reset app-db) | Our dialog |
-| Reload, close the tab, type an address, external link | The browser's own "Leave site?" prompt (its text can't be set) |
-| Save | Nothing asked (the save flow's own navigation is allowed) |
+| The session dies (expired token, 401) | A login dialog; the edits stay, a stopped Save carries on (see follow-up 3) |
+| Reload, close the tab, type an address, an `<a>` to another site | The browser's own "Leave site?" prompt (its text can't be set) |
+| Save, and a failed save returning to the site | Nothing asked (the save flow's own navigations) |
 | Map pan/zoom, tabs inside the form | Nothing asked (no navigation) |
 
 The dialog: **"Haluatko poistua tallentamatta?"** / "Jos poistut nyt,
@@ -53,45 +57,95 @@ ask) and then continues where the user was going.
   doesn't ask again), and the `beforeunload` listener. The listener exists only
   while there are unsaved edits (an app-db watch toggles it), because in
   Firefox any `beforeunload` listener keeps the page out of the back/forward
-  cache.
+  cache. `release-page!` drops it for a leave already agreed to.
 - `lipas.ui.routes`: `navigate!` (asks before the push), `on-navigate`
-  (Back/Forward: pushes the shown URL back, asks, then pushes the target),
-  reitit's `:ignore-anchor-click?` (internal `<a href>`s). Only a change of
-  *path* asks; another query string or fragment on the same page doesn't.
+  (Back/Forward, see follow-up 6), reitit's `:ignore-anchor-click?`
+  (internal `<a href>`s). Only a change of *path* asks; another query string
+  or fragment on the same page doesn't, and neither does the page of the
+  site whose edit is open (`edited-site-page?`: a failed save's
+  `on-failure-default` returns there; v1 asked "leave?" at that point and
+  left the user on the list with a hidden edit).
 - `navbar/logout!` and the impersonation banner: `leave-edits!` with
   `:discard? false`, because the session change resets app-db anyway.
 - `dialogs/confirmation-dialog`: new `:dismissible?` (Esc/outside click =
   cancel, cancel button focused); `::confirm-with` takes `:cancel-label`.
+- `assistant.events/::run-action`, `login.events/::session-expired`,
+  `interceptors/check-token`: follow-ups 3 and 6 below.
 
 ### Verified end to end (Playwright, local, 2026-12-06)
 
-All passed: menu link (keep / Esc / leave), focus on Keep editing, browser Back
-twice then leave (and Back afterwards doesn't ask), internal `<a>` click, reload
-and external link → native prompt (dismiss keeps the edit), the forms' Discard
-unchanged, reload after Discard doesn't prompt, Save doesn't ask (revision
-written), new site without type doesn't ask / with type asks, new LOI the same,
-existing LOI edit, logout (keep keeps the session, leave logs out),
-impersonation exit (keep / leave → /admin), sv and en texts. The harness is in
-`.claude/skills/lipas-e2e/scenarios/unsaved-edits-guard.md`.
+The harness `.claude/skills/lipas-e2e/scenarios/unsaved-edits-guard.{md,js}`:
+130 checks pass, also with the tab's history at Chrome's 50-entry limit. v1:
+menu link (keep / Esc / leave), focus on Keep editing, internal `<a>` click,
+reload → native prompt (dismiss keeps the edit), the forms' Discard
+unchanged, Save doesn't ask (revision written), new site / new LOI without a
+type don't ask and with one do, existing LOI edit, logout, impersonation
+exit, sv and en texts. Follow-ups: S2/S2b/S2c (Back and Forward travel, the
+fallback), S13 (LOI Discard), S14 (assistant), S15 (external page), S16a–e
+(session death), S17 (a failed save). The password path of the login dialog
+was run by hand (wrong password → error; right one → the stopped save wrote
+its revision).
 
-Known v1 limits: the shown URL is restored by pushing it again, not by
-travelling back. A blocked Back therefore leaves history as it was, but a
-blocked Forward adds one entry. Leaving after a blocked Back pushes the target
-as a new entry rather than going back, so a further Back returns to the (now
-unedited) site.
+## Follow-ups built (2026-12-06)
 
-## Follow-ups (proposed order)
+### 1. LOI Discard kept the discarded values (fixed)
 
-### 1. LOI Discard keeps the discarded values (existing bug, quick)
+`loi.events/::start-editing` now starts the edit from `[:loi :selected-loi]`,
+as it already did for the geometry. Before, Edit after Discard showed the
+discarded values.
 
-Verified: edit a LOI, change a field, Discard (confirm), press Edit again: the
-form shows the discarded value (`[:loi :editing]` is never reset;
-`loi.events/start-editing` doesn't copy `:selected-loi`). Re-showing the LOI
-(`select-loi`) resets it, which is why the guard's leave paths are fine.
+### 3. The session dying doesn't lose the edits
 
-Fix: in `loi.events/::discard-edits-confirmed` also
-`(assoc-in [:loi :editing] (get-in db [:loi :selected-loi]))` (or have
-`::start-editing` copy it). One event and a browser check.
+Paths that ended a session, all of them resetting app-db: `check-token` (an
+expired token on Save or the name check: dispatched `::logout`),
+`::refresh-login` finding the token expired (`::logout`), and any 401 (the
+global `::session-expiry` interceptor → `::session-expired`). Now all go to
+`login.events/::session-expired`, which:
+
+- with unsaved edits (and not impersonating) opens a login dialog
+  (`login.views/relogin-dialog`, `[:session-relogin]` in app-db) and keeps
+  app-db. `check-token` passes the event it stopped; those are made again
+  after the login, so a Save carries on. A stopped save hasn't started, so
+  `[:sports-sites :save-in-progress?]` is reset (the map's save sets it before
+  its request; otherwise the predicate would hide the edit).
+- The dialog: the account's email (read-only, for password managers), the
+  password, "send a login link" (the existing magic link), *Kirjaudu ulos
+  tallentamatta* and *Kirjaudu*. Not dismissible. The login is
+  `POST /actions/login` with the session's email; a wrong password shows the
+  login form's own error. A login in another tab (the magic link, or the
+  login page) resumes too: a `storage` listener, only while the dialog is up,
+  takes a login of the same user id with a live token from local storage.
+- without edits: as before (logout, or back to the admin when
+  impersonating), and the "Istuntosi on päättynyt" notification. New for the
+  check-token and refresh paths, which logged out silently.
+- Impersonation keeps the old behaviour (returns to the admin's session,
+  which resets app-db): an admin's test session, not a user's work.
+
+Texts: `:login/session-expired-title`, `:login/relogin-message` ("…Mahdolliset
+tallentamattomat muutoksesi säilyvät.", "any" as in the leave dialog),
+`:login/relogin-other-tab`, `:login/logout-without-saving`. Also fixed the en
+`:login/magic-link-ordered`, which said "Password".
+
+### 6. Polish
+
+- **Assistant**: `assistant.events/::run-action` no longer refuses with the
+  hard-coded Finnish notification while a form is open. An action other than
+  a map pan/zoom asks via `:lipas.ui.unsaved/ask-to-leave` and runs (and is
+  marked executed) only if the user leaves. An empty add form (no type, so
+  nothing to lose) is closed first so the map shows what the action shows.
+- **External pages from code** (`navigate!` with "http…"): our dialog, then
+  `unsaved/release-page!` drops the `beforeunload` listener so the browser
+  doesn't ask again. `tel:`/`mailto:` don't leave the page and don't ask.
+- **Back/Forward travel**: a blocked Back or Forward travels back to the
+  shown page's entry (`navigation.traverseTo`), and leaving travels on to the
+  target, so the history stays as it was. Entries are told apart by the
+  Navigation API's keys (reitit leaves `history.state` nil). Not by index:
+  right after a push at Chrome's 50-entry limit `currentEntry.index` still
+  counts the entry the push drops, and the delta then pointed past the end.
+  Without the Navigation API (older Firefox/Safari) it falls back to v1:
+  push the shown URL back, push the target on leaving.
+
+## Remaining follow-ups
 
 ### 2. Ask only when something actually changed
 
@@ -108,40 +162,25 @@ too).
   settings on the first field edit, so either take the snapshot *after*
   running it once, or leave `:ptv` out of the comparison when it only differs
   by those defaults.
-- LOI: compare `[:loi :editing]` with `[:loi :selected-loi]` (after follow-up 1).
+- LOI: compare `[:loi :editing]` with `[:loi :selected-loi]` (now that
+  follow-up 1 makes the edit start from it).
 - New site / LOI: keep "type chosen" as the threshold.
-- Then the dialog may state the fact: reword `:confirm/leave-unsaved-message`
+- Then the dialogs may state the fact: reword `:confirm/leave-unsaved-message`
   to "Sinulla on tallentamattomia muutoksia. Jos poistut nyt, ne menetetään."
-  (and sv/en).
+  (and sv/en), and `:login/relogin-message` likewise.
 - Test with generated edits (change then revert a field → not dirty;
   geometry vertex move → dirty), as a JVM test if the comparison lives in a
   cljc ns, plus a browser run.
 
-### 3. Don't lose the edit when the session dies
-
-Two forced logouts wipe app-db with no question:
-
-- `interceptors/check-token`: an expired token on Save dispatches `::logout`
-  (and clears the event queue). Rare thanks to the 15-minute
-  `refresh-login`, but it happens after sleep/hibernate longer than the token
-  lifetime.
-- Session expiry (`login/events.cljs`, `tokens_valid_from` → logout).
-
-Proposal: on these paths keep app-db, open a "Your session has expired: log in
-again to save" dialog with the login form, and after a successful login retry
-the save. Fallback if that's too big: stash the unsaved edits to localStorage
-before the reset and offer to restore them after login (see 4). Decide which
-with the PM.
-
 ### 4. Draft recovery from localStorage (larger, optional)
 
-Covers crashes, closed tabs that got past the prompt, and follow-up 3's
-fallback. Store `{lipas-id, base revision (:latest event-date), edit}` on
-change (throttled); on opening the site, offer "Restore unsaved changes from
-<time>?". If the site has a newer revision than the draft's base, say so and
-let the user choose; never merge silently. Clear the draft on Save/Discard.
-Needs care with GDPR-ish data in shared browsers (drafts are per-user: key by
-user id, clear on logout).
+Covers crashes and closed tabs that got past the prompt. Store
+`{lipas-id, base revision (:latest event-date), edit}` on change (throttled);
+on opening the site, offer "Restore unsaved changes from <time>?". If the
+site has a newer revision than the draft's base, say so and let the user
+choose; never merge silently. Clear the draft on Save/Discard. Needs care
+with GDPR-ish data in shared browsers (drafts are per-user: key by user id,
+clear on logout).
 
 ### 5. Other editable places
 
@@ -156,14 +195,10 @@ their discard events):
   state in r/atoms (those need a different hook, e.g. a registry the
   component sets while mounted).
 
-### 6. Smaller polish
+### Smaller ideas noticed on the way
 
-- The assistant's own guard (`assistant/events.cljs` `::run-action`) shows a
-  hard-coded Finnish notification "Sulje ensin muokkaustila…". Route its
-  navigations through `leave-edits!` instead (ask, then act), and the text
-  disappears.
-- Optional: use our dialog for external links too (today: the browser's
-  prompt). Must discard before `set! location` or the browser asks a second
-  time.
-- Optional: travel back on a confirmed Back instead of pushing the target
-  (keep an index in `history.state` to know the direction).
+- Tabs share one login in local storage but nothing else follows it: a login
+  or logout in one tab isn't seen by the others (outside the login dialog
+  above). A general `storage` sync would be its own change.
+- Navigating to the map list keeps a selected LOI selected, so the list (and
+  its "+") stays hidden behind the LOI panel (existing behaviour).

@@ -24,6 +24,10 @@ async page => {
       adding: !!gi('new-sports-site', 'adding?'),
       newType: c.pr_str(gi('new-sports-site', 'type')),
       loiMode: c.pr_str(gi('loi', 'view-mode')),
+      idx: window.navigation ? window.navigation.currentEntry.index : null,
+      hlen: history.length,
+      relogin: gi('session-relogin') != null,
+      saving: !!gi('sports-sites', 'save-in-progress?'),
     };
   }, SITE);
   const dispatchEdn = (edn) => page.evaluate((edn) => {
@@ -71,8 +75,78 @@ async page => {
     await page.waitForFunction(() => window.lipas && window.lipas.ui && window.lipas.ui.unsaved, null, { timeout: 20000 });
     await sleep(1500);
   };
+  // Session-death scenarios (S16) fake expired or forged tokens from a copy
+  // of the real login, kept in sessionStorage.
+  // login-data in local storage is EDN; the real one is kept in sessionStorage
+  const keepValidLogin = () => page.evaluate(() => {
+    if (!sessionStorage.getItem('__valid')) sessionStorage.setItem('__valid', localStorage.getItem(':login-data'));
+  });
+  const setToken = (mode) => page.evaluate((mode) => {
+    const c = window.cljs.core, k = c.keyword;
+    const valid = sessionStorage.getItem('__valid');
+    const m = window.cljs.reader.read_string(valid);
+    const [h, p, sig] = c.get(m, k('token')).split('.');
+    const b64d = (x) => atob(x.replace(/-/g, '+').replace(/_/g, '/'));
+    const b64e = (x) => btoa(x).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const payload = JSON.parse(b64d(p));
+    const now = Math.floor(Date.now() / 1000);
+    let token;
+    if (mode === 'expired') { payload.exp = now - 60; token = [h, b64e(JSON.stringify(payload)), sig].join('.'); }
+    if (mode === 'forged') { payload.exp = now + 3600; token = [h, b64e(JSON.stringify(payload)), sig].join('.'); }
+    localStorage.setItem(':login-data', c.pr_str(c.assoc(m, k('token'), token)));
+    if (mode === 'forged') {
+      const db = window.re_frame.db.app_db;
+      c.reset_BANG_(db, c.assoc_in(c.deref(db), c.PersistentVector.fromArray([k('user'), k('login'), k('token')], true), token));
+    }
+  }, mode);
+  const restoreLogin = async () => {
+    await page.evaluate(() => localStorage.setItem(':login-data', sessionStorage.getItem('__valid')));
+    await page.goto('https://localhost/liikuntapaikat');
+    await page.waitForFunction(() => window.lipas && window.lipas.ui && window.lipas.ui.unsaved, null, { timeout: 20000 });
+    await sleep(1500);
+  };
+  const latest = () => page.evaluate((site) => {
+    const c = window.cljs.core, k = c.keyword;
+    return c.pr_str(c.get_in(c.deref(window.re_frame.db.app_db), c.PersistentVector.fromArray([k('sports-sites'), site, k('latest')], true)));
+  }, SITE);
+  const notification = () => page.evaluate(() => {
+    const c = window.cljs.core;
+    return c.pr_str(c.get(c.deref(window.re_frame.db.app_db), c.keyword('active-notification')));
+  });
+  const loiState = () => page.evaluate(() => {
+    const c = window.cljs.core, k = c.keyword;
+    const db = c.deref(window.re_frame.db.app_db);
+    return { saved: c.get_in(db, c.PersistentVector.fromArray([k('loi'), k('selected-loi'), k('status')], true)),
+             editing: c.get_in(db, c.PersistentVector.fromArray([k('loi'), k('editing'), k('status')], true)) };
+  });
+  const runAction = (action) => page.evaluate((a) => {
+    const c = window.cljs.core;
+    const rf = window.re_frame.core;
+    const action = window.cljs.reader.read_string(a);
+    rf.dispatch(c.PersistentVector.fromArray([c.keyword('lipas.ui.assistant.events', 'receive-answer'),
+      c.hash_map(c.keyword('answer-md'), 'test', c.keyword('actions'), c.PersistentVector.fromArray([action], true))], true));
+    return new Promise(res => setTimeout(() => {
+      const db = c.deref(window.re_frame.db.app_db);
+      const n = c.count(c.get_in(db, c.PersistentVector.fromArray([c.keyword('assistant'), c.keyword('messages')], true)));
+      rf.dispatch(c.PersistentVector.fromArray([c.keyword('lipas.ui.assistant.events', 'run-action'), n - 1, 0, action], true));
+      res(n - 1);
+    }, 200));
+  }, action);
+  const executed = (i) => page.evaluate((i) => {
+    const c = window.cljs.core, k = c.keyword;
+    return !!c.get_in(c.deref(window.re_frame.db.app_db), c.PersistentVector.fromArray([k('assistant'), k('messages'), i, k('actions'), 0, k('executed?')], true));
+  }, i);
+  // another tab (same origin, no app) logs in: this one sees local storage change
+  const loginInOtherTab = async () => {
+    const valid = await page.evaluate(() => sessionStorage.getItem('__valid'));
+    const page2 = await page.context().newPage();
+    await page2.goto('https://localhost/favicon.ico');
+    await page2.evaluate((v) => localStorage.setItem(':login-data', v), valid);
+    await page2.close();
+  };
   try {
   await fresh();
+  await keepValidLogin();
 
   // S1: menu link while editing → our dialog; keep editing; Escape; leave
   await openSite();
@@ -106,28 +180,76 @@ async page => {
   s = await st();
   ok('S1 edit discarded, map mode reset', !s.editing && s.unsaved === 'nil' && s.mapMode === ':default' && !s.confirmation, s);
 
-  // S2: browser Back while editing
+  // S2: browser Back while editing: a blocked Back leaves the history as it
+  // was, a confirmed one travels back
   await page.evaluate(() => window.lipas.ui.routes.navigate_BANG_('/liikuntapaikat'));
   await until(s => s.path === '/liikuntapaikat');
   await openSite();
   ok('S2 edit mode starts', await startEdit());
-  await page.goBack();
+  const s0 = await st();
+  ok('S2 Navigation API index known', typeof s0.idx === 'number', s0);
+  await page.evaluate(() => history.back());
   ok('S2 dialog on Back', await dialogShown());
+  await sleep(300);
   s = await st();
-  ok('S2 URL restored, still editing', s.path === '/liikuntapaikat/' + SITE && s.editing, { ...s, href: page.url() });
+  ok('S2 back at the site, history unchanged', s.path === '/liikuntapaikat/' + SITE && s.editing && s.idx === s0.idx && s.hlen === s0.hlen, { s0, s });
   await dialog().getByRole('button', { name: /Jatka muokkaamista/i }).click();
   await dialogGone();
-  await page.goBack();
+  await page.evaluate(() => history.back());
   ok('S2 dialog on Back again', await dialogShown());
+  await sleep(300);
+  s = await st();
+  ok('S2 still no new entries', s.idx === s0.idx && s.hlen === s0.hlen, { s0, s });
   await dialog().getByRole('button', { name: /Poistu tallentamatta/i }).click();
   ok('S2 leave → map list', await until(s => s.path === '/liikuntapaikat' && s.unsaved === 'nil' && !s.confirmation));
   s = await st();
-  ok('S2 edit discarded', !s.editing && s.unsaved === 'nil' && s.mapMode === ':default', s);
-  await page.goBack();
-  await sleep(800);
-  ok('S2 Back after leaving: no dialog, site shown', !(await dialogShown(800)) && (await st()).path === '/liikuntapaikat/' + SITE, await st());
+  ok('S2 travelled back one entry', s.idx === s0.idx - 1 && s.hlen === s0.hlen && !s.editing && s.mapMode === ':default', { s0, s });
+  await page.evaluate(() => history.forward());
+  await sleep(1000);
+  s = await st();
+  ok('S2 Forward after leaving: the site, no dialog', !(await dialogShown(500)) && s.path === '/liikuntapaikat/' + SITE && s.idx === s0.idx, s);
+
+  // S2b: browser Forward while editing
+  await page.evaluate(() => window.lipas.ui.routes.navigate_BANG_('/tilastot'));
+  await until(s => s.path === '/tilastot');
+  await page.evaluate(() => history.back());
+  await until(s => s.path === '/liikuntapaikat/' + SITE);
+  await page.locator('button', { hasText: 'edit_icon' }).first().waitFor({ state: 'visible', timeout: 15000 });
+  ok('S2b edit mode starts', await startEdit());
+  const f0 = await st();
+  await page.evaluate(() => history.forward());
+  ok('S2b dialog on Forward', await dialogShown());
+  await sleep(300);
+  s = await st();
+  ok('S2b back at the site, history unchanged', s.path === '/liikuntapaikat/' + SITE && s.editing && s.idx === f0.idx && s.hlen === f0.hlen, { f0, s });
+  await dialog().getByRole('button', { name: /Poistu tallentamatta/i }).click();
+  ok('S2b leave → /tilastot', await until(s => s.path === '/tilastot' && s.unsaved === 'nil' && !s.confirmation));
+  s = await st();
+  ok('S2b travelled forward one entry', s.idx === f0.idx + 1 && s.hlen === f0.hlen, { f0, s });
+  await page.evaluate(() => history.back());
+  await sleep(1000);
+  ok('S2b Back again: the site, no dialog', !(await dialogShown(500)) && (await st()).path === '/liikuntapaikat/' + SITE, await st());
+
+  // S2c: no Navigation API → the v1 fallback (pushes)
+  await page.evaluate(() => { window.__nav = Object.getOwnPropertyDescriptor(window, 'navigation'); Object.defineProperty(window, 'navigation', { value: undefined, configurable: true }); });
+  await page.evaluate(() => window.lipas.ui.routes.navigate_BANG_('/liikuntapaikat'));
+  await until(s => s.path === '/liikuntapaikat');
+  await openSite();
+  ok('S2c edit mode starts', await startEdit());
+  const c0 = await st();
+  await page.evaluate(() => history.back());
+  ok('S2c dialog on Back', await dialogShown());
+  await sleep(300);
+  s = await st();
+  ok('S2c site URL put back (pushed)', s.path === '/liikuntapaikat/' + SITE && s.editing && s.idx === null, { c0, s });
+  await dialog().getByRole('button', { name: /Poistu tallentamatta/i }).click();
+  ok('S2c leave → target', await until(s => s.path !== '/liikuntapaikat/' + SITE && s.unsaved === 'nil' && !s.confirmation), await st());
+  await page.evaluate(() => Object.defineProperty(window, 'navigation', window.__nav));
+  ok('S2c Navigation API back', (await st()).idx !== null, await st());
+
 
   // S11: an internal <a href> clicked while editing
+  await openSite();
   ok('S11 edit mode starts', await startEdit());
   await page.evaluate(() => {
     const a = document.createElement('a'); a.href = '/tilastot'; a.id = 'test-link'; a.textContent = 'stats';
@@ -213,10 +335,189 @@ async page => {
   await dialog().getByRole('button', { name: /Poistu tallentamatta/i }).click();
   ok('S8 leave → front page, LOI edit ended', await until(s => s.path === '/etusivu' && s.unsaved === 'nil' && s.loiMode === ':display' && !s.confirmation), await st());
 
+  // S14: the assistant's actions go through the same question
+  await openSite();
+  ok('S14 edit mode starts', await startEdit());
+  let mi = await runAction('{:type "navigate-to-view" :view "stats"}');
+  ok('S14 navigate action asks', await dialogShown());
+  ok('S14 no hard-coded notification', !(await notification()).includes('Sulje ensin'), await notification());
+  await dialog().getByRole('button', { name: /Jatka muokkaamista/i }).click();
+  await dialogGone();
+  await sleep(300);
+  s = await st();
+  ok('S14 keep: stays, action not run', s.path === '/liikuntapaikat/' + SITE && s.editing && !(await executed(mi)), s);
+  mi = await runAction('{:type "navigate-to-view" :view "stats"}');
+  await dialogShown();
+  await dialog().getByRole('button', { name: /Poistu tallentamatta/i }).click();
+  ok('S14 leave: action runs once, edit discarded', await until(s => s.path === '/tilastot' && s.unsaved === 'nil' && !s.confirmation), await st());
+  ok('S14 action marked executed', await executed(mi));
+  ok('S14 no second question', !(await dialogShown(500)));
+  await openSite();
+  ok('S14 edit mode starts (pan)', await startEdit());
+  mi = await runAction('{:type "pan-to-coordinates" :lon 25.47 :lat 65.01 :zoom 14}');
+  await sleep(800);
+  s = await st();
+  ok('S14 pan while editing: no question, still editing', !(await dialogShown(300)) && s.editing && (await executed(mi)), s);
+  await dispatchEdn(`[:lipas.ui.map.events/discard-edits-confirmed ${SITE}]`);
+  await until(s => s.unsaved === 'nil');
+  // the list (and its "+") shows once no LOI is selected (S8 selects one)
+  await dispatchEdn('[:lipas.ui.map.events/unselected]');
+  await page.evaluate(() => window.lipas.ui.routes.navigate_BANG_('/liikuntapaikat'));
+  await until(s => s.path === '/liikuntapaikat');
+  await addBtn.waitFor({ state: 'visible', timeout: 15000 });
+  await addBtn.click();
+  ok('S14 empty add form open', await until(s => s.adding && s.unsaved === 'nil'), await st());
+  mi = await runAction(`{:type "show-site" :lipas-id ${SITE}}`);
+  ok('S14 show-site closes the empty add and shows the site', await until(s => s.path === '/liikuntapaikat/' + SITE && !s.adding), await st());
+  ok('S14 site panel visible', await page.locator('button', { hasText: 'edit_icon' }).first().waitFor({ state: 'visible', timeout: 10000 }).then(() => true, () => false));
+  ok('S14 no question for an empty add', !(await dialogShown(300)));
+
+
+  // S15: an external page from code: our question, not the browser's
+  await page.route('https://example.com/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<h1>external</h1>' }));
+  ok('S15 edit mode starts', await startEdit());
+  await page.evaluate(() => setTimeout(() => window.lipas.ui.routes.navigate_BANG_('https://example.com/'), 0));
+  ok('S15 our dialog', await dialogShown());
+  await dialog().getByRole('button', { name: /Jatka muokkaamista/i }).click();
+  await dialogGone();
+  await sleep(500);
+  ok('S15 keep: page stays', page.url().startsWith('https://localhost/liikuntapaikat/') && (await st()).editing);
+  await page.evaluate(() => setTimeout(() => window.lipas.ui.routes.navigate_BANG_('https://example.com/'), 0));
+  await dialogShown();
+  await dialog().getByRole('button', { name: /Poistu tallentamatta/i }).click();
+  await page.waitForURL('https://example.com/**', { timeout: 8000 });
+  ok('S15 leave: external page, no browser prompt', page.url().startsWith('https://example.com/'));
+  await page.unroute('https://example.com/**');
+  await page.goto('https://localhost/liikuntapaikat');
+  await page.waitForFunction(() => window.lipas && window.lipas.ui && window.lipas.ui.unsaved, null, { timeout: 20000 });
+  await sleep(1500);
+  ok('S15 back in Lipas, still logged in', (await st()).loggedIn);
+
+  // S13: a LOI's Discard really discards (follow-up 1)
+  await page.evaluate((loi) => window.lipas.ui.routes.navigate_BANG_('/liikuntapaikat/loi/' + loi), LOI);
+  const editBtn = page.locator('[aria-label="Muokkaa"] button').first();
+  await editBtn.waitFor({ state: 'visible', timeout: 15000 });
+  await editBtn.click();
+  await until(s => s.loiMode === ':editing');
+  const l0 = await loiState();
+  const other = l0.saved === 'planned' ? 'active' : 'planned';
+  await dispatchEdn(`[:lipas.ui.loi.events/edit-loi-field :status "${other}"]`);
+  await sleep(300);
+  ok('S13 field changed in the edit', (await loiState()).editing === other, await loiState());
+  await dispatchEdn('[:lipas.ui.loi.events/discard-edits-confirmed]');
+  await until(s => s.loiMode === ':display');
+  await editBtn.waitFor({ state: 'visible', timeout: 15000 });
+  await editBtn.click();
+  await until(s => s.loiMode === ':editing');
+  const l1 = await loiState();
+  ok('S13 Edit after Discard starts from the saved LOI', l1.editing === l0.saved, { l0, l1 });
+  await dispatchEdn('[:lipas.ui.loi.events/discard-edits-confirmed]');
+  await until(s => s.loiMode === ':display');
+
+
+  // S17: a failed save returns to the edit without asking (v1 asked there)
+  await page.route('**/sports-sites', r => r.request().method() === 'POST'
+    ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' })
+    : r.continue());
+  await openSite();
+  ok('S17 edit mode starts', await startEdit());
+  await page.getByRole('button', { name: 'Tallenna', exact: true }).click();
+  ok('S17 back at the site with the edit', await until(s => s.path === '/liikuntapaikat/' + SITE && s.editing && !s.saving, 10000), await st());
+  await sleep(800);
+  s = await st();
+  ok('S17 no leave question', !s.confirmation && !(await dialogShown(300)), s);
+  ok('S17 save-failed notification', (await notification()).includes('epäonnistui'), await notification());
+  await page.unroute('**/sports-sites');
+  await dispatchEdn(`[:lipas.ui.map.events/discard-edits-confirmed ${SITE}]`);
+  await until(s => s.unsaved === 'nil');
+
+  // S16a: the token expires before Save (check-token) with an edit open
+  await openSite();
+  ok('S16a edit mode starts', await startEdit());
+  const before = await latest();
+  await setToken('expired');
+  await page.getByRole('button', { name: 'Tallenna', exact: true }).click();
+  ok('S16a login dialog instead of logout', await until(s => s.relogin), await st());
+  ok('S16a dialog shown', await dialogShown());
+  const title = await dialog().locator('h2').innerText();
+  ok('S16a title', /istuntosi on päättynyt/i.test(title), title);
+  s = await st();
+  ok('S16a still logged in, edit kept, save not in progress', s.loggedIn && s.editing && !s.saving && s.unsaved.includes(':sports-site'), s);
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  ok('S16a Escape does not close it', await dialog().isVisible());
+  ok('S16a password focused', await page.evaluate(() => document.activeElement && document.activeElement.id === 'relogin-password'));
+  await page.screenshot({ path: SHOTS + 'relogin-fi.png' });
+  await page.fill('#relogin-password', 'certainly-not-the-password');
+  await dialog().getByRole('button', { name: 'Kirjaudu', exact: true }).click();
+  const err = await page.locator('#relogin-password-helper-text').innerText({ timeout: 10000 }).catch(() => '');
+  s = await st();
+  ok('S16a wrong password: error, dialog stays, still logged in', /ei kelpaa/.test(err) && s.relogin && s.loggedIn && s.editing, { err, s });
+  // The password path itself needs the real password: see the .md. Here
+  // another tab logs in instead, which resumes the same way.
+  await loginInOtherTab();
+  ok('S16a dialog closes', await until(s => !s.relogin, 10000), await st());
+  ok('S16a the stopped save carries on, site shown again', await until(s => !s.editing && !s.saving && s.path === '/liikuntapaikat/' + SITE && s.unsaved === 'nil', 15000), await st());
+  const after = await latest();
+  ok('S16a a new revision', after !== before && after !== 'nil', { before, after });
+
+  // S16b: the server refuses the token (401) during Save
+  await openSite();
+  ok('S16b edit mode starts', await startEdit());
+  await setToken('forged');
+  await page.getByRole('button', { name: 'Tallenna', exact: true }).click();
+  ok('S16b login dialog after the 401', await until(s => s.relogin, 10000), await st());
+  s = await st();
+  ok('S16b still logged in, edit kept', s.loggedIn && s.editing && !s.saving && s.unsaved.includes(':sports-site'), s);
+  await dialogShown();
+  await dialog().getByRole('button', { name: /Kirjaudu ulos tallentamatta/i }).click();
+  ok('S16b log out without saving → login page', await until(s => !s.loggedIn && s.path === '/kirjaudu' && !s.relogin && s.unsaved === 'nil'), await st());
+  ok('S16b login data removed', await page.evaluate(() => localStorage.getItem(':login-data') === null));
+  await restoreLogin();
+  ok('S16b logged in again', (await st()).loggedIn);
+
+  // S16c: the 15-minute refresh finds the token expired; another tab logs in
+  await page.route('**/actions/order-magic-link', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await openSite();
+  ok('S16c edit mode starts', await startEdit());
+  await setToken('expired');
+  await dispatchEdn('[:lipas.ui.login.events/refresh-login]');
+  ok('S16c login dialog', await until(s => s.relogin), await st());
+  await dialogShown();
+  await dialog().getByRole('button', { name: /Lähetä linkki sähköpostiini/i }).click();
+  const ordered = await dialog().locator('p', { hasText: 'tässä välilehdessä' }).waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+  ok('S16c login link ordered, the dialog says this tab carries on', ordered);
+  const page2 = await page.context().newPage();
+  await page2.goto('https://localhost/favicon.ico');
+  await page2.evaluate(() => localStorage.removeItem(':login-data'));
+  await sleep(500);
+  ok('S16c another tab logging out: dialog stays', (await st()).relogin);
+  const valid = await page.evaluate(() => sessionStorage.getItem('__valid'));
+  await page2.evaluate((v) => localStorage.setItem(':login-data', v), valid);
+  ok('S16c another tab logging in: dialog closes', await until(s => !s.relogin, 5000), await st());
+  await page2.close();
+  s = await st();
+  ok('S16c logged in, edit still open', s.loggedIn && s.editing && s.unsaved.includes(':sports-site') && s.path === '/liikuntapaikat/' + SITE, s);
+  ok('S16c dialog gone', await dialogGone());
+  await page.unroute('**/actions/order-magic-link');
+  await dispatchEdn(`[:lipas.ui.map.events/discard-edits-confirmed ${SITE}]`);
+  await until(s => s.unsaved === 'nil');
+
+  // S16d: no edits → logged out as before, now with the notification
+  await setToken('expired');
+  await dispatchEdn('[:lipas.ui.login.events/refresh-login]');
+  ok('S16d logged out to the login page', await until(s => !s.loggedIn && s.path === '/kirjaudu' && !s.relogin), await st());
+  const n = await notification();
+  ok('S16d says the session ended', n.includes('Istuntosi on päättynyt'), n);
+  await restoreLogin();
+  ok('S16d logged in again', (await st()).loggedIn);
+
   // S10: Swedish and English wording
-  for (const [loc, title, msg, keep, leave] of [
-    ['se', 'Vill du lämna utan att spara?', 'Om du lämnar nu går eventuella osparade ändringar förlorade.', 'Fortsätt redigera', 'Lämna utan att spara'],
-    ['en', 'Leave without saving?', 'If you leave now, any unsaved changes will be lost.', 'Keep editing', 'Leave without saving']]) {
+  for (const [loc, title, msg, keep, leave, rTitle, rMsg, rLogout] of [
+    ['se', 'Vill du lämna utan att spara?', 'Om du lämnar nu går eventuella osparade ändringar förlorade.', 'Fortsätt redigera', 'Lämna utan att spara',
+     'Din session har avslutats', 'Logga in igen för att fortsätta. Eventuella osparade ändringar finns kvar.', 'Logga ut utan att spara'],
+    ['en', 'Leave without saving?', 'If you leave now, any unsaved changes will be lost.', 'Keep editing', 'Leave without saving',
+     'Your session has ended', 'Log in again to continue. Any unsaved changes will be kept.', 'Log out without saving']]) {
     await dispatchEdn(`[:lipas.ui.events/set-translator :${loc}]`);
     await sleep(1500);
     await openSite();
@@ -228,6 +529,19 @@ async page => {
     await page.screenshot({ path: SHOTS + `dialog-${loc}.png` });
     await dialog().getByRole('button', { name: new RegExp(leave, 'i') }).click();
     ok(`S10 ${loc} leave`, await until(s => s.path === '/etusivu' && s.unsaved === 'nil' && !s.confirmation), await st());
+    // S16e: the session's login dialog
+    await openSite();
+    await startEdit();
+    await setToken('expired');
+    await dispatchEdn('[:lipas.ui.login.events/refresh-login]');
+    ok(`S16e ${loc} login dialog`, await dialogShown());
+    const r = (await dialog().innerText()).toLowerCase();
+    ok(`S16e ${loc} texts`, [rTitle, rMsg, rLogout].every(x => r.includes(x.toLowerCase())), r);
+    await page.screenshot({ path: SHOTS + `relogin-${loc}.png` });
+    await loginInOtherTab();
+    ok(`S16e ${loc} resumed`, await until(s => !s.relogin && s.editing), await st());
+    await dispatchEdn(`[:lipas.ui.map.events/discard-edits-confirmed ${SITE}]`);
+    await until(s => s.unsaved === 'nil');
   }
   await dispatchEdn('[:lipas.ui.events/set-translator :fi]');
   await sleep(800);
