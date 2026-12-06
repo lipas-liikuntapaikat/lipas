@@ -28,6 +28,7 @@
             [lipas.ui.mui :as mui]
             [lipas.ui.subs :as subs]
             [lipas.ui.svg :as svg]
+            [lipas.ui.unsaved :as unsaved]
             [lipas.ui.utils :refer [<== ==> navigate!] :as utils]
             [re-frame.core :as rf]
             [reitit.frontend.easy :as rfe]))
@@ -39,7 +40,9 @@
   (==> [:lipas.ui.help.events/open-dialog]))
 
 (defn logout! []
-  (==> [:lipas.ui.login.events/logout]))
+  ;; the logout resets app-db, the unsaved edits with it
+  (unsaved/leave-edits! #(==> [:lipas.ui.login.events/logout])
+                        :discard? false))
 
 (defn avatar []
   (let [initials (<== [::subs/user-initials])]

@@ -124,18 +124,19 @@
 (rf/reg-event-db ::confirm-with
   ;; ::confirm with its own wording: `message` may be hiccup, and the
   ;; buttons are labelled for what they do. Without `on-decline` there is
-  ;; no middle button.
-  (fn [db [_ {:keys [title message confirm-label decline-label on-confirm on-decline
-                     confirm-primary?]}]]
+  ;; no middle button. `dismissible?`: see dialogs/confirmation-dialog.
+  (fn [db [_ {:keys [title message cancel-label confirm-label decline-label on-confirm
+                     on-decline confirm-primary? dismissible?]}]]
     (let [tr    (:translator db)
           close #(==> [:lipas.ui.events/confirmed])]
       (assoc db :active-confirmation
              {:title         (or title (tr :confirm/headline))
               :message       message
-              :cancel-label  (tr :actions/cancel)
+              :cancel-label  (or cancel-label (tr :actions/cancel))
               :decline-label decline-label
               :confirm-label confirm-label
               :confirm-primary? confirm-primary?
+              :dismissible?  dismissible?
               :on-confirm    (comp on-confirm close)
               :on-decline    (when on-decline (comp on-decline close))
               :on-cancel     close}))))

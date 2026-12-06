@@ -23,7 +23,11 @@
 (rf/reg-event-fx ::start-editing
   (fn [{:keys [db]} _]
     (let [geoms (-> db :loi :selected-loi :geometries)]
-      {:db (assoc-in db [:loi :view-mode] :editing)
+      ;; The edit starts from the saved LOI, as its geometry does: a
+      ;; discarded edit's values would come back otherwise.
+      {:db (-> db
+               (assoc-in [:loi :view-mode] :editing)
+               (assoc-in [:loi :editing] (get-in db [:loi :selected-loi])))
        :fx [[:dispatch [:lipas.ui.map.events/new-geom-drawn geoms]]]})))
 
 (rf/reg-event-db ::stop-editing
@@ -42,15 +46,20 @@
       ;; :accessible? checkbox needs.
       (utils/set-field db path v))))
 
+(rf/reg-event-fx ::discard-edits-confirmed
+  ;; Without asking: Discard once confirmed, and leaving the edit
+  ;; (lipas.ui.unsaved)
+  (fn [_ _]
+    {:fx [[:dispatch [:lipas.ui.map.events/discard-drawing]]
+          [:dispatch [::stop-editing]]]}))
+
 (rf/reg-event-fx ::discard-edits
   (fn [{:keys [db]} _]
     (let [tr (-> db :translator)]
       {:dispatch
        [:lipas.ui.events/confirm
         (tr :confirm/discard-changes?)
-        (fn []
-          (==> [:lipas.ui.map.events/discard-drawing])
-          (==> [:lipas.ui.loi.events/stop-editing]))]})))
+        #(==> [::discard-edits-confirmed])]})))
 
 (rf/reg-event-fx ::delete
   (fn [_ [_ loi status year]]

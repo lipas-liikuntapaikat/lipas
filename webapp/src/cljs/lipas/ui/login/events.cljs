@@ -5,6 +5,7 @@
             [lipas.ui.local-storage :as local-storage]
             [lipas.ui.login.session-expiry :as session-expiry]
             [lipas.ui.org.events]
+            [lipas.ui.unsaved :as unsaved]
             [lipas.ui.utils :as utils]
             [re-frame.core :as rf]))
 
@@ -97,7 +98,7 @@
         {}
         (let [token (-> login-data :token)]
           (if (utils/jwt-expired? token)
-            {:dispatch [::logout]}
+            {:dispatch [::session-expired]}
             {:http-xhrio
              {:method          :get
               :uri             (str (:backend-url db) "/actions/refresh-login")
@@ -156,6 +157,7 @@
 (def ^:private handles-own-401
   "Events the interceptor must not act on."
   #{::login-failure ; a wrong password, not a dead session
+    ::relogin-failure ; the same in the session's own login dialog
     ::login-refresh-failure}) ; dispatches ::session-expired itself
 
 (rf/reg-global-interceptor
@@ -173,10 +175,20 @@
                                  (rf/get-coeffect ctx :event))
         (update-in [:effects :fx] (fnil conj []) [:dispatch [::session-expired]])))))
 
+(declare relogin-fx)
+
 (rf/reg-event-fx ::session-expired
+  ;; `blocked-event`: an event stopped for its expired token
+  ;; (interceptors/check-token), made again once the session is renewed.
   [(rf/inject-cofx ::local-storage/get :admin-login-data)]
-  (fn [{:keys [db local-storage]} _]
-    (let [tr (:translator db)]
+  (fn [{:keys [db local-storage]} [_ blocked-event]]
+    (let [tr             (:translator db)
+          impersonating? (seq (:admin-login-data local-storage))
+          ;; A save stopped before its request hasn't started: its edit is
+          ;; unsaved again.
+          db             (cond-> db
+                           (= :lipas.ui.sports-sites.events/commit-rev (first blocked-event))
+                           (assoc-in [:sports-sites :save-in-progress?] false))]
       ;; A page typically has several requests in flight, so a dead token
       ;; produces several failures and several of these events — all of them
       ;; queued before the first one's `::logout` gets to run, which is why
@@ -187,14 +199,34 @@
       ;; This matters most while impersonating: two ::exit-impersonation runs
       ;; would restore the admin session and consume the stash on the first, then
       ;; find it empty on the second and log the admin out entirely.
-      (if (or (not (:logged-in? db)) (:session-expiring? db))
+      (cond
+        ;; An expired login left in local storage: cleared, as check-token
+        ;; always did
+        (not (:logged-in? db))
+        (if blocked-event {:dispatch [::logout]} {})
+
+        ;; The login dialog is up already: a stopped event waits with the others.
+        (:session-relogin db)
+        {:db (cond-> db
+               blocked-event (update-in [:session-relogin :retry] conj blocked-event))}
+
+        (:session-expiring? db)
         {}
+
+        ;; Logging out would reset app-db and lose the edits: renew the
+        ;; session in place instead. Impersonation returns to the admin's
+        ;; own session as before, which resets app-db too: an admin's test
+        ;; session, not a user's work.
+        (and (not impersonating?) (unsaved/unsaved-edits db))
+        (relogin-fx db blocked-event)
+
+        :else
         ;; The message is resolved HERE, while the user's own locale is still in
         ;; db, but dispatched AFTER the logout — both ::logout and
         ;; ::exit-impersonation reset db to `default-db`, which would wipe an
         ;; already-set :active-notification (and reset the translator to :fi).
         {:db (assoc db :session-expiring? true)
-         :fx [[:dispatch (if (seq (:admin-login-data local-storage))
+         :fx [[:dispatch (if impersonating?
                            ;; Same fallback as ::login-refresh-failure: when an
                            ;; impersonation session dies, return to the admin's
                            ;; own session instead of logging out completely.
@@ -203,6 +235,83 @@
               [:dispatch [:lipas.ui.events/set-active-notification
                           {:message  (tr :login/session-expired)
                            :success? false}]]]}))))
+
+;;; Renewing the session in place ;;;
+
+;; While there are unsaved edits (lipas.ui.unsaved), a dead session doesn't
+;; log out: a dialog (lipas.ui.login.views/relogin-dialog) asks the user to
+;; log in again and app-db stays as it is. The password logs in in the
+;; dialog; a login link, or any other login of the same user, happens in
+;; another tab, and this one picks it up from local storage. The events
+;; stopped for the expired token are then made again: a Save carries on.
+
+(defonce ^:private on-storage
+  (fn [^js e]
+    (when (= (.-key e) (pr-str :login-data))
+      (rf/dispatch [::login-data-changed]))))
+
+(rf/reg-fx ::watch-login-data
+  ;; Another tab's login shows here only as a change in local storage.
+  (fn [watch?]
+    (if watch?
+      (.addEventListener js/window "storage" on-storage)
+      (.removeEventListener js/window "storage" on-storage))))
+
+(defn- relogin-fx [db blocked-event]
+  {:db                (-> db
+                          (assoc :session-relogin
+                                 {:retry (if blocked-event [blocked-event] [])})
+                          ;; the dialog's own login link, not an earlier one
+                          (update :user dissoc :magic-link-ordered? :login-error))
+   ::watch-login-data true
+   :tracker/event!    ["user" "session-relogin-asked"]})
+
+(rf/reg-event-fx ::submit-relogin
+  (fn [{:keys [db]} [_ password]]
+    {:db (update db :session-relogin assoc :in-progress? true :error nil)
+     :http-xhrio
+     {:method          :post
+      :uri             (str (:backend-url db) "/actions/login")
+      :headers         {:Authorization (utils/->basic-auth
+                                         {:username (-> db :user :login :email)
+                                          :password password})}
+      :format          (ajax/json-request-format)
+      :response-format (ajax/json-response-format {:keywords? true})
+      :on-success      [::resume-session]
+      :on-failure      [::relogin-failure]}}))
+
+(rf/reg-event-fx ::relogin-failure
+  (fn [{:keys [db]} [_ error]]
+    (when (:session-relogin db)
+      {:db (update db :session-relogin assoc :in-progress? false :error error)})))
+
+(rf/reg-event-fx ::login-data-changed
+  ;; Another tab logged in: carry on if it is this session's user.
+  [(rf/inject-cofx ::local-storage/get :login-data)]
+  (fn [{:keys [db local-storage]} _]
+    (let [login (:login-data local-storage)]
+      (when (and (:session-relogin db)
+                 (= (:id login) (-> db :user :login :id))
+                 (some-> login :token utils/jwt-expired? not))
+        {:dispatch [::resume-session login]}))))
+
+(rf/reg-event-fx ::resume-session
+  ;; `body`: the new login of the session's own user (the dialog logs in with
+  ;; its email).
+  (fn [{:keys [db]} [_ body]]
+    (when-let [{:keys [retry]} (:session-relogin db)]
+      {:db                (dissoc db :session-relogin)
+       ::watch-login-data false
+       :fx                (into [[:dispatch [::login-success :refresh body]]]
+                                (comp (distinct) (map (fn [event] [:dispatch event])))
+                                retry)
+       :tracker/event!    ["user" "session-relogin-success"]})))
+
+(rf/reg-event-fx ::relogin-logout
+  ;; The user gives up the edits instead of logging in.
+  (fn [_ _]
+    {::watch-login-data false
+     :dispatch          [::logout]}))
 
 ;;; Impersonation ;;;
 

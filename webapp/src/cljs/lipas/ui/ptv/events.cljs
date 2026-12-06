@@ -1597,7 +1597,11 @@
                           dissoc (:sourceId resp)))
        :fx (cond-> (into (or (seq extra-fx) [])
                          (service-version-saved-fx tr org-id id))
-             (and lipas-id new-service-id)
+             ;; into the site's edit only while it is open: after a Save
+             ;; or Discard it would make an edit nobody sees, which
+             ;; lipas.ui.unsaved would then ask about
+             (and lipas-id new-service-id
+                  (get-in db [:sports-sites lipas-id :editing]))
              (conj [:dispatch [:lipas.ui.sports-sites.events/edit-field
                                lipas-id [:ptv :service-ids]
                                (vec (conj existing-ids new-service-id))]]))})))

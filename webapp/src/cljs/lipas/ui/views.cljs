@@ -14,12 +14,15 @@
             [lipas.ui.events :as events]
             [lipas.ui.help.views :as help]
             [lipas.ui.login.events :as login-events]
+            [lipas.ui.login.subs :as login-subs]
+            [lipas.ui.login.views :as login-views]
             [lipas.ui.mui :as mui]
             [lipas.ui.navbar :as nav]
             [lipas.ui.reminders.views :as reminders]
             [lipas.ui.service-notices.subs :as service-notices-subs]
             [lipas.ui.service-notices.views :as service-notices]
             [lipas.ui.subs :as subs]
+            [lipas.ui.unsaved :as unsaved]
             [lipas.ui.user.subs :as user-subs]
             [lipas.ui.utils :refer [<== ==>] :as utils]
             [reagent.core :as r]))
@@ -47,7 +50,9 @@
         [:> Button
          {:variant "contained"
           :size "small"
-          :on-click #(==> [::login-events/exit-impersonation])}
+          ;; leaving impersonation resets app-db, the unsaved edits with it
+          :on-click #(unsaved/leave-edits! (fn [] (==> [::login-events/exit-impersonation]))
+                                           :discard? false)}
          (tr :login/exit-impersonation (:email impersonator))]]])))
 
 (defn main-panel []
@@ -152,6 +157,10 @@
 
        ;; Reminders dialog
          [reminders/dialog]
+
+       ;; A dead session's login, while edits are open
+         (when (<== [::login-subs/session-relogin])
+           [login-views/relogin-dialog])
 
        ;; Global UI-blocking confirmation dialog
          (when confirmation

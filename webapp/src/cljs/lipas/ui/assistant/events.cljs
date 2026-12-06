@@ -9,6 +9,7 @@
             [lipas.ui.geom :as geom]
             [lipas.ui.help.events :as help-events]
             [lipas.ui.ptv.context :as ptv-context]
+            [lipas.ui.unsaved :as unsaved]
             [lipas.ui.utils :as utils]
             [malli.core :as m]
             [re-frame.core :as rf]))
@@ -221,18 +222,35 @@
 
     nil))
 
+(defn- close-empty-add-fx
+  "An add form left open without a type has nothing to lose, but the map
+   would keep showing it over what the action shows: close it first."
+  [db]
+  (when (get-in db [:new-sports-site :adding?])
+    [[:dispatch [:lipas.ui.lazy/load-then :map
+                 [:lipas.ui.map.events/discard-new-site-confirmed]]]
+     [:dispatch [:lipas.ui.lazy/load-then :map
+                 [:lipas.ui.loi.events/discard-edits-confirmed]]]]))
+
+(rf/reg-event-fx ::run-action*
+  (fn [{:keys [db]} [_ msg-idx action-idx action]]
+    (when-let [fx (action->fx action)]
+      {:db (assoc-in db [:assistant :messages msg-idx :actions action-idx :executed?] true)
+       :fx (into (if (= "pan-to-coordinates" (:type action))
+                   []
+                   (vec (close-empty-add-fx db)))
+                 fx)})))
+
 (rf/reg-event-fx ::run-action
   (fn [{:keys [db]} [_ msg-idx action-idx action]]
-    (let [editing? (contains? #{:editing :drawing :adding} (-> db :map :mode :name))]
-      ;; Never navigate away from unsaved edits — but pure map pan/zoom
-      ;; (inspecting a geometry problem) is safe during editing.
-      (if (and editing? (not= "pan-to-coordinates" (:type action)))
-        {:dispatch [:lipas.ui.events/set-active-notification
-                    {:message "Sulje ensin muokkaustila, niin avustaja voi ohjata näkymää."
-                     :success? false}]}
-        (when-let [fx (action->fx action)]
-          {:db (assoc-in db [:assistant :messages msg-idx :actions action-idx :executed?] true)
-           :fx (vec fx)})))))
+    (let [run [::run-action* msg-idx action-idx action]]
+      ;; A pan/zoom leaves an edit alone (inspecting a geometry problem
+      ;; mid-edit). Anything else leaves it: like a link, it asks first
+      ;; while edits are unsaved, and runs if the user agrees.
+      (if (and (not= "pan-to-coordinates" (:type action))
+               (unsaved/unsaved-edits db))
+        {:dispatch [::unsaved/ask-to-leave #(rf/dispatch run) true]}
+        {:dispatch run}))))
 
 (rf/reg-event-fx ::pan-to-location
   (fn [_ [_ location]]
