@@ -1168,11 +1168,15 @@
                      [:location :city :city-code] (:city-code city-match)}]
       {:db (assoc-in db [:map :address-locator :reverse-geocoding-results] results)
        :fx [[:dispatch [:lipas.ui.map.events/select-address-locator-address first-result]]
-            (if lipas-id
-             ;; existing sports site
-              [:dispatch [:lipas.ui.sports-sites.events/edit-fields lipas-id path->val]]
-             ;; new sports site
-              [:dispatch [:lipas.ui.sports-sites.events/edit-new-site-fields path->val]])]})))
+            (cond
+              ;; new sports site
+              (not lipas-id)
+              [:dispatch [:lipas.ui.sports-sites.events/edit-new-site-fields path->val]]
+              ;; existing sports site, while its edit is open: after a Save
+              ;; or Discard it would make an edit nobody sees, which
+              ;; lipas.ui.unsaved would then ask about
+              (get-in db [:sports-sites lipas-id :editing])
+              [:dispatch [:lipas.ui.sports-sites.events/edit-fields lipas-id path->val]])]})))
 
 (rf/reg-event-db ::select-address-locator-address
   (fn [db [_ m]]

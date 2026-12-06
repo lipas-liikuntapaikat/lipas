@@ -512,6 +512,80 @@ async page => {
   await restoreLogin();
   ok('S16d logged in again', (await st()).loggedIn);
 
+  // S18–S21: the review's fixes (2026-12-06)
+  const editing = () => page.evaluate((site) => {
+    const c = window.cljs.core, k = c.keyword;
+    return c.pr_str(c.get_in(c.deref(window.re_frame.db.app_db), c.PersistentVector.fromArray([k('sports-sites'), site, k('editing')], true)));
+  }, SITE);
+  const editingAt = (path) => page.evaluate(([site, path]) => {
+    const c = window.cljs.core, k = c.keyword;
+    return c.pr_str(c.get_in(c.deref(window.re_frame.db.app_db), c.PersistentVector.fromArray([k('sports-sites'), site, k('editing'), ...path.map(x => k(x))], true)));
+  }, [SITE, path]);
+
+  // S18a: a PTV service created after the edit closed doesn't reopen it
+  await openSite();
+  await dispatchEdn(`[:lipas.ui.lazy/load-then :ptv [:lipas.ui.ptv.events/create-ptv-service-success "test-org" "test-id" [] ${SITE} {:id "new-service-id"}]]`);
+  await sleep(800);
+  s = await st();
+  ok('S18a no edit open: none made, nothing unsaved', (await editing()) === 'nil' && s.unsaved === 'nil', { e: await editing(), s });
+  ok('S18a edit mode starts', await startEdit());
+  await dispatchEdn(`[:lipas.ui.lazy/load-then :ptv [:lipas.ui.ptv.events/create-ptv-service-success "test-org" "test-id" [] ${SITE} {:id "new-service-id"}]]`);
+  await sleep(800);
+  const ids = await editingAt(['ptv', 'service-ids']);
+  ok('S18a edit open: the service joins it', ids.includes('new-service-id'), ids);
+  await dispatchEdn(`[:lipas.ui.map.events/discard-edits-confirmed ${SITE}]`);
+  await until(s => s.unsaved === 'nil');
+
+  // S18b: an address found after the edit closed doesn't reopen it
+  const geo = '{:features [{:properties {:name "Testikatu 1" :postalcode "00100" :locality "Helsinki" :localadmin "Helsinki"}}]}';
+  await dispatchEdn(`[:lipas.ui.map.events/populate-address-with-reverse-geocoding-results ${SITE} [] ${geo}]`);
+  await sleep(800);
+  s = await st();
+  ok('S18b no edit open: none made, nothing unsaved', (await editing()) === 'nil' && s.unsaved === 'nil', { e: await editing(), s });
+  ok('S18b edit mode starts', await startEdit());
+  await dispatchEdn(`[:lipas.ui.map.events/populate-address-with-reverse-geocoding-results ${SITE} [] ${geo}]`);
+  await sleep(800);
+  const addr = await editingAt(['location', 'address']);
+  ok('S18b edit open: the address fills in', addr === '"Testikatu 1"', addr);
+  await dispatchEdn(`[:lipas.ui.map.events/discard-edits-confirmed ${SITE}]`);
+  await until(s => s.unsaved === 'nil');
+
+  // S19: a stopped name check leaves a save in flight alone
+  await dispatchEdn('[:lipas.ui.map.events/unselected]');
+  await page.evaluate((loi) => window.lipas.ui.routes.navigate_BANG_('/liikuntapaikat/loi/' + loi), LOI);
+  const loiEdit = page.locator('[aria-label="Muokkaa"] button').first();
+  await loiEdit.waitFor({ state: 'visible', timeout: 15000 });
+  await until(s => s.loiMode === ':display' && s.path.startsWith('/liikuntapaikat/loi/'));
+  await sleep(500);
+  await loiEdit.click();
+  ok('S19 LOI edit open', await until(s => s.loiMode === ':editing' && s.unsaved.includes(':loi')), await st());
+  await page.evaluate(() => {
+    const c = window.cljs.core, k = c.keyword, db = window.re_frame.db.app_db;
+    c.reset_BANG_(db, c.assoc_in(c.deref(db), c.PersistentVector.fromArray([k('sports-sites'), k('save-in-progress?')], true), true));
+  });
+  await setToken('expired');
+  await dispatchEdn('[:lipas.ui.sports-sites.events/check-sports-site-name]');
+  ok('S19 login dialog (the LOI edit)', await until(s => s.relogin), await st());
+  ok('S19 the save in flight stays in flight', (await st()).saving, await st());
+
+  // S20: a failed login-link order shows in the dialog
+  await page.route('**/actions/order-magic-link', r => r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+  await dialogShown();
+  await dialog().getByRole('button', { name: /Lähetä linkki sähköpostiini/i }).click();
+  const linkErr = await dialog().locator('p', { hasText: /virhe|error/i }).first().waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+  ok('S20 failed link order says so', linkErr, await dialog().innerText());
+  await page.unroute('**/actions/order-magic-link');
+  await dialog().getByRole('button', { name: /Kirjaudu ulos tallentamatta/i }).click();
+  ok('S19/S20 logged out', await until(s => !s.loggedIn && s.path === '/kirjaudu'), await st());
+
+  // S21: an expired login left in storage while logged out is cleared on a stopped event
+  await setToken('expired');
+  await dispatchEdn('[:lipas.ui.sports-sites.events/check-sports-site-name]');
+  await sleep(1000);
+  ok('S21 stale login data cleared', await page.evaluate(() => localStorage.getItem(':login-data') === null));
+  await restoreLogin();
+  ok('S21 logged in again', (await st()).loggedIn);
+
   // S10: Swedish and English wording
   for (const [loc, title, msg, keep, leave, rTitle, rMsg, rLogout] of [
     ['se', 'Vill du lämna utan att spara?', 'Om du lämnar nu går eventuella osparade ändringar förlorade.', 'Fortsätt redigera', 'Lämna utan att spara',

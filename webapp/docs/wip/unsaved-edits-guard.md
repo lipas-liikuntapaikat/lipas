@@ -75,14 +75,14 @@ ask) and then continues where the user was going.
 ### Verified end to end (Playwright, local, 2026-12-06)
 
 The harness `.claude/skills/lipas-e2e/scenarios/unsaved-edits-guard.{md,js}`:
-130 checks pass, also with the tab's history at Chrome's 50-entry limit. v1:
+143 checks pass, also with the tab's history at Chrome's 50-entry limit. v1:
 menu link (keep / Esc / leave), focus on Keep editing, internal `<a>` click,
 reload → native prompt (dismiss keeps the edit), the forms' Discard
 unchanged, Save doesn't ask (revision written), new site / new LOI without a
 type don't ask and with one do, existing LOI edit, logout, impersonation
 exit, sv and en texts. Follow-ups: S2/S2b/S2c (Back and Forward travel, the
 fallback), S13 (LOI Discard), S14 (assistant), S15 (external page), S16a–e
-(session death), S17 (a failed save). The password path of the login dialog
+(session death), S17 (a failed save), S18–S21 (the review's fixes). The password path of the login dialog
 was run by hand (wrong password → error; right one → the stopped save wrote
 its revision).
 
@@ -144,6 +144,30 @@ tallentamattomat muutoksesi säilyvät.", "any" as in the leave dialog),
   counts the entry the push drops, and the delta then pointed past the end.
   Without the Navigation API (older Firefox/Safari) it falls back to v1:
   push the shown URL back, push the target on leaving.
+
+### Independent review (2026-12-06)
+
+A `/code-review high` of the branch found, fixed:
+
+- Two async results wrote into a site's edit after it had closed (Save or
+  Discard first): a PTV service created from the site's PTV tab
+  (`ptv.events/::create-ptv-service-success`) and the address found by
+  reverse geocoding (`map.events/::populate-address-with-reverse-geocoding-results`).
+  Each made a partial `:editing` nobody sees, which the guard then asked
+  about. Old races that the guard made visible; both now write only into an
+  open edit.
+- `::session-expired` reset `save-in-progress?` for any stopped event; now
+  only for a stopped save (`commit-rev`), not the name check.
+- A failed login-link order in the login dialog said nothing; it shows the
+  error now.
+- An event stopped while app-db is logged out cleared the expired login
+  from local storage before (check-token's logout); it does so again.
+
+Left as they are: a renewed session can leave two 15-minute refresh timers
+running (an extra refresh request; a logout and a new login in the same page
+load do the same today), and an assistant action after "leave" dispatches
+the add form's discard events twice (they are idempotent, and one of the
+dispatches is needed when only a new LOI was unsaved).
 
 ## Remaining follow-ups
 

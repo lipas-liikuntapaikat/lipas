@@ -23,7 +23,7 @@ playwright-cli -s=unsaved open --config=.playwright/cli.config.json https://loca
 playwright-cli -s=unsaved run-code "$(sed '1,2d' .claude/skills/lipas-e2e/scenarios/unsaved-edits-guard.js)"
 ```
 
-It prints one `PASS`/`FAIL` line per check (130 when all pass); `ERROR`
+It prints one `PASS`/`FAIL` line per check (143 when all pass); `ERROR`
 means a step threw. S5 and S16a save the site (a new revision each). The
 order matters: S14 needs no LOI selected, the session scenarios (S16*) and
 S12 (impersonation) need the admin session, and S9 logs out last. S16* fake
@@ -103,3 +103,6 @@ playwright-cli -s=unsaved dialog-dismiss  # stay: the edit must still be there
 - A password login takes over a second (bcrypt): wait for
   `#relogin-password-helper-text`, not a fixed sleep.
 - The magic-link order is stubbed with `page.route`, or dev would send mail.
+- PTV events live in the lazy `:ptv` module: dispatch them through
+  `[:lipas.ui.lazy/load-then :ptv <event>]`, or re-frame logs "no :event
+  handler" and the check passes for nothing.

@@ -187,7 +187,8 @@
           ;; A save stopped before its request hasn't started: its edit is
           ;; unsaved again.
           db             (cond-> db
-                           blocked-event (assoc-in [:sports-sites :save-in-progress?] false))]
+                           (= :lipas.ui.sports-sites.events/commit-rev (first blocked-event))
+                           (assoc-in [:sports-sites :save-in-progress?] false))]
       ;; A page typically has several requests in flight, so a dead token
       ;; produces several failures and several of these events — all of them
       ;; queued before the first one's `::logout` gets to run, which is why
@@ -199,8 +200,10 @@
       ;; would restore the admin session and consume the stash on the first, then
       ;; find it empty on the second and log the admin out entirely.
       (cond
+        ;; An expired login left in local storage: cleared, as check-token
+        ;; always did
         (not (:logged-in? db))
-        {}
+        (if blocked-event {:dispatch [::logout]} {})
 
         ;; The login dialog is up already: a stopped event waits with the others.
         (:session-relogin db)

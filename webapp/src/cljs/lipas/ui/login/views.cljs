@@ -238,6 +238,7 @@
   (let [tr                                  @(rf/subscribe [:lipas.ui.subs/translator])
         {:keys [email in-progress? error]}  @(rf/subscribe [::subs/session-relogin])
         link-ordered?                       @(rf/subscribe [::subs/magic-link-ordered?])
+        link-error                          @(rf/subscribe [::subs/login-error])
         [password set-password!]            (hooks/use-state "")]
     [:> Dialog {:open                    true
                 :on-close                #()
@@ -276,7 +277,11 @@
          [:> Button {:color    "secondary"
                      :style    {:margin-top "0.5em"}
                      :on-click #(==> [::events/order-magic-link {:email email}])}
-          (tr :login/order-magic-link)])]
+          (tr :login/order-magic-link)])
+       ;; the link's order failed (::events/order-magic-link-failed)
+       (when link-error
+         [:> Typography {:color "error" :variant "body2"}
+          (error-text tr link-error)])]
       [:> DialogActions
        [:> Button {:on-click #(==> [::events/relogin-logout])}
         (tr :login/logout-without-saving)]
