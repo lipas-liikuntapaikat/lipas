@@ -1,6 +1,11 @@
 {:delete-confirm "Are you sure you want to delete the row?",
  :discard-changes? "Do you want to discard all changes?",
  :headline "Confirmation",
+ :keep-editing "Keep editing",
+ :leave-unsaved-message
+ "You have unsaved changes. If you leave now, they will be lost.",
+ :leave-unsaved-title "Leave without saving?",
+ :leave-without-saving "Leave without saving",
  :no "No",
  :resurrect?
  "Are you sure you want to resurrect this sports facility?",

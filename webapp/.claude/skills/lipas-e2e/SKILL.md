@@ -22,6 +22,7 @@ For the *why* behind this skill (principles, architecture, what we deliberately 
 |---|---|
 | Municipality user creates a sports facility | [scenarios/create-site.md](scenarios/create-site.md) |
 | Municipality user updates an existing sports facility | [scenarios/update-site.md](scenarios/update-site.md) |
+| Leaving unsaved edits asks first (navigation guard, DOM-level) | [scenarios/unsaved-edits-guard.md](scenarios/unsaved-edits-guard.md) |
 
 If your task isn't listed, compose from the [catalog](catalog.md). Add a new scenario file when the task you just did is something you'll do again.
 

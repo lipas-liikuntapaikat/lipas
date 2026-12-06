@@ -20,6 +20,7 @@
             [lipas.ui.service-notices.subs :as service-notices-subs]
             [lipas.ui.service-notices.views :as service-notices]
             [lipas.ui.subs :as subs]
+            [lipas.ui.unsaved :as unsaved]
             [lipas.ui.user.subs :as user-subs]
             [lipas.ui.utils :refer [<== ==>] :as utils]
             [reagent.core :as r]))
@@ -47,7 +48,9 @@
         [:> Button
          {:variant "contained"
           :size "small"
-          :on-click #(==> [::login-events/exit-impersonation])}
+          ;; leaving impersonation resets app-db, the unsaved edits with it
+          :on-click #(unsaved/leave-edits! (fn [] (==> [::login-events/exit-impersonation]))
+                                           :discard? false)}
          (tr :login/exit-impersonation (:email impersonator))]]])))
 
 (defn main-panel []

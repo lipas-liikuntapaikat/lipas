@@ -1,6 +1,11 @@
 {:delete-confirm "Haluatko varmasti poistaa rivin?",
  :discard-changes? "Tahdotko kumota tekemäsi muutokset?",
  :headline "Varmistus",
+ :keep-editing "Jatka muokkaamista",
+ :leave-unsaved-message
+ "Sinulla on tallentamattomia muutoksia. Jos poistut nyt, muutokset menetetään.",
+ :leave-unsaved-title "Haluatko poistua tallentamatta?",
+ :leave-without-saving "Poistu tallentamatta",
  :no "Ei",
  :resurrect? "Tahdotko palauttaa liikuntapaikan aktiiviseksi?",
  :yes "Kyllä"}

@@ -532,7 +532,11 @@
                        :on-review #(==> [::open-ptv-review lipas-id])})]}
         ;; the edit holds the decisions
         {:db (cond-> db
-               reviewed (assoc-in [:sports-sites lipas-id :editing :reviewed] reviewed))
+               reviewed (assoc-in [:sports-sites lipas-id :editing :reviewed] reviewed)
+               ;; set before the save's own request (commit-rev) as the
+               ;; site is unselected first: routing away from an edit
+               ;; being saved is no leaving of unsaved edits (lipas.ui.unsaved)
+               true (assoc-in [:sports-sites :save-in-progress?] true))
          :dispatch-n
          ;; We "unselect" sports-site while saving to make the
          ;; map "forget" and focus on updated entries once they're saved.
@@ -646,18 +650,30 @@
                   [:lipas.ui.sports-sites.events/start-adding-new-site template opts]
                   [:lipas.ui.loi.events/start-adding-new-loi]]}))
 
+(rf/reg-event-fx ::discard-edits-confirmed
+  ;; Without asking: Discard once confirmed, and leaving the edit
+  ;; (lipas.ui.unsaved)
+  (fn [_ [_ lipas-id]]
+    {:fx [[:dispatch [:lipas.ui.sports-sites.events/discard-edits lipas-id]]
+          ;; the PTV choices were part of the edit
+          [:dispatch [::clear-ptv-site-review lipas-id]]
+          [:dispatch [::stop-editing]]
+          [:dispatch [:lipas.ui.search.events/submit-search]]]}))
+
 (rf/reg-event-fx ::discard-edits
   (fn [{:keys [db]} [_ lipas-id]]
     (let [tr (-> db :translator)]
       {:dispatch
        [:lipas.ui.events/confirm
         (tr :confirm/discard-changes?)
-        (fn []
-          (==> [:lipas.ui.sports-sites.events/discard-edits lipas-id])
-          ;; the PTV choices were part of the edit
-          (==> [::clear-ptv-site-review lipas-id])
-          (==> [::stop-editing])
-          (==> [:lipas.ui.search.events/submit-search]))]})))
+        #(==> [::discard-edits-confirmed lipas-id])]})))
+
+(rf/reg-event-fx ::discard-new-site-confirmed
+  ;; Without asking: Discard once confirmed, and leaving the new site
+  ;; (lipas.ui.unsaved)
+  (fn [_ _]
+    {:fx [[:dispatch [:lipas.ui.sports-sites.events/discard-new-site]]
+          [:dispatch [::discard-drawing]]]}))
 
 (rf/reg-event-fx ::discard-new-site
   (fn [{:keys [db]} _]
@@ -665,9 +681,7 @@
       {:dispatch
        [:lipas.ui.events/confirm
         (tr :confirm/discard-changes?)
-        (fn []
-          (==> [:lipas.ui.sports-sites.events/discard-new-site])
-          (==> [::discard-drawing]))]})))
+        #(==> [::discard-new-site-confirmed])]})))
 
 (defn- on-success-new [{:keys [lipas-id]}]
   [[:lipas.ui.sports-sites.events/discard-new-site]

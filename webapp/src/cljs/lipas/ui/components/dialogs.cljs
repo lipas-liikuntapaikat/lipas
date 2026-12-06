@@ -70,19 +70,23 @@
 
 (defn confirmation-dialog
   "`confirm-primary?` marks the confirm button as the main action, for when
-   it is the safe one."
+   it is the safe one. `dismissible?` is for when cancelling is the safe
+   answer: Escape and a click outside the dialog cancel, and the cancel
+   button has the focus, so Enter cancels too."
   [{:keys [title message on-cancel on-decline decline-label
-           cancel-label on-confirm confirm-label confirm-primary?]}]
+           cancel-label on-confirm confirm-label confirm-primary? dismissible?]}]
   [:> Dialog
    {:open                    true
-    :on-close                #()
-    :disable-escape-key-down true}
+    :on-close                (if dismissible? on-cancel #())
+    :disable-escape-key-down (not dismissible?)}
    [:> DialogTitle title]
    [:> DialogContent
     ;; a div, so a message may be hiccup with lists
     [:> Typography {:component "div"} message]]
    [:> DialogActions
-    [:> Button {:on-click on-cancel} cancel-label]
+    [:> Button (cond-> {:on-click on-cancel}
+                 dismissible? (assoc :auto-focus true))
+     cancel-label]
     (when on-decline
       [:> Button {:on-click on-decline} decline-label])
     [:> Button (cond-> {:on-click on-confirm}
