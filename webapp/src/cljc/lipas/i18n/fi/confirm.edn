@@ -3,7 +3,7 @@
  :headline "Varmistus",
  :keep-editing "Jatka muokkaamista",
  :leave-unsaved-message
- "Sinulla on tallentamattomia muutoksia. Jos poistut nyt, muutokset menetetään.",
+ "Jos poistut nyt, mahdolliset tallentamattomat muutokset menetetään.",
  :leave-unsaved-title "Haluatko poistua tallentamatta?",
  :leave-without-saving "Poistu tallentamatta",
  :no "Ei",

@@ -82,7 +82,7 @@ async page => {
   ok('S1 dialog shown on menu link', await dialogShown());
   const texts = await dialog().innerText();
   ok('S1 fi title', texts.toLowerCase().includes('haluatko poistua tallentamatta?'), texts);
-  ok('S1 fi message', texts.includes('Sinulla on tallentamattomia muutoksia. Jos poistut nyt, muutokset menetetään.'));
+  ok('S1 fi message', texts.includes('Jos poistut nyt, mahdolliset tallentamattomat muutokset menetetään.'));
   ok('S1 fi buttons', texts.includes('JATKA MUOKKAAMISTA') || texts.includes('Jatka muokkaamista'));
   const focused = await page.evaluate(() => document.activeElement && document.activeElement.innerText);
   ok('S1 focus on Keep editing', /jatka muokkaamista/i.test(focused || ''), focused);
@@ -215,8 +215,8 @@ async page => {
 
   // S10: Swedish and English wording
   for (const [loc, title, msg, keep, leave] of [
-    ['se', 'Vill du lämna utan att spara?', 'Du har osparade ändringar. Om du lämnar nu går de förlorade.', 'Fortsätt redigera', 'Lämna utan att spara'],
-    ['en', 'Leave without saving?', 'You have unsaved changes. If you leave now, they will be lost.', 'Keep editing', 'Leave without saving']]) {
+    ['se', 'Vill du lämna utan att spara?', 'Om du lämnar nu går eventuella osparade ändringar förlorade.', 'Fortsätt redigera', 'Lämna utan att spara'],
+    ['en', 'Leave without saving?', 'If you leave now, any unsaved changes will be lost.', 'Keep editing', 'Leave without saving']]) {
     await dispatchEdn(`[:lipas.ui.events/set-translator :${loc}]`);
     await sleep(1500);
     await openSite();

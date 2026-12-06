@@ -3,7 +3,7 @@
  :headline "Confirmation",
  :keep-editing "Keep editing",
  :leave-unsaved-message
- "You have unsaved changes. If you leave now, they will be lost.",
+ "If you leave now, any unsaved changes will be lost.",
  :leave-unsaved-title "Leave without saving?",
  :leave-without-saving "Leave without saving",
  :no "No",

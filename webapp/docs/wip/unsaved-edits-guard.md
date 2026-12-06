@@ -15,12 +15,16 @@ or new LOI) and loses it.
 | Save | Nothing asked (the save flow's own navigation is allowed) |
 | Map pan/zoom, tabs inside the form | Nothing asked (no navigation) |
 
-The dialog: **"Haluatko poistua tallentamatta?"** / "Sinulla on
-tallentamattomia muutoksia. Jos poistut nyt, muutokset menetetään." with
-**Jatka muokkaamista** (focused, also Esc and click-outside) and **Poistu
-tallentamatta**. sv: "Vill du lämna utan att spara?" / Fortsätt redigera /
-Lämna utan att spara. en: "Leave without saving?" / Keep editing / Leave
-without saving. Keys `:confirm/leave-unsaved-title`, `-message`,
+The dialog: **"Haluatko poistua tallentamatta?"** / "Jos poistut nyt,
+mahdolliset tallentamattomat muutokset menetetään." with **Jatka
+muokkaamista** (focused, also Esc and click-outside) and **Poistu
+tallentamatta**. sv: "Vill du lämna utan att spara?" / "Om du lämnar nu går
+eventuella osparade ändringar förlorade." / Fortsätt redigera / Lämna utan
+att spara. en: "Leave without saving?" / "If you leave now, any unsaved
+changes will be lost." / Keep editing / Leave without saving. The message
+says "any" changes on purpose: v1 asks whenever a form is open, changed or
+not, so it must not claim there are changes. When follow-up 2 lands, it can
+say so plainly ("Sinulla on tallentamattomia muutoksia."). Keys `:confirm/leave-unsaved-title`, `-message`,
 `:confirm/keep-editing`, `:confirm/leave-without-saving`.
 
 "Leave without saving" runs the same discard events as the forms' own Discard
@@ -106,6 +110,9 @@ too).
   by those defaults.
 - LOI: compare `[:loi :editing]` with `[:loi :selected-loi]` (after follow-up 1).
 - New site / LOI: keep "type chosen" as the threshold.
+- Then the dialog may state the fact: reword `:confirm/leave-unsaved-message`
+  to "Sinulla on tallentamattomia muutoksia. Jos poistut nyt, ne menetetään."
+  (and sv/en).
 - Test with generated edits (change then revert a field → not dirty;
   geometry vertex move → dirty), as a JVM test if the comparison lives in a
   cljc ns, plus a browser run.
