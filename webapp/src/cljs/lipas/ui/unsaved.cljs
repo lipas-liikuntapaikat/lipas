@@ -38,6 +38,12 @@
         (and adding? (= :adding loi-mode) (:loi-type (:editing loi)))
         (conj {:kind :new-loi})))))
 
+(defn editing-site?
+  "Whether the site `lipas-id` has an unsaved edit open."
+  [lipas-id]
+  (boolean (some #{{:kind :sports-site :lipas-id lipas-id}}
+                 (unsaved-edits @rf-db/app-db))))
+
 (def ^:dynamic *leaving?*
   "True while a leave the user agreed to runs: the edits it discards are
    still in app-db then (their discard events are queued, not yet
@@ -120,3 +126,10 @@
   []
   (add-watch rf-db/app-db ::unload-guard
              (fn [k r old new] (sync-unload-guard! k r old new))))
+
+(defn release-page!
+  "Lets the page be left without the browser's question: for a leave the
+   user has agreed to already. The question comes back with the next
+   change to the edits."
+  []
+  (.removeEventListener js/window "beforeunload" on-beforeunload))

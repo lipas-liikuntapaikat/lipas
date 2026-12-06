@@ -55,12 +55,23 @@
 ;;; Leaving unsaved edits ;;;
 ;; A navigation that leaves the page shown while there are unsaved edits
 ;; (lipas.ui.unsaved) asks first. One made in code (navigate!) or by a link
-;; asks before the URL changes; Back and Forward have changed it already,
-;; so it is put back while the user decides.
+;; asks before the URL changes. Back and Forward have changed it already,
+;; so the browser travels back to the shown page while the user decides,
+;; and on to where they were going if they agree.
 
 (defonce ^:private shown-path*
   ;; The location of the last navigation that went through: path, query
   ;; and fragment, as reitit reads them.
+  (atom nil))
+
+(defonce ^:private shown-key*
+  ;; Its session history entry (entry-key).
+  (atom nil))
+
+(defonce ^:private travel*
+  ;; Our own trip through the history, {:to key :revert? bool}: a revert
+  ;; takes the browser back to the shown page's entry and shows nothing
+  ;; new; the other is a leave the user agreed to.
   (atom nil))
 
 (defn- location-path []
@@ -68,15 +79,53 @@
        (.. js/window -location -search)
        (.. js/window -location -hash)))
 
+;; The session history's entries are told apart by the Navigation API,
+;; where the browser has it: reitit keeps no state of its own in them
+;; (history.state is always nil). By key, not by place: right after a push
+;; at the history's limit (50 in Chrome) the current entry's index still
+;; counts the oldest entry, which the push drops.
+
+(defn- entry-key
+  "The current session history entry's key, or nil without the Navigation
+   API."
+  []
+  (let [^js navigation (.-navigation js/window)
+        ^js entry      (some-> navigation .-currentEntry)]
+    (some-> entry .-key)))
+
+(defn- has-entry? [key]
+  (let [^js navigation (.-navigation js/window)]
+    (boolean (some (fn [^js entry] (= key (.-key entry)))
+                   (.entries navigation)))))
+
+(defn- travel-to!
+  "Takes the browser to the session history entry `key`."
+  [key]
+  (let [^js navigation (.-navigation js/window)
+        ^js result     (.traverseTo navigation key)]
+    ;; refused if the entry has gone meanwhile: no trip then
+    (.catch (.-committed result) #(reset! travel* nil))
+    (.catch (.-finished result) (fn [_]))))
+
 (defn- pathname [path]
   (some-> path (str/split #"[?#]") first))
 
+(defn- edited-site-page?
+  "Whether `path` is the page of a site whose edit is open: going there
+   leaves no edit (a failed save returns there)."
+  [path]
+  (let [match (match-by-path path)]
+    (and (= :lipas.ui.routes.map/details-view (-> match :data :name))
+         (unsaved/editing-site? (-> match :parameters :path :lipas-id)))))
+
 (defn- asks-to-leave?
   "Whether going to `path` needs the user's consent: it leaves the page
-   (a query or a fragment of its own doesn't) and edits are unsaved."
+   (a query or a fragment of its own doesn't), edits are unsaved, and it
+   isn't the page of the site being edited."
   [path]
   (and (not= (pathname path) (pathname @shown-path*))
-       (unsaved/must-ask?)))
+       (unsaved/must-ask?)
+       (not (edited-site-page? path))))
 
 (declare on-navigate)
 
@@ -86,15 +135,39 @@
   (.pushState js/window.history nil "" path)
   (on-navigate (match-by-path path)))
 
+(defn- hold!
+  "Back or Forward away from unsaved edits: the browser shows `target`
+   already. Travel back to the shown page while the user decides, and on
+   again if they agree, so the history stays as it was. Without the
+   entries' keys, put the shown page's URL back as a new entry instead (a
+   further Back asks again) and push the target."
+  [target]
+  (let [shown @shown-key*
+        here  (entry-key)]
+    (if (and shown here (not= shown here) (has-entry? shown))
+      (do (reset! travel* {:to shown :revert? true})
+          (travel-to! shown)
+          (unsaved/ask-to-leave! (fn []
+                                   (reset! travel* {:to here})
+                                   (travel-to! here))))
+      (do (.pushState js/window.history nil "" @shown-path*)
+          (reset! shown-key* (entry-key))
+          (unsaved/ask-to-leave! #(push-path! target))))))
+
 (defn navigate!
   ([path]
    (navigate! path nil))
   ([path & args]
-   (cond (and (string? path) (or (str/starts-with? path "http")
-                                 (str/starts-with? path "tel:")
+   (cond (and (string? path) (str/starts-with? path "http"))
+         ;; External page: our question while edits are unsaved, and then
+         ;; not the browser's too (unsaved/start-unload-guard!).
+         (unsaved/leave-edits! (fn []
+                                 (unsaved/release-page!)
+                                 (set! (.-location js/window) path)))
+
+         ;; Phone or mail app: the page stays.
+         (and (string? path) (or (str/starts-with? path "tel:")
                                  (str/starts-with? path "mailto:")))
-         ;; External link. Leaving the page, the browser asks itself while
-         ;; edits are unsaved (unsaved/start-unload-guard!).
          (set! (.-location js/window) path)
 
          ;; Internal link
@@ -132,33 +205,43 @@
 ;; token; a load callback only fires if its token is still the latest.
 (defonce nav-token* (atom 0))
 
+(defn- show!
+  "Shows the page of `new-match`."
+  [new-match]
+  ;; Lazy routes carry a shadow.lazy loadable in :view. Load its
+  ;; module before ::navigated so the route's controllers dispatch
+  ;; into registered event handlers. While loading, the previous
+  ;; view stays rendered.
+  (let [token (swap! nav-token* inc)
+        view (-> new-match :data :view)]
+    (reset! shown-path* (location-path))
+    (reset! shown-key* (entry-key))
+    (if (and (lazy/loadable? view) (not (lazy/ready? view)))
+      (lazy/load! view #(when (= token @nav-token*)
+                          (==> [:lipas.ui.events/navigated new-match])))
+      (==> [:lipas.ui.events/navigated new-match]))))
+
 (defn on-navigate [new-match]
-  (let [current-path (utils/current-path)]
+  (let [current-path (utils/current-path)
+        travel       @travel*
+        travelled?   (and (some? travel) (= (entry-key) (:to travel)))]
+    (when travelled?
+      (reset! travel* nil))
     (cond
       ;; Fix deprecated url with hash
       (str/starts-with? current-path "/#")
       (set! js/window.location.href (-> (utils/current-path) (subs 2)))
 
-      ;; Back or Forward away from unsaved edits: the browser shows the
-      ;; new URL already. Put the shown page's URL back (pushed, so a
-      ;; further Back asks again) and go if the user agrees.
-      (asks-to-leave? (location-path))
-      (let [target (location-path)]
-        (.pushState js/window.history nil "" @shown-path*)
-        (unsaved/ask-to-leave! #(push-path! target)))
+      ;; Back at the shown page while the user decides (hold!)
+      (and travelled? (:revert? travel))
+      nil
+
+      ;; Back or Forward away from unsaved edits
+      (and (not travelled?) (asks-to-leave? (location-path)))
+      (hold! (location-path))
 
       :else
-      ;; Lazy routes carry a shadow.lazy loadable in :view. Load its
-      ;; module before ::navigated so the route's controllers dispatch
-      ;; into registered event handlers. While loading, the previous
-      ;; view stays rendered.
-      (let [token (swap! nav-token* inc)
-            view (-> new-match :data :view)]
-        (reset! shown-path* (location-path))
-        (if (and (lazy/loadable? view) (not (lazy/ready? view)))
-          (lazy/load! view #(when (= token @nav-token*)
-                              (==> [:lipas.ui.events/navigated new-match])))
-          (==> [:lipas.ui.events/navigated new-match]))))))
+      (show! new-match))))
 
 (defn init! []
   (rfe/start!
