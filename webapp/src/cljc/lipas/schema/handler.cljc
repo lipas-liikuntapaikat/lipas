@@ -4,6 +4,7 @@
             [lipas.data.status :as status]
             [lipas.reports :as reports]
             [lipas.schema.common :as common]
+            [lipas.schema.lois :as lois-schema]
             [lipas.schema.sports-sites :as sports-sites-schema]
             [lipas.schema.sports-sites.types :as types-schema]
             [lipas.utils :as utils]
@@ -78,15 +79,31 @@
 (def loi-status
   (m/schema (into [:enum] (keys status/statuses))))
 
+(def wgs84-coords
+  (m/schema [:tuple common/number common/number]))
+
 (def search-lois-payload
   (m/schema
     [:map
+     [:search-string {:optional true} [:string {:max 500}]]
      [:loi-statuses {:optional true} [:vector {:distinct true} loi-status]]
-     [:location {:optional true}
+     [:loi-types {:optional true} [:vector {:distinct true} lois-schema/loi-type]]
+     [:city-codes {:optional true} city-codes]
+     [:bbox {:optional true
+             :description "Only LOIs intersecting this area, in WGS84 [lon lat]"}
+      [:map
+       [:top-left wgs84-coords]
+       [:bottom-right wgs84-coords]]]
+     [:location {:optional true
+                 :description "Rank LOIs near this point (WGS84) first"}
       [:map
        [:lon common/number]
        [:lat common/number]
-       [:distance common/number]]]]))
+       [:distance common/number]]]
+     ;; Within the lois index's max_result_window of 50 000
+     ;; (lipas.backend.search/max-result-window): 49 * 1000 + 1000.
+     [:page {:optional true} [:int {:min 0 :max 49}]]
+     [:page-size {:optional true} [:int {:min 1 :max 1000}]]]))
 
 ;; Calculate stats
 (def calculate-stats-payload

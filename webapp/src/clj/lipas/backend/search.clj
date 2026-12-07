@@ -373,6 +373,29 @@
      :tool-rounds        {:type "integer"}
      :budget-exhausted?  {:type "boolean"}}}})
 
+(def lois-properties
+  "The fields of the lois index the LOI search depends on. The rest of a LOI
+  is mapped dynamically. Startup also puts these onto an existing index
+  (`put-lois-fields!`), so a field added here needs no new index, only a LOI
+  reindex (`lipas.search-indexer/index-search-lois!`) to fill it in.
+
+  Each is declared as ES would map it dynamically (long, text with a keyword
+  sub-field), so a LOI indexed before startup has put them can't make the
+  put conflict."
+  (let [text {:type "text"
+              :fields {:keyword {:type "keyword" :ignore_above 256}}}
+        localized-text {:properties {:fi text :se text :en text}}]
+    {:event-date {:type "date"}
+     :search-meta
+     {:properties
+      {:location {:properties
+                  {:wgs84-point {:type "geo_point"}
+                   :geometries {:type "geo_shape"}
+                   :city-codes {:type "long"}
+                   :city-names text}}
+       :loi-type {:properties {:name localized-text}}
+       :loi-category {:properties {:name localized-text}}}}}))
+
 (def mappings
   "All Elasticsearch index mappings. Used by system initialization and tests."
   {:sports-site   (generate-explicit-mapping)
@@ -384,12 +407,7 @@
                     :index {:analysis folding-analysis}}
                    :mappings
                    {:date_detection false
-                    :properties
-                    {:event-date {:type "date"}
-                     :search-meta.location.wgs84-point
-                     {:type "geo_point"}
-                     :search-meta.location.geometries
-                     {:type "geo_shape"}}}}
+                    :properties lois-properties}}
    :legacy-sports-site
    {:settings
     {:max_result_window (:legacy-sports-site max-result-window)}
@@ -459,6 +477,15 @@
   (es/request client {:method :put
                       :url    (es-utils/url [index "_mapping"])
                       :body   {:properties added-sports-site-fields}}))
+
+(defn put-lois-fields!
+  "Adds `lois-properties` to the mapping of existing lois `index`. Fields it
+  already has are left as they are; ES refuses a changed type, which is
+  never what this is for."
+  [client index]
+  (es/request client {:method :put
+                      :url    (es-utils/url [index "_mapping"])
+                      :body   {:properties lois-properties}}))
 
 (defn delete-index!
   [client index]
