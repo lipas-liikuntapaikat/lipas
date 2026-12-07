@@ -233,7 +233,17 @@
 (defn overlay-selector
   [{:keys [tr]}]
   (r/with-let [anchor-el (r/atom nil)]
-    (let [overlays {:light-traffic
+    (let [can-view-lois? (<== [:lipas.ui.user.subs/can-view-lois?])
+          ;; The search's own two kinds first: hiding one is how to see only
+          ;; the other on the map. The rest are background layers.
+          kinds (cond-> [[:vectors
+                          {:label (tr :map.overlay/sports-sites)
+                           :icon [:> Icon {:color "secondary"} "location_on"]}]]
+                  can-view-lois? (conj [:lois
+                                        {:label (tr :map.overlay/lois)
+                                         ;; as the LOI markers (map.styles/loi-style)
+                                         :icon [:> Icon {:style {:color mui/secondary2}} "circle"]}]))
+          overlays {:light-traffic
                     {:label (tr :map.overlay/light-traffic)
                      :label2 "© Väylävirasto"
                      :icon [:> Icon "timeline"]}
@@ -272,7 +282,7 @@
            :transformOrigin {:vertical "bottom" :horizontal "left"}
            :on-close #(reset! anchor-el nil)}]
 
-         (for [[k {:keys [label label2 icon]}] overlays
+         (for [[k {:keys [label label2 icon]}] (concat kinds overlays)
                :let [v (contains? selected-overlays k)]]
            [:> MenuItem
             {:on-click #(==> [::events/toggle-overlay k])}

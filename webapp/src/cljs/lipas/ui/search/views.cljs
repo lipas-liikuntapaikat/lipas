@@ -1,5 +1,9 @@
 (ns lipas.ui.search.views
-  (:require ["@mui/material/Button$default" :as Button]
+  (:require ["@mui/material/Alert$default" :as Alert]
+            ;; Used as [:> Box ...], which clj-kondo resolves to cljs.core/Box
+            #_{:clj-kondo/ignore [:unused-namespace]}
+            ["@mui/material/Box$default" :as Box]
+            ["@mui/material/Button$default" :as Button]
             ["@mui/material/CircularProgress$default" :as CircularProgress]
             ["@mui/material/Dialog$default" :as Dialog]
             ["@mui/material/DialogActions$default" :as DialogActions]
@@ -8,11 +12,14 @@
             ["@mui/material/Icon$default" :as Icon]
             ["@mui/material/IconButton$default" :as IconButton]
             ["@mui/material/Stack$default" :as Stack]
+            ["@mui/material/Tab$default" :as Tab]
             ["@mui/material/TablePagination$default" :as TablePagination]
+            ["@mui/material/Tabs$default" :as Tabs]
             ["@mui/material/ToggleButton$default" :as ToggleButton]
             ["@mui/material/ToggleButtonGroup$default" :as ToggleButtonGroup]
             ["@mui/material/Tooltip$default" :as Tooltip]
             ["@mui/material/Typography$default" :as Typography]
+            [clojure.string :as str]
             [lipas.data.prop-types :as prop-types]
             [lipas.roles :as roles]
             [lipas.ui.components.autocompletes :as autocompletes :refer [autocomplete2]]
@@ -233,108 +240,140 @@
           :on-click #(==> [::events/clear-property-filters])}
          (tr :search/clear-property-filters)]])]))
 
+(defn- permissions-filter [{:keys [tr size]}]
+  (let [has-edit-permission? (<== [::subs/edit-permission-filter])]
+    (when (<== [:lipas.ui.user.subs/check-privilege
+                {:city-code ::roles/any
+                 :type-code ::roles/any
+                 :lipas-id ::roles/any}
+                :site/create-edit])
+      [filter-layout {:size size}
+       [checkboxes/checkbox
+        {:value has-edit-permission?
+         :label (tr :search/permissions-filter)
+         :on-change #(==> [::events/set-filters-by-permissions %])}]])))
+
+(defn- types-filter [{:keys [tr size]}]
+  (let [type-codes (<== [::subs/types-filter])]
+    [filter-layout {:size size}
+     [:> Typography {:variant "caption"}
+      (tr :actions/select-types)]
+     [selects/type-category-selector
+      {:tr tr
+       :value type-codes
+       :on-change #(==> [::events/set-type-filter %])}]]))
+
+;; Regions: cities, avis and provinces
+(defn- regions-filter [{:keys [tr size]}]
+  (let [city-codes (<== [::subs/cities-filter])]
+    [filter-layout {:size size}
+     [:> Typography {:variant "caption"}
+      (tr :actions/select-cities)]
+     [selects/region-selector
+      {:value city-codes
+       :on-change #(==> [::events/set-city-filter %])}]]))
+
+(defn- admins-filter [{:keys [tr size]}]
+  (let [admins (<== [::subs/admins-filter])]
+    [filter-layout {:size size}
+     [:> Typography {:variant "caption"}
+      (tr :actions/select-admins)]
+     [selects/admin-selector
+      {:tr tr
+       :value admins
+       :on-change #(==> [::events/set-admins-filter %])}]]))
+
+(defn- owners-filter [{:keys [tr size]}]
+  (let [owners (<== [::subs/owners-filter])]
+    [filter-layout {:size size}
+     [:> Typography {:variant "caption"}
+      (tr :actions/select-owners)]
+     [selects/owner-selector
+      {:tr tr
+       :value owners
+       :on-change #(==> [::events/set-owners-filter %])}]]))
+
+(defn- construction-year-filter [{:keys [tr size]}]
+  (let [year-min (<== [::subs/construction-year-min-filter])
+        year-max (<== [::subs/construction-year-max-filter])]
+    [filter-layout {:size size}
+     [:> Typography {:variant "caption"}
+      (tr :actions/filter-construction-year)]
+
+     [:> Grid {:container true :spacing 2}
+      [:> Grid {:item true :xs 6}
+       [text-fields/text-field
+        {:label "Min"
+         :defer-ms 500
+         :type "number"
+         :value year-min
+         :on-change #(==> [::events/set-construction-year-min-filter %])}]]
+      [:> Grid {:item true :xs 6}
+       [text-fields/text-field
+        {:label "Max"
+         :defer-ms 500
+         :type "number"
+         :value year-max
+         :on-change #(==> [::events/set-construction-year-max-filter %])}]]]]))
+
+(defn- statuses-filter [{:keys [size]}]
+  (let [statuses (<== [::subs/statuses-filter])]
+    [filter-layout {:size size}
+     [selects/status-selector
+      {:multi? true
+       :value statuses
+       :on-change #(==> [::events/set-status-filter %])}]]))
+
+(defn- loi-types-filter [{:keys [tr size]}]
+  (let [loi-types (<== [::subs/loi-types-filter])]
+    [filter-layout {:size size}
+     [:> Typography {:variant "caption"}
+      (tr :actions/select-types)]
+     [selects/loi-type-selector
+      {:value loi-types
+       :on-change #(==> [::events/set-loi-type-filter %])}]]))
+
+(defn- filter-grid [{:keys [size]} & children]
+  ^{:key @ugly-forcer}
+  (into [:> Grid
+         {:container true
+          :spacing 3
+          :direction (if (= "large" size) "row" "column")}]
+        children))
+
 (defn filters
-  [{:keys [tr size]}]
-  (let [statuses (<== [::subs/statuses-filter])
-        type-codes (<== [::subs/types-filter])
-        city-codes (<== [::subs/cities-filter])
-        admins (<== [::subs/admins-filter])
-        owners (<== [::subs/owners-filter])
-        year-min (<== [::subs/construction-year-min-filter])
-        year-max (<== [::subs/construction-year-max-filter])
-        has-edit-permission? (<== [::subs/edit-permission-filter])]
+  "Every filter in one box: the search without the Muut kohteet tab."
+  [props]
+  [filter-grid props
+   [permissions-filter props]
+   [types-filter props]
+   [regions-filter props]
+   [admins-filter props]
+   [owners-filter props]
+   [construction-year-filter props]
+   [statuses-filter props]
+   [property-filters props]])
 
-    ^{:key @ugly-forcer}
-    [:> Grid
-     {:container true
-      :spacing 3
-      :direction (if (= "large" size) "row" "column")}
+(defn shared-filters
+  "The filters that apply to both tabs."
+  [props]
+  [filter-grid props
+   [regions-filter props]
+   [statuses-filter props]])
 
-     ;; Permissions filter
-     (when (<== [:lipas.ui.user.subs/check-privilege
-                 {:city-code ::roles/any
-                  :type-code ::roles/any
-                  :lipas-id ::roles/any}
-                 :site/create-edit])
-       [filter-layout {:size size}
-        [checkboxes/checkbox
-         {:value has-edit-permission?
-          :label (tr :search/permissions-filter)
-          :on-change #(==> [::events/set-filters-by-permissions %])}]])
+(defn sports-site-filters [props]
+  [filter-grid props
+   [permissions-filter props]
+   [types-filter props]
+   [admins-filter props]
+   [owners-filter props]
+   [construction-year-filter props]
+   [property-filters props]])
 
-     ;; Types filter
-     [filter-layout {:size size}
-      [:> Typography {:variant "caption"}
-       (tr :actions/select-types)]
+(defn loi-filters [props]
+  [filter-grid props
+   [loi-types-filter props]])
 
-      [selects/type-category-selector
-       {:tr tr
-        :value type-codes
-        :on-change #(==> [::events/set-type-filter %])}]]
-
-     ;; Regions filter (cities, avis, provinces)
-     [filter-layout {:size size}
-      [:> Typography {:variant "caption"}
-       (tr :actions/select-cities)]
-
-      [selects/region-selector
-       {:value city-codes
-        :on-change #(==> [::events/set-city-filter %])}]]
-
-     ;; Admins filter
-     [filter-layout {:size size}
-      [:> Typography {:variant "caption"}
-       (tr :actions/select-admins)]
-
-      [selects/admin-selector
-       {:tr tr
-        :value admins
-        :on-change #(==> [::events/set-admins-filter %])}]]
-
-     ;; Owners filter
-     [filter-layout {:size size}
-      [:> Typography {:variant "caption"}
-       (tr :actions/select-owners)]
-
-      [selects/owner-selector
-       {:tr tr
-        :value owners
-        :on-change #(==> [::events/set-owners-filter %])}]]
-
-     ;; Construction year filters
-     [filter-layout {:size size}
-      [:> Typography {:variant "caption"}
-       (tr :actions/filter-construction-year)]
-
-      [:> Grid {:container true :spacing 2}
-
-       ;; Construction year min filter
-       [:> Grid {:item true :xs 6}
-        [text-fields/text-field
-         {:label "Min"
-          :defer-ms 500
-          :type "number"
-          :value year-min
-          :on-change #(==> [::events/set-construction-year-min-filter %])}]]
-
-       ;; Construction year max
-       [:> Grid {:item true :xs 6}
-        [text-fields/text-field
-         {:label "Max"
-          :defer-ms 500
-          :type "number"
-          :value year-max
-          :on-change #(==> [::events/set-construction-year-max-filter %])}]]]]
-
-     ;; Statuses filter
-     [filter-layout {:size size}
-      [selects/status-selector
-       {:multi? true
-        :value statuses
-        :on-change #(==> [::events/set-status-filter %])}]]
-
-     ;; Property filters (inline with "Add Filter" button)
-     [property-filters {:tr tr :size size}]]))
 (defn pagination
   [{:keys [tr page page-size page-sizes total change-page-size?] :as props}]
   [:> TablePagination
@@ -469,6 +508,18 @@
         :page-sizes page-sizes
         :change-page-size? true}]]]))
 
+(defn- loading-overlay []
+  [:> Stack
+   {:sx {:position "absolute"
+         :top 0
+         :bottom 0
+         :left 0
+         :right 0
+         :backgroundColor "rgba(255, 255, 255, 0.6)"
+         :zIndex 1000
+         :alignItems "center"}}
+   [:> CircularProgress {:style {:margin-top "1em"}}]])
+
 (defn results-list [{:keys [on-result-click]}]
   (let [tr (<== [:lipas.ui.subs/translator])
         in-progress? (<== [::subs/in-progress?])
@@ -504,17 +555,7 @@
       ;; When loading new results, show a overlay and a spinner over the results
       ;; list.
       (when in-progress?
-        [:> Stack
-         {:sx {:position "absolute"
-               :top 0
-               :bottom 0
-               :left 0
-               :right 0
-               :backgroundColor "rgba(255, 255, 255, 0.6)"
-               :zIndex 1000
-               :alignItems "center"}}
-         ;; Spinner
-         [:> CircularProgress {:style {:margin-top "1em"}}]])
+        [loading-overlay])
       (r/as-element
         [lists/virtualized-list
          {:items results
@@ -529,6 +570,112 @@
                                  ;;" " (-> % :score)
                               )))
           :on-item-click on-result-click}])]]))
+
+(defn loi-results-list []
+  (let [tr (<== [:lipas.ui.subs/translator])
+        in-progress? (<== [::subs/loi-in-progress?])
+        results (<== [::subs/loi-results-list-data])
+        total (<== [::subs/loi-results-total-count])
+        {:keys [page page-size]} (<== [::subs/loi-pagination])]
+    [:> Stack
+     {:flexGrow 1
+      :direction "column"}
+     [pagination
+      {:tr tr
+       :total total
+       :page page
+       :page-size page-size
+       :on-page-change #(==> [::events/change-loi-result-page %2])
+       :style {:padding-right 0 :padding-left 0}}]
+
+     [:> Stack
+      {:flexGrow 1
+       :direction "column"
+       :sx {:position "relative"}}
+      (when in-progress?
+        [loading-overlay])
+      (r/as-element
+        [lists/virtualized-list
+         {:items results
+          :key-fn :id
+          :landing-bay? true
+          :label-fn :name
+          :label2-fn (fn [{:keys [type-name city-name]}]
+                       (str/join ", " (remove nil? [type-name city-name])))
+          :on-item-click (fn [{:keys [id]}]
+                           (==> [:lipas.ui.map.events/show-loi id]))}])]]))
+
+(defn- tab-label [{:keys [tr label total filters-active?]}]
+  [:> Stack {:direction "row" :spacing 1 :align-items "center"}
+   [:span label]
+   (when total
+     [:> Typography {:variant "body2" :component "span" :sx {:opacity 0.7}}
+      total])
+   (when filters-active?
+     [:> Box {:component "span"
+              :title (tr :search/tab-filters-active)
+              :sx {:width 8 :height 8 :border-radius "50%"
+                   :bgcolor "secondary.main" :display "inline-block"}}])])
+
+(defn search-tabs
+  "Liikuntapaikat | Muut kohteet, each with its hit count, so the user sees
+  where the hits are whichever tab is open, and a dot while its own
+  filters are on: those still shape the map from the other tab."
+  [{:keys [tr]}]
+  (let [tab (<== [::subs/tab])
+        sports-site-total (<== [::subs/search-results-total-count])
+        loi-total (:total (<== [::subs/loi-search]))
+        sports-site-filters? (<== [::subs/sports-site-filters-active?])
+        loi-filters? (<== [::subs/loi-filters-active?])
+        aria-label (fn [label total filters?]
+                     (str label (when total (str ", " total))
+                          (when filters? (str ", " (tr :search/tab-filters-active)))))]
+    [:> Tabs
+     {:value (name tab)
+      :on-change #(==> [::events/select-tab (keyword %2)])
+      :variant "fullWidth"
+      :indicator-color "secondary"
+      :text-color "inherit"
+      :sx {:width "100%"}}
+     [:> Tab
+      {:value "sports-site"
+       :aria-label (aria-label (tr :search/tab-sports-sites) sports-site-total sports-site-filters?)
+       :label (r/as-element
+                [tab-label {:tr tr
+                            :label (tr :search/tab-sports-sites)
+                            :total sports-site-total
+                            :filters-active? sports-site-filters?}])}]
+     [:> Tab
+      {:value "loi"
+       :aria-label (aria-label (tr :search/tab-lois) loi-total loi-filters?)
+       :label (r/as-element
+                [tab-label {:tr tr
+                            :label (tr :search/tab-lois)
+                            :total loi-total
+                            :filters-active? loi-filters?}])}]]))
+
+(defn other-tab-hint
+  "When the open tab has no hits but the other does, says so: a search
+  that finds nothing here may well have found what the user meant there."
+  [{:keys [tr]}]
+  (let [tab (<== [::subs/tab])
+        sports-site-total (<== [::subs/search-results-total-count])
+        loi-total (<== [::subs/loi-results-total-count])
+        [other n msg] (case tab
+                        :sports-site (when (and (zero? sports-site-total) (pos? loi-total))
+                                       [:loi loi-total :search/hits-in-lois])
+                        :loi (when (and (zero? loi-total) (pos? sports-site-total))
+                               [:sports-site sports-site-total :search/hits-in-sports-sites]))]
+    (when other
+      [:> Alert
+       {:severity "info"
+        :sx {:width "100%" :box-sizing "border-box"}
+        :action (r/as-element
+                  [:> Button {:color "inherit"
+                              :size "small"
+                              :on-click #(==> [::events/select-tab other])}
+                   (tr :search/show-hits)])}
+       (tr msg n)])))
 
 (defn search-input
   [{:keys [max-width]}]
@@ -569,14 +716,136 @@
           :on-click #(==> [::events/save-current-search @name'])}
          (tr :actions/save)]]])))
 
-(defn search-view [{:keys [tr on-result-click]}]
+(defn- clear-filters-button [{:keys [tr]}]
+  [:> Button
+   {:color "secondary"
+    :size "small"
+    :on-click (fn []
+                (==> [::events/clear-filters])
+                (swap! ugly-forcer inc))}
+   (tr :search/clear-filters)])
+
+(defn- sports-site-results-header
+  "Results count, clear filters button and result view selectors"
+  [{:keys [tr]}]
   (let [total (<== [::subs/search-results-total-count])
         result-view (<== [::subs/search-results-view])
         filters-active? (<== [::subs/filters-active?])
-        bbox-only? (<== [::subs/bounding-box-filter])
-        bbox-enabled? (<== [::subs/allow-changing-bounding-box-filter?])
         saved-searches (<== [:lipas.ui.user.subs/saved-searches])
         logged-in? (<== [:lipas.ui.subs/logged-in?])]
+    [:div {:style {:width "100%"}}
+     [:> Stack
+      {:align-items "center"
+       :spacing 1
+       :justify-content "space-between"
+       :direction "row"
+       :style {:padding-top "0.5em" :padding-bottom "0.5em"}}
+
+      ;; Results ocunt
+      [:> Typography
+       {:variant "body2" :style {:font-size "0.9rem" :margin-left "0.5em"}}
+       (tr :search/results-count total)]
+
+      ;; Clear filters button
+      (when (and filters-active? (= :table result-view))
+        [clear-filters-button {:tr tr}])
+
+      ;; Save search btn
+      (when (and filters-active? logged-in? (= :table result-view))
+        [:> Tooltip {:title "Tallenna haku"}
+         [:> Button {:on-click #(==> [::events/toggle-save-dialog])}
+          [:> Icon "save"]]])
+
+      ;; Saved searches select
+      (when (and logged-in? (= :table result-view) saved-searches)
+        [selects/select
+         {:style {:width "170px"}
+          :items saved-searches
+          :value "dummy"
+          :render-value (constantly (str (tr :lipas.user/saved-searches) "..."))
+          :label-fn :name
+          :value-fn identity
+          :on-change #(==> [::events/select-saved-search %])}])
+
+      (when (and filters-active? (= :list result-view))
+        [clear-filters-button {:tr tr}])
+
+      ;; Change result view (list | table)
+
+      [:> Stack {:direction "row"}
+       [:> Tooltip {:title (tr :search/list-view)}
+        [:> IconButton {:on-click #(==> [::events/set-results-view :list])}
+         [:> Icon {:color (if (= :list result-view)
+                            "secondary"
+                            "inherit")}
+          "view_stream"]]]
+
+       [:> Tooltip {:title (tr :search/table-view)}
+        [:> IconButton {:on-click #(==> [::events/set-results-view :table])}
+         [:> Icon {:color (if-not (= :list result-view)
+                            "secondary"
+                            "inherit")}
+          "view_column"]]]]]]))
+
+(defn- loi-results-header
+  "LOIs are listed, never tabled: just the count and clearing the filters."
+  [{:keys [tr]}]
+  (let [total (<== [::subs/loi-results-total-count])
+        filters-active? (<== [::subs/filters-active?])]
+    [:div {:style {:width "100%"}}
+     [:> Stack
+      {:align-items "center"
+       :spacing 1
+       :justify-content "space-between"
+       :direction "row"
+       ;; as tall as the sports-site header with its icon buttons
+       :style {:padding-top "0.5em" :padding-bottom "0.5em" :min-height "40px"}}
+      [:> Typography
+       {:variant "body2" :style {:font-size "0.9rem" :margin-left "0.5em"}}
+       (tr :search/results-count total)]
+      (when filters-active?
+        [clear-filters-button {:tr tr}])]]))
+
+(defn- tabbed-filters
+  "The filters with the Muut kohteet tab: those for both kinds above the
+  tabs, each tab's own below them."
+  [{:keys [tr size]}]
+  (let [tab (<== [::subs/tab])]
+    [:<>
+     [layouts/expansion-panel
+      {:label (tr :search/filters)
+       :style {:width "100%"}
+       :default-expanded false}
+      [:> Typography {:variant "caption" :component "p" :sx {:mb 2}}
+       (tr :search/filters-apply-to-both)]
+      [shared-filters {:tr tr :size size}]]
+
+     [search-tabs {:tr tr}]
+
+     (case tab
+       :sports-site
+       [layouts/expansion-panel
+        {:label (tr :search/filters-sports-sites)
+         :style {:width "100%"}
+         :default-expanded false}
+        [sports-site-filters {:tr tr :size size}]]
+
+       :loi
+       [layouts/expansion-panel
+        {:label (tr :search/filters-lois)
+         :style {:width "100%"}
+         :default-expanded false}
+        [loi-filters {:tr tr :size size}]])]))
+
+(defn search-view [{:keys [tr on-result-click]}]
+  (let [result-view (<== [::subs/search-results-view])
+        bbox-only? (<== [::subs/bounding-box-filter])
+        bbox-enabled? (<== [::subs/allow-changing-bounding-box-filter?])
+        ;; Users who may see LOIs search them on a tab of their own. Everyone
+        ;; else gets the sports-site search alone, as before.
+        tabs? (<== [:lipas.ui.user.subs/can-view-lois?])
+        tab (if tabs? (<== [::subs/tab]) :sports-site)
+        filter-size (if (= :list result-view) "small" "large")]
 
     [:> Stack
      {:flexGrow 1
@@ -615,81 +884,24 @@
           :value bbox-only?
           :on-change #(==> [::events/set-bounding-box-filter %])}])
 
-;; Filters expansion panel
-      [layouts/expansion-panel
-       {:label (tr :search/filters)
-        :style {:width "100%"}
-        :default-expanded false}
-       [filters {:tr tr :size (if (= :list result-view) "small" "large")}]]
+      (if tabs?
+        [tabbed-filters {:tr tr :size filter-size}]
+        [layouts/expansion-panel
+         {:label (tr :search/filters)
+          :style {:width "100%"}
+          :default-expanded false}
+         [filters {:tr tr :size filter-size}]])
 
-      ;; Results count, clear filters button and result view selectors
-      [:div {:style {:width "100%"}}
-       [:> Stack
-        {:align-items "center"
-         :spacing 1
-         :justify-content "space-between"
-         :direction "row"
-         :style {:padding-top "0.5em" :padding-bottom "0.5em"}}
+      (case tab
+        :sports-site [sports-site-results-header {:tr tr}]
+        :loi [loi-results-header {:tr tr}])
 
-        ;; Results ocunt
-        [:> Typography
-         {:variant "body2" :style {:font-size "0.9rem" :margin-left "0.5em"}}
-         (tr :search/results-count total)]
-
-        ;; Clear filters button
-        (when (and filters-active? (= :table result-view))
-          [:> Button
-           {:color "secondary"
-            :size "small"
-            :on-click (fn []
-                        (==> [::events/clear-filters])
-                        (swap! ugly-forcer inc))}
-           (tr :search/clear-filters)])
-
-        ;; Save search btn
-        (when (and filters-active? logged-in? (= :table result-view))
-          [:> Tooltip {:title "Tallenna haku"}
-           [:> Button {:on-click #(==> [::events/toggle-save-dialog])}
-            [:> Icon "save"]]])
-
-        ;; Saved searches select
-        (when (and logged-in? (= :table result-view) saved-searches)
-          [selects/select
-           {:style {:width "170px"}
-            :items saved-searches
-            :value "dummy"
-            :render-value (constantly (str (tr :lipas.user/saved-searches) "..."))
-            :label-fn :name
-            :value-fn identity
-            :on-change #(==> [::events/select-saved-search %])}])
-
-        (when (and filters-active? (= :list result-view))
-          [:> Button
-           {:color "secondary"
-            :size "small"
-            :on-click (fn []
-                        (==> [::events/clear-filters])
-                        (swap! ugly-forcer inc))}
-           (tr :search/clear-filters)])
-
-        ;; Change result view (list | table)
-
-        [:> Stack {:direction "row"}
-         [:> Tooltip {:title (tr :search/list-view)}
-          [:> IconButton {:on-click #(==> [::events/set-results-view :list])}
-           [:> Icon {:color (if (= :list result-view)
-                              "secondary"
-                              "inherit")}
-            "view_stream"]]]
-
-         [:> Tooltip {:title (tr :search/table-view)}
-          [:> IconButton {:on-click #(==> [::events/set-results-view :table])}
-           [:> Icon {:color (if-not (= :list result-view)
-                              "secondary"
-                              "inherit")}
-            "view_column"]]]]]]]
+      (when tabs?
+        [other-tab-hint {:tr tr}])]
 
      ;; Results
-     (if (= :list result-view)
-       [results-list {:on-result-click on-result-click}]
-       [results-table {:on-result-click on-result-click}])]))
+     (case tab
+       :sports-site (if (= :list result-view)
+                      [results-list {:on-result-click on-result-click}]
+                      [results-table {:on-result-click on-result-click}])
+       :loi [loi-results-list])]))

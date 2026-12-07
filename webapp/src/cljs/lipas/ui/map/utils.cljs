@@ -321,6 +321,18 @@
     (.setVisible v visible?))
   map-ctx)
 
+(def dimmed-opacity 0.4)
+
+(defn set-dimmed!
+  "Fades the layer of the kind the search drawer isn't listing, so the map
+  shows which markers the list is about. `dimmed` is :vectors (sports
+  sites), :lois or nil."
+  [{:keys [layers] :as map-ctx} dimmed]
+  (doseq [k [:vectors :lois]
+          :let [^js layer (get-in layers [:overlays k])]]
+    (.setOpacity layer (if (= k dimmed) dimmed-opacity 1)))
+  (assoc map-ctx :dimmed dimmed))
+
 (defn select-features!
   [{:keys [interactions] :as map-ctx} features]
   (let [^js select (-> interactions :select)]

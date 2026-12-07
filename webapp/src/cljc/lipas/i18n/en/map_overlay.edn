@@ -1,6 +1,8 @@
 {:light-traffic "Light traffic",
+ :lois "Other objects",
  :mml-kiinteisto "Property boundaries",
  :mml-property-identifiers "Property identifiers",
  :municipal-boundaries "Municipal boundaries",
  :retkikartta-snowmobile-tracks "Metsähallitus snowmobile tracks",
+ :sports-sites "Sports facilities",
  :tooltip "Other layers"}

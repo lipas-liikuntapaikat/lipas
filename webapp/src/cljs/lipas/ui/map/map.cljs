@@ -572,9 +572,9 @@
 
 (defn update-default-mode!
   [{:keys [layers] :as map-ctx}
-   {:keys [lipas-id fit-nonce address elevation]}]
+   {:keys [lipas-id fit-nonce fit-layer address elevation]}]
   (let [fit? (and fit-nonce (not= fit-nonce (-> map-ctx :mode :fit-nonce)))
-        ^js layer (-> layers :overlays :vectors)]
+        ^js layer (get-in layers [:overlays (or fit-layer :vectors)])]
     (-> map-ctx
         (map-utils/clear-markers!)
         (map-utils/unselect-features!)
@@ -740,11 +740,13 @@
                basemap (:basemap opts)
                geoms (:geoms opts)
                lois (:lois opts)
+               dimmed (:dimmed opts)
                mode (-> opts :mode)
 
                map-ctx (-> (init-map! opts)
                            (map-utils/update-geoms! geoms)
                            (map-utils/update-lois! lois)
+                           (map-utils/set-dimmed! dimmed)
                            (map-utils/set-basemap! basemap)
                            (set-mode! mode))]
 
@@ -755,6 +757,7 @@
          (let [opts (r/props comp)
                geoms (-> opts :geoms)
                lois (-> opts :lois)
+               dimmed (-> opts :dimmed)
                basemap (-> opts :basemap)
                overlays (-> opts :overlays)
                center (-> opts :center)
@@ -765,6 +768,7 @@
            (cond-> @map-ctx*
              (not= (:geoms @map-ctx*) geoms) (map-utils/update-geoms! geoms)
              (not= (:lois @map-ctx*) lois) (map-utils/update-lois! lois)
+             (not= (:dimmed @map-ctx*) dimmed) (map-utils/set-dimmed! dimmed)
              (not= (:basemap @map-ctx*) basemap) (map-utils/set-basemap! basemap)
              (not= (:overlays @map-ctx*) overlays) (map-utils/set-overlays! overlays)
              (not= (:center @map-ctx*) center) (map-utils/update-center! center)
@@ -792,6 +796,7 @@
 (defn map-outer [{:keys [popup-ref]}]
   (let [geoms-fast (rf/subscribe [::subs/geometries-fast])
         lois (rf/subscribe [::subs/loi-geoms])
+        dimmed (rf/subscribe [::subs/dimmed-layer])
         basemap (rf/subscribe [::subs/basemap])
         overlays (rf/subscribe [::subs/selected-overlays])
         center (rf/subscribe [::subs/center])
@@ -801,6 +806,7 @@
       [map-inner
        {:geoms @geoms-fast
         :lois @lois
+        :dimmed @dimmed
         :basemap @basemap
         :overlays @overlays
         :center @center

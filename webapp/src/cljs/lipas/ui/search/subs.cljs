@@ -193,6 +193,74 @@
            (sort-by :score utils/reverse-cmp)
            vec))))
 
+(rf/reg-sub ::tab
+  (fn [db _]
+    (-> db :search :tab)))
+
+(def sports-site-filter-keys
+  "The filters only the Liikuntapaikat tab has. The search string, map area,
+  region and status apply to both tabs."
+  [:type-codes :admins :owners :construction-year-min :construction-year-max
+   :edit-permission? :properties-filters])
+
+(rf/reg-sub ::sports-site-filters-active?
+  :<- [::filters]
+  (fn [filters _]
+    (boolean (some (comp filter-enabled? filters) sports-site-filter-keys))))
+
+(rf/reg-sub ::loi-filters-active?
+  :<- [::filters]
+  (fn [filters _]
+    (boolean (filter-enabled? (:loi-types filters)))))
+
+(rf/reg-sub ::loi-types-filter
+  (fn [db _]
+    (-> db :search :filters :loi-types set)))
+
+(rf/reg-sub ::loi-search
+  (fn [db _]
+    (-> db :search :lois)))
+
+(rf/reg-sub ::loi-results
+  :<- [::loi-search]
+  (fn [loi-search _]
+    (:results loi-search)))
+
+(rf/reg-sub ::loi-results-total-count
+  :<- [::loi-search]
+  (fn [loi-search _]
+    (or (:total loi-search) 0)))
+
+(rf/reg-sub ::loi-in-progress?
+  :<- [::loi-search]
+  (fn [loi-search _]
+    (:in-progress? loi-search)))
+
+(rf/reg-sub ::loi-pagination
+  :<- [::loi-search]
+  (fn [loi-search _]
+    (:pagination loi-search)))
+
+(defn ->loi-list-entry
+  [{:keys [locale categories cities]} {:keys [id loi-category loi-type search-meta] :as loi}]
+  (let [type-name (get-in categories [loi-category :types (keyword loi-type) :label locale])
+        city-code (-> search-meta :location :city-codes first)]
+    {:id id
+     ;; Many LOIs, nature reserves especially, have no name: the type
+     ;; names them then.
+     :name (or (cutils/localized locale (:name loi)) type-name)
+     :type-name type-name
+     :city-name (get-in cities [city-code :name locale])}))
+
+(rf/reg-sub ::loi-results-list-data
+  :<- [::loi-results]
+  :<- [:lipas.ui.subs/translator]
+  :<- [:lipas.ui.loi.subs/loi-categories]
+  :<- [:lipas.ui.sports-sites.subs/cities-by-city-code]
+  (fn [[results tr categories cities] _]
+    (let [data {:locale (tr) :categories categories :cities cities}]
+      (mapv (partial ->loi-list-entry data) results))))
+
 (rf/reg-sub ::search-results-view
   (fn [db _]
     (-> db :search :results-view)))

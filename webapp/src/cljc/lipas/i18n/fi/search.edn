@@ -7,6 +7,12 @@
  :contains-text "Hakusana...",
  :display-closest-first "Näytä lähimmät kohteet ensin",
  :filters "Rajaa hakua",
+ :filters-apply-to-both
+ "Rajaukset koskevat sekä liikuntapaikkoja että muita kohteita.",
+ :filters-lois "Rajaa muita kohteita",
+ :filters-sports-sites "Rajaa liikuntapaikkoja",
+ :hits-in-lois "Muista kohteista löytyi {1} osumaa.",
+ :hits-in-sports-sites "Liikuntapaikoista löytyi {1} osumaa.",
  :list-view "Näytä hakutulokset listana",
  :page-size "Näytä kerralla",
  :pagination "Tulokset {1}-{2}",
@@ -16,4 +22,8 @@
  :results-count "{1} hakutulosta",
  :search "Hae",
  :search-more "Hae lisää...",
+ :show-hits "Näytä",
+ :tab-filters-active "Rajauksia käytössä",
+ :tab-lois "Muut kohteet",
+ :tab-sports-sites "Liikuntapaikat",
  :table-view "Näytä hakutulokset taulukossa"}
