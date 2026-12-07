@@ -1,6 +1,7 @@
 (ns lipas.ui.search.events
   (:require [ajax.core :as ajax]
             [clojure.string :as str]
+            [lipas.roles :as roles]
             [lipas.search-query :as search-query]
             [lipas.ui.search.db :as db]
             [lipas.ui.utils :as utils]
@@ -57,7 +58,10 @@
     {:db (-> db
              (assoc-in [:search :results-fast] (js/JSON.parse resp))
              (assoc-in [:search :in-progress?] false))
-     :dispatch-n [(when fit-view? [:lipas.ui.map.events/fit-to-current-vectors])]}))
+     ;; The map fits to what the drawer lists: on the Muut kohteet tab, to
+     ;; the LOIs (::search-lois-success).
+     :dispatch-n [(when (and fit-view? (= :sports-site (-> db :search :tab)))
+                    [:lipas.ui.map.events/fit-to-current-vectors])]}))
 
 (rf/reg-event-db ::update-search-string
   (fn [db [_ s]]
@@ -97,13 +101,107 @@
 (rf/reg-event-fx ::search-with-keyword
   (fn [{:keys [db]} [_ fit-view?]]
     (let [kw (-> db :search :string)]
-      {:dispatch [::submit-search fit-view?]
+      {:db (assoc-in db [:search :lois :pagination :page] 0)
+       :fx [[:dispatch [::submit-search fit-view?]]
+            [:dispatch [::search-lois fit-view?]]]
        :tracker/search! [(or kw "")]})))
 
 (rf/reg-event-fx ::filters-updated
+  ;; The search string, map area, region and status are shared by both
+  ;; tabs, so a change to any filter runs both searches.
   (fn [{:keys [db]} [_ fit-view?]]
-    {:db (assoc-in db [:search :pagination :page] 0)
-     :fx [[:dispatch [::submit-search fit-view?]]]}))
+    {:db (-> db
+             (assoc-in [:search :pagination :page] 0)
+             (assoc-in [:search :lois :pagination :page] 0))
+     :fx [[:dispatch [::submit-search fit-view?]]
+          [:dispatch [::search-lois fit-view?]]]}))
+
+;;; Muut kohteet (LOI) ;;;
+
+(defn can-view-lois?
+  "The LOI search answers only users with :loi/view (activities managers and
+  admins today; everyone once it's in the :default role). LOIs carry no
+  type-code, city-code or activity, so any context will do."
+  [db]
+  (roles/check-privilege (-> db :user :login)
+                         {:city-code ::roles/any
+                          :type-code ::roles/any
+                          :activity ::roles/any}
+                         :loi/view))
+
+(defn- ->loi-search-params
+  "Body for /actions/search-lois from the shared search state and the LOI
+  tab's own filters and paging."
+  [db]
+  (let [{:keys [string filters]} (:search db)
+        {:keys [statuses city-codes loi-types bounding-box?]} filters
+        {:keys [page page-size]} (-> db :search :lois :pagination)
+        {:keys [lon lat]} (-> db :map :center-wgs84)
+        distance (max (-> db :map :width) (-> db :map :height))
+        bbox? (and bounding-box? (> (-> db :map :zoom) 3))]
+    (cond-> {:loi-statuses (vec statuses)
+             :loi-types (vec loi-types)
+             :city-codes (vec city-codes)
+             :page page
+             :page-size page-size}
+      (not (str/blank? string)) (assoc :search-string string)
+      (and lon lat distance) (assoc :location {:lon lon :lat lat :distance distance})
+      bbox? (assoc :bbox {:top-left (vec (-> db :map :top-left-wgs84))
+                          :bottom-right (vec (-> db :map :bottom-right-wgs84))}))))
+
+(rf/reg-event-fx ::search-lois
+  (fn [{:keys [db]} [_ fit-view?]]
+    (if (can-view-lois? db)
+      ;; Typing fires a search per keystroke and replies can arrive out of
+      ;; order: only the latest request's reply is kept.
+      (let [request-id (inc (-> db :search :lois :request-id (or 0)))]
+        {:db (-> db
+                 (assoc-in [:search :lois :request-id] request-id)
+                 (assoc-in [:search :lois :in-progress?] true))
+         :http-xhrio
+         {:method :post
+          :uri (str (:backend-url db) "/actions/search-lois")
+          :params (->loi-search-params db)
+          :headers {:Authorization (str "Token " (-> db :user :login :token))}
+          :format (ajax/json-request-format)
+          :response-format (ajax/json-response-format {:keywords? true})
+          :on-success [::search-lois-success request-id fit-view?]
+          :on-failure [::search-lois-failure request-id]}})
+      {})))
+
+(rf/reg-event-fx ::search-lois-success
+  (fn [{:keys [db]} [_ request-id fit-view? {:keys [results total]}]]
+    (when (= request-id (-> db :search :lois :request-id))
+      {:db (update-in db [:search :lois] assoc
+                      :results results
+                      :total total
+                      :in-progress? false)
+       :fx [(when (and fit-view? (= :loi (-> db :search :tab)))
+              [:dispatch [:lipas.ui.map.events/fit-to-current-lois]])]})))
+
+(rf/reg-event-fx ::search-lois-failure
+  (fn [{:keys [db]} [_ request-id _resp]]
+    (when (= request-id (-> db :search :lois :request-id))
+      (let [tr (:translator db)]
+        {:db (assoc-in db [:search :lois :in-progress?] false)
+         :fx [[:dispatch [:lipas.ui.events/set-active-notification
+                          {:message (tr :notifications/get-failed)
+                           :success? false}]]]
+         :tracker/event! ["error" "search-loi-failure"]}))))
+
+(rf/reg-event-db ::select-tab
+  (fn [db [_ tab]]
+    (assoc-in db [:search :tab] tab)))
+
+(rf/reg-event-fx ::set-loi-type-filter
+  (fn [{:keys [db]} [_ loi-types]]
+    {:db (assoc-in db [:search :filters :loi-types] (set loi-types))
+     :dispatch [::filters-updated :fit-view]}))
+
+(rf/reg-event-fx ::change-loi-result-page
+  (fn [{:keys [db]} [_ page]]
+    {:db (assoc-in db [:search :lois :pagination :page] page)
+     :dispatch [::search-lois]}))
 
 (rf/reg-event-fx ::set-status-filter
   (fn [{:keys [db]} [_ statuses append?]]
@@ -332,5 +430,5 @@
     {:db (-> db
              (assoc-in [:search :filters] filters)
              (assoc-in [:search :string] string))
-     :dispatch [::submit-search]
+     :dispatch [::filters-updated]
      :tracker/event! ["user" "open-saved-search"]}))

@@ -61,7 +61,7 @@
        ;; causes an extra unncesssary search call.
        :dispatch-n
        [(when (and extent width) [:lipas.ui.search.events/submit-search])
-        (when (and extent width) [:lipas.ui.loi.events/search])
+        (when (and extent width) [:lipas.ui.search.events/search-lois])
         (when (and extent width (hooks/installed?))
                         ;; handler lives in the lazy :analysis module
           [:lipas.ui.analysis.heatmap.events/map-view-changed])]})))
@@ -70,7 +70,15 @@
 
 (rf/reg-event-db ::fit-to-current-vectors
   (fn [db _]
-    (assoc-in db [:map :mode :fit-nonce] (str (gensym)))))
+    (-> db
+        (assoc-in [:map :mode :fit-nonce] (str (gensym)))
+        (assoc-in [:map :mode :fit-layer] :vectors))))
+
+(rf/reg-event-db ::fit-to-current-lois
+  (fn [db _]
+    (-> db
+        (assoc-in [:map :mode :fit-nonce] (str (gensym)))
+        (assoc-in [:map :mode :fit-layer] :lois))))
 
 (rf/reg-event-fx ::zoom-to-site
   (fn [{:keys [db]} [_ lipas-id width]]

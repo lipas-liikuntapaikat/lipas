@@ -286,6 +286,63 @@
                             type-code))
       :on-change        (comp on-change (partial ->type-codes by-main-cats by-sub-cats))}]))
 
+(defn ->loi-types
+  "LOI types of the selected `ids`: a type's own, a category's all its types."
+  [categories ids]
+  (into []
+        (comp (mapcat (fn [id]
+                        (cond
+                          (str/starts-with? id "loi-cat-")
+                          (->> (get-in categories [(subs id 8) :types])
+                               vals
+                               (map :value))
+
+                          (str/starts-with? id "loi-type-")
+                          [(subs id 9)])))
+              (distinct))
+        ids))
+
+(defn loi-type-selector
+  "LOI types grouped under their categories. Picking a category picks all
+  its types, as type-category-selector does for sports-site types."
+  [{:keys [value on-change label]}]
+  (let [categories (<== [:lipas.ui.loi.subs/loi-categories])
+        tr (<== [:lipas.ui.subs/translator])
+        locale (tr)
+        items (into []
+                    (comp (map-indexed
+                            (fn [i [cat-k {:keys [types] :as category}]]
+                              (into [{:id (str "loi-cat-" cat-k)
+                                      :category? true
+                                      :label (get-in category [:label locale])
+                                      :sort [i ""]}]
+                                    (for [[_ {:keys [value] :as type}] types
+                                          :let [type-label (get-in type [:label locale])]]
+                                      {:id (str "loi-type-" value)
+                                       :label type-label
+                                       :sort [i type-label]}))))
+                          cat)
+                    categories)
+        by-id (utils/index-by :id items)]
+    ^{:key value}
+    [autocompletes/autocomplete
+     {:items items
+      :value (map (partial str "loi-type-") value)
+      :deselect? true
+      :label (or label (tr :search/search))
+      :multi? true
+      :value-fn :id
+      :key-fn :id
+      :label-fn :label
+      :sort-fn :sort
+      :render-option-fn (fn [props option _]
+                          (let [{:keys [label category?]} (-> option read-string by-id)]
+                            (r/as-element
+                              [:r> Typography
+                               props
+                               (if category? (strong2 label) label)])))
+      :on-change (comp on-change (partial ->loi-types categories))}]))
+
 (defn type-selector [{:keys [value on-change label disabled]}]
   (let [tr     (<== [:lipas.ui.subs/translator])
         locale (tr)
