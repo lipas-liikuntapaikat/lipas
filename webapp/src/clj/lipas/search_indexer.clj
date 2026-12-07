@@ -27,19 +27,74 @@
   [coll]
   (log/info "Total indexing results:" (apply merge-with + coll)))
 
+(defn- enrich-lois
+  "Enriches LOIs for the search index. A LOI that can't be enriched is
+  logged and left out (`:skipped`), as a site is (`enrich-type`), rather
+  than stopping the reindex before its alias swap."
+  [lois]
+  (reduce (fn [acc loi]
+            (try
+              (update acc :docs conj (core/enrich-loi loi))
+              (catch Exception e
+                (log/error "Left out LOI" (:id loi) "-"
+                           (.getName (class e)) (ex-message e))
+                (update acc :skipped conj (:id loi)))))
+          {:docs [] :skipped []}
+          lois))
+
 (defn index-search-lois!
+  "Indexes the current revision of every LOI into `idx-name`, by default the
+  live lois index. In place, a LOI since removed from the DB stays in the
+  index: `reindex-lois!` builds a new one. Returns the ids of the LOIs left
+  out because they can't be enriched."
+  ([db {:keys [client indices]}]
+   (index-search-lois! db client (get-in indices [:lois :search])))
+  ([db client idx-name]
+   (log/info "Starting to index LOIs into" idx-name)
+   (let [{:keys [results skipped]}
+         (reduce (fn [acc batch]
+                   (log/info "Indexing batch of" (count batch))
+                   (let [{:keys [docs skipped]} (enrich-lois batch)]
+                     (-> acc
+                         (update :results conj (->> docs
+                                                    (search/->bulk idx-name :id)
+                                                    (search/bulk-index! client)
+                                                    (wait-one)))
+                         (update :skipped into skipped))))
+                 {:results [] :skipped []}
+                 (partition-all 500 (db/get-lois db)))]
+     (print-results results)
+     (log/info "LOI indexing done!")
+     skipped)))
+
+(defn reindex-lois!
+  "Rebuilds the LOI search index from the DB as `main` does the sites': every
+  LOI goes into a new index, and the lois alias is swapped to it once it's
+  complete. Search keeps the old index until then, and LOIs gone from the DB
+  and fields whose mapping changed don't carry over. The first run replaces
+  the lois index of old, which was indexed in place. Returns the new index's
+  name and the ids of the LOIs left out."
   [db {:keys [client indices]}]
-  (log/info "Starting to index LOIs..")
-  (let [lois (db/get-lois db)
-        idx-name (get-in indices [:lois :search])]
-    (doseq [batch (partition-all 500 lois)]
-      (log/info "Indexing batch of" (count batch))
-      (->> batch
-           (map core/enrich-loi)
-           (search/->bulk idx-name :id)
-           (search/bulk-index! client)
-           (wait-one))))
-  (log/info "LOI indexing done!"))
+  (let [alias (get-in indices [:lois :search])
+        ;; Named after the alias, where the sites' indices are after their
+        ;; mode: the stale-index sweep below then stays within this alias's
+        ;; own indices (the test system's lois_test-* never meets dev's lois-*).
+        idx-name (str alias "-" (search/gen-idx-name))]
+    (search/create-index! client idx-name (:lois search/mappings))
+    (log/info "Created index" idx-name)
+    (let [skipped (index-search-lois! db client idx-name)]
+      (log/info "Swapping alias" alias "to point to index" idx-name)
+      (search/swap-alias! client {:new-idx idx-name :alias alias :replace-index? true})
+      (let [{:keys [deleted failed]} (search/delete-stale-indices! client alias idx-name)]
+        (doseq [idx deleted]
+          (log/info "Deleted stale index" idx))
+        (when (seq failed)
+          (log/error "Failed to delete stale indices" failed)))
+      (when (seq skipped)
+        (log/error "Indexed without" (count skipped) "LOIs that can't be indexed,"
+                   "see the errors above. ids:" skipped))
+      (log/info "All done!")
+      {:idx-name idx-name :skipped skipped})))
 
 (defn index-legacy-search-sports-sites!
   ([db client idx-name types]
@@ -241,6 +296,7 @@
                "--analytics" "analytics"
                "--diversity" "diversity"
                "--legacy" "legacy"
+               "--lois" "lois"
                "search")
         config (-> (select-keys config/system-config [:lipas/db :lipas/search])
                    (assoc-in [:lipas/search :create-indices] false))
@@ -250,8 +306,9 @@
         ;; A failed run exits 1, so the deploy that ran it fails too. It used
         ;; to exit 0, and a reindex that never swapped the alias went unnoticed.
         exit-code (try
-                    (if (= "diversity" mode)
-                      (diversity/seed-new-grid-from-csv! search (second args))
+                    (case mode
+                      "diversity" (diversity/seed-new-grid-from-csv! search (second args))
+                      "lois" (reindex-lois! db search)
                       (main system db search mode))
                     0
                     (catch Exception ex

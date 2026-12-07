@@ -1,6 +1,8 @@
 {:light-traffic "Gång- och cykelvägar",
+ :lois "Andra objekt",
  :mml-kiinteisto "Fastighetsgränser",
  :mml-property-identifiers "Fastighetsbeteckningar",
  :municipal-boundaries "Kommungränser",
  :retkikartta-snowmobile-tracks "Forststyrelsens snöskoterleder",
+ :sports-sites "Idrottsplatser",
  :tooltip "Andra kartlager"}

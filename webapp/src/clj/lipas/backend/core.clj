@@ -20,6 +20,7 @@
             [lipas.backend.geom-utils :refer [feature-coll->geom-coll]]
             [lipas.backend.gis :as gis]
             [lipas.backend.jwt :as jwt]
+            [lipas.backend.municipalities :as municipalities]
             [lipas.backend.newsletter :as newsletter]
             [lipas.backend.org :as org]
             [lipas.backend.search :as search]
@@ -27,6 +28,7 @@
             [lipas.data-model-export :as data-model-export]
             [lipas.data.admins :as admins]
             [lipas.data.cities :as cities]
+            [lipas.data.loi :as loi-data]
             [lipas.data.owners :as owners]
             [lipas.data.ptv :as ptv-data]
             [lipas.data.types :as types]
@@ -36,6 +38,7 @@
             [lipas.jobs.registry :as jobs-registry]
             [lipas.reports :as reports]
             [lipas.roles :as roles]
+            [lipas.search-query :as search-query]
             [lipas.utils :as utils]
             [next.jdbc :as next-jdbc]
             [next.jdbc.result-set :as rs]
@@ -2103,32 +2106,57 @@
 
 ;;; LOI ;;;
 
-(defn ->lois-es-query
-  "Builds the `_search` body for /actions/search-lois.
+(def lois-default-page-size 100)
 
-  Both `location` and `loi-statuses` are optional in the payload schema
-  (`lipas.schema.handler/search-lois-payload`), so both have to degrade rather
-  than throw. Without a location there is no origin to decay around, so the
-  distance-decay scoring is dropped and the status filter alone remains.
+(defn- ->lois-text-query
+  "Free-text part of the LOI search: every word is a prefix, all must match,
+  each in any of the fields. The same input handling as the sports-site
+  search (`lipas.search-query/resolve-query-string`), so one search box
+  behaves the same for both."
+  [search-string]
+  (if (str/blank? search-string)
+    {:match_all {}}
+    {:simple_query_string
+     {:query (search-query/resolve-query-string search-string)
+      :fields ["name.fi^3" "name.se^3" "name.en^3"
+               "search-meta.loi-type.name.*^2"
+               "search-meta.loi-category.name.*"
+               "search-meta.location.city-names^2"
+               "description.fi" "description.se" "description.en"]
+      :default_operator "AND"
+      :analyze_wildcard true}}))
+
+(defn ->lois-es-query
+  "Builds the `_search` body for /actions/search-lois
+  (`lipas.schema.handler/search-lois-payload`). Every key is optional.
+
+  Scoring multiplies the text match by a decay on the distance to
+  `location` (the map centre), so without a search string the nearest LOIs
+  come first, as in the sports-site search. Without a location there is no
+  origin to decay around and only the text score remains.
 
   The distance arithmetic lives inside the branch on purpose: it used to run
   eagerly in the `let`, which meant a request without `location` NPE'd on
-  `(* nil ...)` and answered 500 — the `default-query` fallback below was
-  unreachable."
-  [{:keys [location loi-statuses]}]
+  `(* nil ...)` and answered 500."
+  [{:keys [location loi-statuses loi-types city-codes bbox search-string
+           page page-size]
+    :or {page 0 page-size lois-default-page-size}}]
   (let [{:keys [lon lat distance]} location
-        size 100
-        from 0
-        excludes ["search-meta"]
-        ;; An empty :filter vector matches everything, which is what we want
-        ;; when no statuses were named.
-        status-filter (if (seq loi-statuses)
-                        [{:terms {:status.keyword loi-statuses}}]
-                        [])
-        base {:size size
-              :from from
-              :sort ["_score"]
-              :_source {:excludes excludes}}]
+        filters (cond-> []
+                  (seq loi-statuses) (conj {:terms {:status.keyword loi-statuses}})
+                  (seq loi-types) (conj {:terms {:loi-type.keyword loi-types}})
+                  (seq city-codes) (conj {:terms {:search-meta.location.city-codes city-codes}})
+                  bbox (conj (search-query/->geo-intersects-filter bbox)))
+        query {:bool {:must (->lois-text-query search-string)
+                      :filter filters}}
+        base {:size page-size
+              :from (* page page-size)
+              :track_total_hits true
+              ;; A stable order for equal scores keeps pages from overlapping.
+              ;; id is mapped dynamically, so an index without LOIs lacks it.
+              :sort ["_score" {:id.keyword {:order "asc" :unmapped_type "keyword"}}]
+              ;; The geo_shape copy of the geometries is only for querying.
+              :_source {:excludes ["search-meta.location.geometries"]}}]
     (if (and lat lon distance)
       (let [decay-factor 2
             origin (str lat "," lon)
@@ -2137,14 +2165,14 @@
         (assoc base :query
                {:function_score
                 {:score_mode "max"
-                 :boost_mode "max"
+                 :boost_mode "multiply"
                  :functions [{:exp
                               {:search-meta.location.wgs84-point
                                {:origin origin
                                 :offset offset
                                 :scale scale}}}]
-                 :query {:bool {:filter status-filter}}}}))
-      (assoc base :query {:bool {:filter status-filter}}))))
+                 :query query}}))
+      (assoc base :query query))))
 
 (defn search-lois*
   [{:keys [indices client]} es-query]
@@ -2168,21 +2196,43 @@
         (dissoc :search-meta))))
 
 (defn enrich-loi
-  [{:keys [geometries] :as loi}]
-  (let [geom-coll (feature-coll->geom-coll geometries)]
+  "Adds what the LOI search needs and the LOI itself doesn't carry: the
+  geometry as a geo_shape, a point to measure distance from, the
+  municipalities it lies in (`lipas.backend.municipalities`) and the
+  localized names of its type, category and municipalities, which the free
+  text is matched against."
+  [{:keys [geometries loi-category loi-type] :as loi}]
+  (let [geom-coll (feature-coll->geom-coll geometries)
+        category (get loi-data/categories loi-category)
+        city-codes (municipalities/city-codes geometries)]
     (-> loi
         (assoc-in [:search-meta :location :geometries] geom-coll)
         (assoc-in [:search-meta :location :wgs84-point] (-> (gis/->flat-coords geometries)
-                                                            first)))))
+                                                            first))
+        (assoc-in [:search-meta :location :city-codes] city-codes)
+        (assoc-in [:search-meta :location :city-names]
+                  (->> city-codes
+                       (mapcat #(vals (get-in cities [% :name])))
+                       distinct
+                       vec))
+        (assoc-in [:search-meta :loi-type :name]
+                  (get-in category [:types (keyword loi-type) :label]))
+        (assoc-in [:search-meta :loi-category :name] (:label category)))))
 
 (defn search-lois-with-params
+  "The page of LOIs matching `params` (`->lois-es-query`), best match first,
+  and how many match in all. Each LOI keeps only the municipalities of its
+  `:search-meta`, for showing in results."
   [{:keys [indices client]} params]
   (let [idx-name (get-in indices [:lois :search])
-        es-query (->lois-es-query params)]
-    (-> (search/search client idx-name es-query)
-        :body
-        :hits
-        :hits)))
+        es-query (->lois-es-query params)
+        hits (-> (search/search client idx-name es-query) :body :hits)]
+    {:total (-> hits :total :value)
+     :results (mapv (fn [{:keys [_source]}]
+                      (update _source :search-meta
+                              (fn [sm]
+                                {:location {:city-codes (-> sm :location :city-codes)}})))
+                    (:hits hits))}))
 
 (defn index-loi!
   ([search loi]

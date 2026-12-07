@@ -8,7 +8,17 @@
     :type-codes #{}
     :city-codes #{}
     :bounding-box? false
-    :properties-filters {}}
+    :properties-filters {}
+    ;; Muut kohteet (LOI) tab
+    :loi-types #{}}
+   ;; Which kind of results the drawer lists: :sports-site or :loi. Only
+   ;; users who may see LOIs get to switch (lipas.ui.user.subs/can-view-lois?).
+   :tab :sports-site
+   :lois
+   {:results nil
+    :total nil
+    :in-progress? false
+    :pagination {:page 0 :page-size 250}}
    :sort
    {:asc? false
     :sort-fn :score}
