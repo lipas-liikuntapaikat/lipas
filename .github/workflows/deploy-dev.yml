@@ -189,4 +189,5 @@ jobs:
             --artifacts "${{ runner.temp }}/release" \
             --sha "$SHA" \
             --door github-dev \
-            --reindex
+            --reindex \
+            --reindex-lois

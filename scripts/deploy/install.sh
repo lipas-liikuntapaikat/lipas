@@ -14,7 +14,7 @@
 #
 # Usage:
 #   install.sh --artifacts DIR [--sha SHA] [--skip-backend] [--skip-frontend]
-#              [--reindex] [--door NAME] [--label TEXT]
+#              [--reindex] [--reindex-lois] [--door NAME] [--label TEXT]
 #
 #   --artifacts DIR   Directory containing backend.jar and/or
 #                     frontend-public.tar.gz
@@ -25,6 +25,8 @@
 #                     nginx serves the mounted files directly)
 #   --skip-frontend   Install only the backend jar
 #   --reindex         Run the Elasticsearch sports-site reindex after deploy
+#   --reindex-lois    Run the Elasticsearch LOI (Muut kohteet) reindex after
+#                     deploy
 #   --door NAME       Which deploy door invoked this (for the DEPLOYED stamp)
 #   --label TEXT      Extra text for the DEPLOYED stamp (e.g. git describe
 #                     of a break-glass working tree)
@@ -39,6 +41,7 @@ LABEL=""
 INSTALL_BACKEND=true
 INSTALL_FRONTEND=true
 REINDEX=false
+REINDEX_LOIS=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -49,6 +52,7 @@ while [[ $# -gt 0 ]]; do
     --skip-backend)  INSTALL_BACKEND=false; shift ;;
     --skip-frontend) INSTALL_FRONTEND=false; shift ;;
     --reindex)       REINDEX=true; shift ;;
+    --reindex-lois)  REINDEX_LOIS=true; shift ;;
     *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -187,6 +191,14 @@ if $REINDEX; then
   fi
 fi
 
+REINDEX_LOIS_RESULT=$REINDEX_LOIS
+if $REINDEX_LOIS; then
+  echo "Reindexing LOIs in Elasticsearch..."
+  if ! docker compose run --rm backend-index-search --lois; then
+    REINDEX_LOIS_RESULT=failed
+  fi
+fi
+
 {
   echo "deployed_at: $(date -u +%FT%TZ)"
   echo "door: $DOOR"
@@ -196,7 +208,7 @@ fi
     echo "sha: (checkout untouched — artifacts only)"
   fi
   if [[ -n "$LABEL" ]]; then echo "label: $LABEL"; fi
-  echo "backend: $INSTALL_BACKEND frontend: $INSTALL_FRONTEND reindex: $REINDEX_RESULT"
+  echo "backend: $INSTALL_BACKEND frontend: $INSTALL_FRONTEND reindex: $REINDEX_RESULT reindex-lois: $REINDEX_LOIS_RESULT"
 } > "$LIPAS_DIR/DEPLOYED"
 
 echo "Deploy complete."
@@ -204,5 +216,10 @@ cat "$LIPAS_DIR/DEPLOYED"
 
 if [[ "$REINDEX_RESULT" == failed ]]; then
   echo "ERROR: the reindex failed, so the search index still serves the old data. See the indexer log above." >&2
+fi
+if [[ "$REINDEX_LOIS_RESULT" == failed ]]; then
+  echo "ERROR: the LOI reindex failed, so the LOI index still serves the old data. See the indexer log above." >&2
+fi
+if [[ "$REINDEX_RESULT" == failed || "$REINDEX_LOIS_RESULT" == failed ]]; then
   exit 1
 fi

@@ -107,13 +107,15 @@ same commit as the artifacts on every deploy. Design and rationale:
 **lipas-dev (label):** add the `lipas-dev` label to a PR — dev tracks that
 PR's head (new pushes redeploy). Removing the label or closing the PR
 redeploys `master`. The label is exclusive: applying it strips it from other
-PRs. Every dev deploy runs migrations and a full search reindex.
+PRs. Every dev deploy runs migrations and a full search reindex of sports
+sites and LOIs.
 
 **lipas-prod (dispatch):** GitHub → Actions → "Deploy to lipas-prod" → Run
-workflow (ref, optional reindex) → approve the run when the `lipas-prod`
-environment asks. Each successful deploy creates a `prod-YYYYMMDD-HHMM`
-release with the shipped artifacts attached — the audit trail and rollback
-store. **Rollback:** dispatch again with the previous release's commit.
+workflow (ref, optional reindex of sports sites and/or LOIs) → approve the
+run when the `lipas-prod` environment asks. Each successful deploy creates a
+`prod-YYYYMMDD-HHMM` release with the shipped artifacts attached — the audit
+trail and rollback store. **Rollback:** dispatch again with the previous
+release's commit.
 
 **Break-glass (laptop):** for when GitHub or a runner is down. Connect VPN,
 then `cd webapp && bb deploy prod`. Ships the **local working tree** via
@@ -125,7 +127,9 @@ scp + the same installer; the server's `/var/lipas` checkout stays untouched.
 2. Installs `backend.jar` + frontend bundle (bundles before `index.html`)
 3. Runs migrations from the jar, restarts backend + worker, recreates proxy
 4. Verifies `https://localhost/api/health` end-to-end; stamps `/var/lipas/DEPLOYED`
-5. Optionally reindexes Elasticsearch
+5. Optionally reindexes Elasticsearch: `--reindex` sports sites,
+   `--reindex-lois` LOIs (Muut kohteet). Each builds a new index and swaps
+   its alias; a failed one leaves the old index serving and fails the deploy
 
 ### Self-hosted runners
 
