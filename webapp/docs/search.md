@@ -100,13 +100,36 @@ The sports sites index uses **explicit mapping with strict mode** to prevent ind
 
 ### LOIs Mapping
 
+The lois index declares only the fields the LOI search depends on
+(`search/lois-properties`) and maps the rest of a LOI dynamically:
+
+| Field | Type | Purpose |
+|-------|------|---------|
+| `event-date` | `date` | |
+| `search-meta.location.wgs84-point` | `geo_point` | distance ranking |
+| `search-meta.location.geometries` | `geo_shape` | map-area filter |
+| `search-meta.location.city-codes` | `long` | region filter, municipality in results |
+| `search-meta.location.city-names` | `text` | free text (all languages) |
+| `search-meta.loi-type.name.{fi,se,en}` | `text` | free text |
+| `search-meta.loi-category.name.{fi,se,en}` | `text` | free text |
+
+They're declared as ES would map them dynamically, and startup puts them onto
+an existing index (`search/put-lois-fields!`). A field added there needs no
+new index, only a LOI reindex to fill it in:
+
 ```clojure
-{:settings {:max_result_window 50000}
- :mappings
- {:properties
-  {:search-meta.location.wgs84-point {:type "geo_point"}
-   :search-meta.location.geometries  {:type "geo_shape"}}}}
+(lipas.search-indexer/index-search-lois! db search)
 ```
+
+### LOI Enrichment
+
+`core/enrich-loi` adds the `search-meta` above. LOIs carry no municipality, so
+`lipas.backend.municipalities/city-codes` derives one from the geometry: every
+municipality it intersects, the one holding its interior point first. The
+boundaries are Statistics Finland's 1:1 000 000 municipal division
+(`resources/municipalities/`, CC BY 4.0, refresh steps in the README there).
+A point off the generalized coastline gets the nearest municipality within
+15 km; open sea gets none.
 
 ## Enrichment Process
 
@@ -322,7 +345,30 @@ Query params: `page`, `pageSize`, `statuses`, `typeCodes`, `cityCodes`, `admins`
 | `POST /actions/search-schools` | School reachability analysis |
 | `POST /actions/search-population` | Population grid queries |
 | `POST /actions/calc-diversity-indices` | Diversity calculations |
-| `POST /actions/search-lois` | LOI search |
+| `POST /actions/search-lois` | LOI search (`:loi/view`), see below |
+
+### LOI Search
+
+The map's search drawer lists LOIs on its Muut kohteet tab for users with
+`:loi/view`. Unlike `/actions/search`, which takes an ES body from the client,
+`/actions/search-lois` takes parameters (`lipas.schema.handler/search-lois-payload`)
+and builds the query on the server (`core/->lois-es-query`):
+
+```clojure
+{:search-string "laavu"          ; prefixes, all words must match
+ :loi-statuses  ["active"]
+ :loi-types     ["fire-pit"]
+ :city-codes    [837]
+ :bbox          {:top-left [lon lat] :bottom-right [lon lat]}
+ :location      {:lon 25.7 :lat 62.2 :distance 1000} ; nearest first
+ :page 0 :page-size 250}
+;; => {:total 12 :results [loi ...]}
+```
+
+The free text matches the LOI's name and description and the localized names
+of its type, category and municipality. The search string, map area, region
+and status are shared with the sports-site search in the UI; LOI types are the
+tab's own filter.
 
 ## Key Files
 

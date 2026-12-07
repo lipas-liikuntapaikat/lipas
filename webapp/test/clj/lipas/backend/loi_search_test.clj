@@ -296,6 +296,25 @@
     (is (= #{(:id loi)} (ids (search-lois {:search-string "koirien" :city-codes [837]} admin)))
         "found by the Finnish name of its type")))
 
+(deftest search-on-an-index-without-lois-test
+  ;; A new environment's lois index has only the declared fields until the
+  ;; first LOI maps the rest dynamically (e.g. the id the sort breaks ties on).
+  (let [{:keys [client]} (test-search)
+        idx "lois_empty_probe_test"]
+    (try
+      (search/create-index! client idx (:lois search/mappings))
+      (let [body (core/->lois-es-query {:search-string "laavu"
+                                        :loi-statuses ["active"]
+                                        :loi-types ["fire-pit"]
+                                        :city-codes [837]
+                                        :bbox {:top-left [23.0 62.0] :bottom-right [26.0 60.0]}
+                                        :location {:lon 25.0 :lat 61.0 :distance 1000}})
+            resp (search/search client idx body)]
+        (is (= 200 (:status resp)))
+        (is (= 0 (-> resp :body :hits :total :value))))
+      (finally
+        (try (search/delete-index! client idx) (catch Exception _ nil))))))
+
 (defn- field-types [client idx]
   (let [props (-> (es/request client {:method :get :url (str "/" idx "/_mapping")})
                   :body vals first :mappings :properties)]

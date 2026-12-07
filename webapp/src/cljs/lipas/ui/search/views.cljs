@@ -661,12 +661,22 @@
   (let [tab (<== [::subs/tab])
         sports-site-total (<== [::subs/search-results-total-count])
         loi-total (<== [::subs/loi-results-total-count])
+        sports-site-results (<== [::subs/search-results-fast])
+        loi-search (<== [::subs/loi-search])
+        sports-site-in-progress? (<== [::subs/in-progress?])
+        loi-in-progress? (<== [::subs/loi-in-progress?])
+        ;; Not before both searches have answered: one tab's count would
+        ;; otherwise read as 0 for a moment.
+        settled? (and (some? sports-site-results)
+                      (some? (:total loi-search))
+                      (not sports-site-in-progress?)
+                      (not loi-in-progress?))
         [other n msg] (case tab
                         :sports-site (when (and (zero? sports-site-total) (pos? loi-total))
                                        [:loi loi-total :search/hits-in-lois])
                         :loi (when (and (zero? loi-total) (pos? sports-site-total))
                                [:sports-site sports-site-total :search/hits-in-sports-sites]))]
-    (when other
+    (when (and settled? other)
       [:> Alert
        {:severity "info"
         :sx {:width "100%" :box-sizing "border-box"}
