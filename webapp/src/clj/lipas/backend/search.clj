@@ -376,8 +376,8 @@
 (def lois-properties
   "The fields of the lois index the LOI search depends on. The rest of a LOI
   is mapped dynamically. Startup also puts these onto an existing index
-  (`put-lois-fields!`), so a field added here needs no new index, only a LOI
-  reindex (`lipas.search-indexer/index-search-lois!`) to fill it in.
+  (`put-lois-fields!`), so saves carry a field added here at once, and a LOI
+  reindex (`lipas.search-indexer/reindex-lois!`) fills it in for the rest.
 
   Each is declared as ES would map it dynamically (long, text with a keyword
   sub-field), so a LOI indexed before startup has put them can't make the

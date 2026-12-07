@@ -115,12 +115,9 @@ The lois index declares only the fields the LOI search depends on
 | `search-meta.loi-category.name.{fi,se,en}` | `text` | free text |
 
 They're declared as ES would map them dynamically, and startup puts them onto
-an existing index (`search/put-lois-fields!`). A field added there needs no
-new index, only a LOI reindex to fill it in:
-
-```clojure
-(lipas.search-indexer/index-search-lois! db search)
-```
+an existing index (`search/put-lois-fields!`). A field added there is filled
+in by a LOI reindex (see [Reindexing](#reindexing)); a field whose type
+changes needs one too, as it builds a new index.
 
 ### LOI Enrichment
 
