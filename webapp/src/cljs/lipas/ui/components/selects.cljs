@@ -490,7 +490,7 @@
       :render-value (fn [_v] (tr :actions/select-hint))
       :on-change    on-change}]))
 
-(defn status-selector [{:keys [value on-change]}]
+(defn status-selector [{:keys [value on-change label]}]
   (let [tr     (<== [:lipas.ui.subs/translator])
         locale (<== [:lipas.ui.subs/locale])
         items  (<== [:lipas.ui.search.subs/statuses])]
@@ -502,7 +502,7 @@
       :style        {:min-width "170px"}
       :label-fn     (comp locale second)
       :value-fn     first
-      :label        (tr :actions/select-statuses)
+      :label        (or label (tr :actions/select-statuses))
       :render-value (fn [_v] (tr :actions/select-hint))
       :on-change    on-change}]))
 

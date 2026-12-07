@@ -8,6 +8,53 @@
             [lipas.utils :as cutils]
             [re-frame.core :as rf]))
 
+(defn can-view-lois?
+  "The LOI search answers only users with :loi/view (activities managers and
+  admins today; everyone once it's in the :default role). LOIs carry no
+  type-code, city-code or activity, so any context will do."
+  [db]
+  (roles/check-privilege (-> db :user :login)
+                         {:city-code ::roles/any
+                          :type-code ::roles/any
+                          :activity ::roles/any}
+                         :loi/view))
+
+(defn active-tab
+  "The tab the drawer shows: users without :loi/view have only Liikuntapaikat."
+  [db]
+  (if (can-view-lois? db)
+    (-> db :search :tab)
+    :sports-site))
+
+(def ^:private fit-to-current
+  {:sports-site [:lipas.ui.map.events/fit-to-current-vectors]
+   :loi [:lipas.ui.map.events/fit-to-current-lois]})
+
+(defn- set-pending-fit
+  "A search the user starts (a search string, a filter) fits the map to its
+  results if `fit-view?`. If not, the map stays put, and so does it for an
+  earlier search's fit still pending. The map fits to what the drawer lists:
+  the open tab's results when they arrive (fit-to-results), the other tab's
+  once that tab is opened (::select-tab), e.g. from the hint that it has the
+  hits.
+
+  Kept from the request, not the reply: the reply may never be seen, as the
+  open tab's fit moves the map, which searches again and supersedes it. A
+  search the map moving runs leaves this be."
+  [db fit-view?]
+  (assoc-in db [:search :pending-fit] (if fit-view? #{:sports-site :loi} #{})))
+
+(defn- fit-to-results
+  "Effects for a reply to a search of `kind` (:sports-site or :loi): fit the
+  map to its results if it lists them now and a fit was asked for, by this
+  search (`fit-view?`) or by one this reply supersedes (set-pending-fit)."
+  [db kind fit-view?]
+  (if (and (= kind (active-tab db))
+           (or fit-view? (contains? (-> db :search :pending-fit) kind)))
+    {:db (update-in db [:search :pending-fit] disj kind)
+     :fx [[:dispatch (fit-to-current kind)]]}
+    {:db db}))
+
 (rf/reg-event-fx ::search
   (fn [{:keys [db]} [_ params fit-view?]]
     {:http-xhrio
@@ -55,13 +102,10 @@
     ;; or well, that probably ALSO does clj conversion which we don't want.
     ;; What about fetch and .json method?
     ;; Consider also using cljs-bean. - Juho
-    {:db (-> db
-             (assoc-in [:search :results-fast] (js/JSON.parse resp))
-             (assoc-in [:search :in-progress?] false))
-     ;; The map fits to what the drawer lists: on the Muut kohteet tab, to
-     ;; the LOIs (::search-lois-success).
-     :dispatch-n [(when (and fit-view? (= :sports-site (-> db :search :tab)))
-                    [:lipas.ui.map.events/fit-to-current-vectors])]}))
+    (-> db
+        (assoc-in [:search :results-fast] (js/JSON.parse resp))
+        (assoc-in [:search :in-progress?] false)
+        (fit-to-results :sports-site fit-view?))))
 
 (rf/reg-event-db ::update-search-string
   (fn [db [_ s]]
@@ -101,7 +145,9 @@
 (rf/reg-event-fx ::search-with-keyword
   (fn [{:keys [db]} [_ fit-view?]]
     (let [kw (-> db :search :string)]
-      {:db (assoc-in db [:search :lois :pagination :page] 0)
+      {:db (-> db
+               (assoc-in [:search :lois :pagination :page] 0)
+               (set-pending-fit fit-view?))
        :fx [[:dispatch [::submit-search fit-view?]]
             [:dispatch [::search-lois fit-view?]]]
        :tracker/search! [(or kw "")]})))
@@ -112,22 +158,12 @@
   (fn [{:keys [db]} [_ fit-view?]]
     {:db (-> db
              (assoc-in [:search :pagination :page] 0)
-             (assoc-in [:search :lois :pagination :page] 0))
+             (assoc-in [:search :lois :pagination :page] 0)
+             (set-pending-fit fit-view?))
      :fx [[:dispatch [::submit-search fit-view?]]
           [:dispatch [::search-lois fit-view?]]]}))
 
 ;;; Muut kohteet (LOI) ;;;
-
-(defn can-view-lois?
-  "The LOI search answers only users with :loi/view (activities managers and
-  admins today; everyone once it's in the :default role). LOIs carry no
-  type-code, city-code or activity, so any context will do."
-  [db]
-  (roles/check-privilege (-> db :user :login)
-                         {:city-code ::roles/any
-                          :type-code ::roles/any
-                          :activity ::roles/any}
-                         :loi/view))
 
 (defn- ->loi-search-params
   "Body for /actions/search-lois from the shared search state and the LOI
@@ -172,12 +208,12 @@
 (rf/reg-event-fx ::search-lois-success
   (fn [{:keys [db]} [_ request-id fit-view? {:keys [results total]}]]
     (when (= request-id (-> db :search :lois :request-id))
-      {:db (update-in db [:search :lois] assoc
-                      :results results
-                      :total total
-                      :in-progress? false)
-       :fx [(when (and fit-view? (= :loi (-> db :search :tab)))
-              [:dispatch [:lipas.ui.map.events/fit-to-current-lois]])]})))
+      (-> db
+          (update-in [:search :lois] assoc
+                     :results results
+                     :total total
+                     :in-progress? false)
+          (fit-to-results :loi fit-view?)))))
 
 (rf/reg-event-fx ::search-lois-failure
   (fn [{:keys [db]} [_ request-id _resp]]
@@ -189,9 +225,20 @@
                            :success? false}]]]
          :tracker/event! ["error" "search-loi-failure"]}))))
 
-(rf/reg-event-db ::select-tab
-  (fn [db [_ tab]]
-    (assoc-in db [:search :tab] tab)))
+(rf/reg-event-fx ::select-tab
+  (fn [{:keys [db]} [_ tab]]
+    (let [in-progress? (case tab
+                         :sports-site (-> db :search :in-progress?)
+                         :loi (-> db :search :lois :in-progress?))]
+      ;; While the tab's search is still out, its results are the last
+      ;; query's: the reply fits instead (fit-to-results).
+      (if (and (contains? (-> db :search :pending-fit) tab)
+               (not in-progress?))
+        {:db (-> db
+                 (assoc-in [:search :tab] tab)
+                 (update-in [:search :pending-fit] disj tab))
+         :fx [[:dispatch (fit-to-current tab)]]}
+        {:db (assoc-in db [:search :tab] tab)}))))
 
 (rf/reg-event-fx ::set-loi-type-filter
   (fn [{:keys [db]} [_ loi-types]]
