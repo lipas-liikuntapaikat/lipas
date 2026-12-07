@@ -376,8 +376,8 @@
 (def lois-properties
   "The fields of the lois index the LOI search depends on. The rest of a LOI
   is mapped dynamically. Startup also puts these onto an existing index
-  (`put-lois-fields!`), so a field added here needs no new index, only a LOI
-  reindex (`lipas.search-indexer/index-search-lois!`) to fill it in.
+  (`put-lois-fields!`), so saves carry a field added here at once, and a LOI
+  reindex (`lipas.search-indexer/reindex-lois!`) fills it in for the rest.
 
   Each is declared as ES would map it dynamically (long, text with a keyword
   sub-field), so a LOI indexed before startup has put them can't make the
@@ -566,11 +566,20 @@
     (not-empty (keys (:body res)))))
 
 (defn swap-alias!
-  "Swaps alias to point to new-idx. Possible existing aliases will be removed."
-  [client {:keys [new-idx alias] :or {alias "sports_sites"}}]
+  "Swaps alias to point to new-idx. Possible existing aliases will be removed.
+
+  An alias can't share its name with an index. With `replace-index?`, an
+  index named `alias` is deleted in the same atomic step: one from before
+  the alias, as the lois index was until LOIs were reindexed like sites."
+  [client {:keys [new-idx alias replace-index?] :or {alias "sports_sites"}}]
   (let [old-idxs (current-idxs client {:alias alias})
-        actions  (-> (map #(hash-map :remove {:index % :alias alias}) old-idxs)
-                     (conj {:add {:index new-idx :alias alias}}))]
+        replace? (and replace-index?
+                      (empty? old-idxs)
+                      (index-exists? client alias))
+        actions  (cond-> (into [{:add {:index new-idx :alias alias}}]
+                               (map #(hash-map :remove {:index % :alias alias}))
+                               old-idxs)
+                   replace? (conj {:remove_index {:index alias}}))]
     (es/request client {:method :post
                         :url    (es-utils/url [:_aliases])
                         :body   {:actions actions}})

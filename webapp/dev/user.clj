@@ -166,7 +166,7 @@
 
 (defn reindex-lois!
   []
-  ((requiring-resolve 'lipas.search-indexer/index-search-lois!) (db) (search)))
+  ((requiring-resolve 'lipas.search-indexer/reindex-lois!) (db) (search)))
 
 (defn reindex-analytics!
   []
