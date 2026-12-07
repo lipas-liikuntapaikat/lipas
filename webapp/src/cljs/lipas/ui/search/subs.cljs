@@ -265,6 +265,22 @@
   (fn [db _]
     (-> db :search :results-view)))
 
+(rf/reg-sub ::active-tab
+  ;; The tab the drawer shows: users without :loi/view have only
+  ;; Liikuntapaikat.
+  :<- [:lipas.ui.user.subs/can-view-lois?]
+  :<- [::tab]
+  (fn [[can-view-lois? tab] _]
+    (if can-view-lois? tab :sports-site)))
+
+(rf/reg-sub ::shown-results-view
+  ;; Only Liikuntapaikat has a table. The Muut kohteet tab lists its LOIs
+  ;; beside the map whichever view Liikuntapaikat was left in.
+  :<- [::active-tab]
+  :<- [::search-results-view]
+  (fn [[tab results-view] _]
+    (if (= :loi tab) :list results-view)))
+
 (rf/reg-sub ::results-table-columns
   :<- [:lipas.ui.subs/translator]
   (fn [tr _]

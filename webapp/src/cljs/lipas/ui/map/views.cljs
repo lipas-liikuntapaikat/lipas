@@ -2097,7 +2097,7 @@
 
 (defn default-tools
   [{:keys [tr]}]
-  (let [result-view (<== [:lipas.ui.search.subs/search-results-view])
+  (let [result-view (<== [:lipas.ui.search.subs/shown-results-view])
         mode-name (<== [::subs/mode-name])
         show-create-button? (<== [::subs/show-create-button?])
         ptv-dialog-open? (<== [:lipas.ui.subs/ptv-dialog-open?])

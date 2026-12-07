@@ -37,7 +37,7 @@
   ;; other drawer view, see both at full strength.
   :<- [::view]
   :<- [:lipas.ui.user.subs/can-view-lois?]
-  :<- [:lipas.ui.search.subs/tab]
+  :<- [:lipas.ui.search.subs/active-tab]
   (fn [[view can-view-lois? tab] _]
     (when (and can-view-lois? (= :search view))
       (case tab
@@ -47,7 +47,7 @@
 
 (rf/reg-sub ::show-default-tools?
   :<- [::view]
-  :<- [:lipas.ui.search.subs/search-results-view]
+  :<- [:lipas.ui.search.subs/shown-results-view]
   (fn [[view result-view] _]
     (and (= :list result-view) (#{:search :analysis} view))))
 
@@ -87,7 +87,7 @@
     (:popup m)))
 
 (rf/reg-sub ::drawer-width
-  :<- [:lipas.ui.search.subs/search-results-view]
+  :<- [:lipas.ui.search.subs/shown-results-view]
   :<- [::selected-sports-site]
   :<- [::mode-name]
   (fn [[result-view selected-site mode-name] [_ media-width]]

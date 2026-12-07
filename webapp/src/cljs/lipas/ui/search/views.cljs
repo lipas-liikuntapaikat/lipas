@@ -316,12 +316,13 @@
          :value year-max
          :on-change #(==> [::events/set-construction-year-max-filter %])}]]]]))
 
-(defn- statuses-filter [{:keys [size]}]
+(defn- statuses-filter [{:keys [size label]}]
   (let [statuses (<== [::subs/statuses-filter])]
     [filter-layout {:size size}
      [selects/status-selector
       {:multi? true
        :value statuses
+       :label label
        :on-change #(==> [::events/set-status-filter %])}]]))
 
 (defn- loi-types-filter [{:keys [tr size]}]
@@ -356,10 +357,11 @@
 
 (defn shared-filters
   "The filters that apply to both tabs."
-  [props]
+  [{:keys [tr] :as props}]
   [filter-grid props
    [regions-filter props]
-   [statuses-filter props]])
+   ;; Not "Liikuntapaikan tila": it filters LOIs too.
+   [statuses-filter (assoc props :label (tr :search/status-filter))]])
 
 (defn sports-site-filters [props]
   [filter-grid props
@@ -606,16 +608,23 @@
                            (==> [:lipas.ui.map.events/show-loi id]))}])]]))
 
 (defn- tab-label [{:keys [tr label total filters-active?]}]
-  [:> Stack {:direction "row" :spacing 1 :align-items "center"}
+  ;; On a phone the count and the dot wrap under the label together instead
+  ;; of overflowing it.
+  [:> Stack {:direction "row"
+             :align-items "center"
+             :justify-content "center"
+             :flex-wrap "wrap"
+             :sx {:column-gap 1}}
    [:span label]
-   (when total
-     [:> Typography {:variant "body2" :component "span" :sx {:opacity 0.7}}
-      total])
-   (when filters-active?
-     [:> Box {:component "span"
-              :title (tr :search/tab-filters-active)
-              :sx {:width 8 :height 8 :border-radius "50%"
-                   :bgcolor "secondary.main" :display "inline-block"}}])])
+   [:> Stack {:direction "row" :align-items "center" :sx {:column-gap 1}}
+    (when total
+      [:> Typography {:variant "body2" :component "span" :sx {:opacity 0.7}}
+       total])
+    (when filters-active?
+      [:> Box {:component "span"
+               :title (tr :search/tab-filters-active)
+               :sx {:width 8 :height 8 :border-radius "50%"
+                    :bgcolor "secondary.main" :display "inline-block"}}])]])
 
 (defn search-tabs
   "Liikuntapaikat | Muut kohteet, each with its hit count, so the user sees
@@ -639,6 +648,7 @@
       :sx {:width "100%"}}
      [:> Tab
       {:value "sports-site"
+       :sx {:min-width 0 :px 1}
        :aria-label (aria-label (tr :search/tab-sports-sites) sports-site-total sports-site-filters?)
        :label (r/as-element
                 [tab-label {:tr tr
@@ -647,6 +657,7 @@
                             :filters-active? sports-site-filters?}])}]
      [:> Tab
       {:value "loi"
+       :sx {:min-width 0 :px 1}
        :aria-label (aria-label (tr :search/tab-lois) loi-total loi-filters?)
        :label (r/as-element
                 [tab-label {:tr tr
@@ -671,11 +682,17 @@
                       (some? (:total loi-search))
                       (not sports-site-in-progress?)
                       (not loi-in-progress?))
-        [other n msg] (case tab
-                        :sports-site (when (and (zero? sports-site-total) (pos? loi-total))
-                                       [:loi loi-total :search/hits-in-lois])
-                        :loi (when (and (zero? loi-total) (pos? sports-site-total))
-                               [:sports-site sports-site-total :search/hits-in-sports-sites]))]
+        [other n] (case tab
+                    :sports-site (when (and (zero? sports-site-total) (pos? loi-total))
+                                   [:loi loi-total])
+                    :loi (when (and (zero? loi-total) (pos? sports-site-total))
+                           [:sports-site sports-site-total]))
+        msg (case [other (= 1 n)]
+              [:loi true] :search/hit-in-lois
+              [:loi false] :search/hits-in-lois
+              [:sports-site true] :search/hit-in-sports-sites
+              [:sports-site false] :search/hits-in-sports-sites
+              nil)]
     (when (and settled? other)
       [:> Alert
        {:severity "info"
@@ -848,13 +865,13 @@
         [loi-filters {:tr tr :size size}]])]))
 
 (defn search-view [{:keys [tr on-result-click]}]
-  (let [result-view (<== [::subs/search-results-view])
+  (let [result-view (<== [::subs/shown-results-view])
         bbox-only? (<== [::subs/bounding-box-filter])
         bbox-enabled? (<== [::subs/allow-changing-bounding-box-filter?])
         ;; Users who may see LOIs search them on a tab of their own. Everyone
         ;; else gets the sports-site search alone, as before.
         tabs? (<== [:lipas.ui.user.subs/can-view-lois?])
-        tab (if tabs? (<== [::subs/tab]) :sports-site)
+        tab (<== [::subs/active-tab])
         filter-size (if (= :list result-view) "small" "large")]
 
     [:> Stack

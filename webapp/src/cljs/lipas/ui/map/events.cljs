@@ -55,7 +55,12 @@
                (assoc-in [:map :top-left-wgs84] (top-left extent))
                (assoc-in [:map :bottom-right-wgs84] (bottom-right extent))
                (assoc-in [:map :width] width)
-               (assoc-in [:map :height] height))
+               (assoc-in [:map :height] height)
+               ;; Searching the map area, the view decides the hits: page 2
+               ;; of the old area's hits may not exist in the new one.
+               (cond-> (-> db :search :filters :bounding-box?)
+                 (-> (assoc-in [:search :pagination :page] 0)
+                     (assoc-in [:search :lois :pagination :page] 0))))
        ;; NOTE: This is also dispatched after new search results (from filter change)
        ;; are shown on the map and the map is focused on the items. This
        ;; causes an extra unncesssary search call.
