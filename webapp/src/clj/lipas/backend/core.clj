@@ -2153,7 +2153,8 @@
               :from (* page page-size)
               :track_total_hits true
               ;; A stable order for equal scores keeps pages from overlapping.
-              :sort ["_score" {:id.keyword "asc"}]
+              ;; id is mapped dynamically, so an index without LOIs lacks it.
+              :sort ["_score" {:id.keyword {:order "asc" :unmapped_type "keyword"}}]
               ;; The geo_shape copy of the geometries is only for querying.
               :_source {:excludes ["search-meta.location.geometries"]}}]
     (if (and lat lon distance)
