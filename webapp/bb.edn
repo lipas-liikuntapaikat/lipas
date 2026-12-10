@@ -145,7 +145,14 @@
                 ;; ~2 KB gzip (8 KB raw: its Finnish texts and shared dialog
                 ;; code; far below any module, so no hoist), which took the
                 ;; integration branch to 817.
-                app-budget-kb 835
+                ;; 835 → 850 (2026-12-10): the missing-translations sweep
+                ;; grew :app from 832 to 841 KB gzip (30 KB raw): ~170 new
+                ;; Finnish keys (fi is the base dictionary), se/en labels in
+                ;; the shared lipas.data.* enums and the diversity tool's
+                ;; category names in three languages. Its only new requires
+                ;; were already in :app, so no hoist. 9 KB headroom stays
+                ;; below the smallest lazy module (help-manage, 11 KB).
+                app-budget-kb 850
                 manifest-path (get-in deploy-config [:paths :frontend-manifest])
                 dir (get-in deploy-config [:paths :frontend-compiled-dir])
                 _ (when-not (.exists (java.io.File. manifest-path))
