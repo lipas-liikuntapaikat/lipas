@@ -1271,7 +1271,7 @@
             :style {:min-width "120px"}
             :value @selected-segment
             :value-fn identity
-            :label-fn (fn [n] (str "Osa " (inc n)))
+            :label-fn (fn [n] (tr :sports-site.elevation-profile/segment (inc n)))
             :sort-fn identity
             :on-change (fn [i] (reset! selected-segment i))}]]
          [:> Grid {:item true}

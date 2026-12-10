@@ -1,4 +1,6 @@
-{:subscribe "Subscribe to newsletter",
+{:fetch-failed "Unable to retrieve newsletters."
+ :headline "Newsletters"
+ :subscribe "Subscribe to newsletter",
  :subscribe-short "Subscribe",
  :subscription-failed
  "Newsletter subscription failed. Please try again.",

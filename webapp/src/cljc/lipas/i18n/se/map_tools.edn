@@ -3,7 +3,9 @@
  :drawing-hole-tooltip "Hålteckningsverktyg valt",
  :drawing-tooltip "Ritverktyg valt. Avsluta genom att dubbelklicka på den sista punkten, Backspace tar bort föregående punkt och Esc avbryter.",
  :edit-tool "Redigeringsverktyg",
+ :enter-coordinates "Ange koordinater"
  :importing-tooltip "Importverktyg valt",
+ :restore-backup-error "Fel"
  :restore-backup-tooltip "Återställ säkerhetskopia",
  :route-part-difficulty-tooltip
  "Verktyg för val av svårighetsgrad för ruttsektion valt",

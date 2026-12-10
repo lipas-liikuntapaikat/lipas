@@ -2,5 +2,6 @@
  :distance-from-start-m "Etäisyys alusta (m)",
  :headline "Korkeusprofiili",
  :height-from-sea-level-m "Korkeus merenpinnasta (m)",
+ :segment "Osa {1}"
  :total-ascend "Nousua yhteensä",
  :total-descend "Laskua yhteensä"}

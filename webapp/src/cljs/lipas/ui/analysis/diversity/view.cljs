@@ -43,7 +43,8 @@
             [lipas.ui.components.text-fields :as text-fields]
             [lipas.ui.mui :as mui]
             [lipas.ui.utils :refer [<== ==>] :as utils]
-            [reagent.core :as r]))
+            [reagent.core :as r]
+            [reagent.hooks :as hooks]))
 
 (def import-formats [".zip" ".kml" ".json" ".geojson"])
 (def geom-type "Polygon")
@@ -146,9 +147,11 @@
            (for [[idx category] (seq-indexed categories)]
              [:> TableRow {}
 
-              ;; Category name
+              ;; Category name. Keyed by the name too: the input keeps its
+              ;; own state, so it must remount when the name changes
+              ;; underneath it (preset switch, language switch).
               [:> TableCell {:style {:width "40%"}}
-               ^{:key idx}
+               ^{:key (str idx "-" (:name category))}
                [category-name-input
                 {:value (:name category)
                  :placeholder (tr :analysis/new-category)
@@ -608,12 +611,29 @@
        :default-expanded false}
       [export]]]))
 
+(r/defc category-names-localizer
+  "Keeps built-in category names in the UI language: the defaults start
+  out Finnish, and the language can change while the tool is open. Lives
+  here because the names must be right before any calculation, which is
+  only possible while this view is mounted."
+  []
+  (let [locale (<== [:lipas.ui.subs/locale])
+        stale? (<== [::subs/categories-need-localizing?])]
+    (hooks/use-effect
+      (fn []
+        (when stale?
+          (==> [::events/localize-categories])))
+      [stale? locale])
+    nil))
+
 (defn view []
   (let [tr (<== [:lipas.ui.subs/translator])
         selected-tab (<== [::subs/selected-analysis-tab])
         any-analysis-done? (<== [::subs/any-analysis-done?])]
 
     [:> Grid {:container true :spacing 2}
+
+     [category-names-localizer]
 
      #_[:> Grid {:item true :xs 12}
         [overlay-switches]]
@@ -641,8 +661,6 @@
           [results]
           [:> Typography (tr :analysis/no-analyses-done)]))]
      [:> Grid {:item true :xs 12 :style {:height "3em"}}]]))
-
-;; TODO translations
 
 (comment
   (==> [::events/toggle-category-save-dialog]))

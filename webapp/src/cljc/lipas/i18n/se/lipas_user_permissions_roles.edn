@@ -2,7 +2,8 @@
  {:city-code "Kommun",
   :type-code "Typ",
   :activity "Aktivitet",
-  :lipas-id "Plats"},
+  :lipas-id "Plats",
+  :org-id "Organisation"},
  :context-value-all "Alla",
  :edit-role
  {:edit-header "Redigera",
@@ -27,6 +28,8 @@
   :city-manager "Stadsadministratör",
   :org-user "Organisationsanvändare",
   :assistant-tester "AI-assistenttestare",
+  :analysis-experimental-user "Analysverktygsutvecklare",
+  :ptv-auditor "PTV-granskare",
   :org-editor "Organisationsredigerare"},
  :role-descriptions
  {:type-manager "Redigering av anläggningar av vald typ",

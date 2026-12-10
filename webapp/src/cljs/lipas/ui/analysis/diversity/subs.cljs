@@ -1,5 +1,6 @@
 (ns lipas.ui.analysis.diversity.subs
   (:require [lipas.schema.diversity :as diversity-schema]
+            [lipas.ui.analysis.diversity.db :as diversity-db]
             [lipas.ui.map.subs :as map-subs]
             [lipas.ui.utils :as utils]
             [malli.core :as m]
@@ -30,9 +31,13 @@
 
 (rf/reg-sub ::category-presets
   :<- [::diversity]
-  (fn [{:keys [category-presets user-category-presets]} _]
-    (->> (merge user-category-presets category-presets)
-         (map (fn [[k v]] {:label (:name v) :value k})))))
+  :<- [:lipas.ui.subs/locale]
+  (fn [[{:keys [user-category-presets]} locale] _]
+    (concat
+      (for [[k v] user-category-presets]
+        {:label (:name v) :value k})
+      (for [[k v] diversity-db/category-presets]
+        {:label (diversity-db/localized (:name v) locale) :value k}))))
 
 (rf/reg-sub ::seasonality-enabled?
   :<- [::diversity]
@@ -45,6 +50,16 @@
   :<- [::diversity]
   (fn [diversity _]
     (:selected-category-preset diversity)))
+
+(rf/reg-sub ::categories-need-localizing?
+  ;; True when a built-in preset is in use and some of its category names
+  ;; aren't in the UI language (see ::events/localize-categories).
+  :<- [::selected-category-preset]
+  :<- [::categories]
+  :<- [:lipas.ui.subs/locale]
+  (fn [[preset-k categories locale] _]
+    (and (contains? diversity-db/category-presets preset-k)
+         (not= categories (diversity-db/localize-categories categories locale)))))
 
 (rf/reg-sub ::max-distance-m
   :<- [::settings]

@@ -1,0 +1,5 @@
+{:feedback "Feedback",
+ :give-feedback "Give feedback",
+ :send "Send",
+ :sender-email "Email address (optional)",
+ :topic "Topic"}

@@ -39,12 +39,12 @@
 
 (rf/reg-sub ::statements
   :<- [::all-statements]
-  :<- [:lipas.ui.subs/locale]
-  (fn [[statements locale] [_ lipas-id]]
-    (let [locale     (if (= :se locale) :sv locale)
+  :<- [:lipas.ui.subs/translator]
+  (fn [[statements tr] [_ lipas-id]]
+    (let [locale     (if (= :se (tr)) :sv (tr))
           statements (get statements lipas-id)]
       (if (empty? statements)
-        [["Kohteelle ei ole esteettömyystietoja"]]
+        [[(tr :lipas.sports-site/no-accessibility-info)]]
         (->> statements
              (group-by (comp locale :sentenceGroups))
              (reduce-kv

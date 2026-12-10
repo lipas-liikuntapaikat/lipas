@@ -1,0 +1,5 @@
+{:feedback "Palaute",
+ :give-feedback "Anna palautetta",
+ :send "Lähetä",
+ :sender-email "Sähköpostiosoite (ei pakollinen)",
+ :topic "Palautteen aihe"}

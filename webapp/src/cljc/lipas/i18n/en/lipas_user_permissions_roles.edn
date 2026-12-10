@@ -2,7 +2,8 @@
  {:city-code "Municipality",
   :type-code "Type",
   :activity "Activity",
-  :lipas-id "Site"},
+  :lipas-id "Site",
+  :org-id "Organization"},
  :context-value-all "All",
  :edit-role
  {:edit-header "Edit",
@@ -27,6 +28,8 @@
   :city-manager "City Manager",
   :org-user "Organization user",
   :assistant-tester "AI Assistant Tester",
+  :analysis-experimental-user "Analysis tool developer",
+  :ptv-auditor "PTV Auditor",
   :org-editor "Organization editor"},
  :role-descriptions
  {:type-manager "Editing of sites of the selected type",

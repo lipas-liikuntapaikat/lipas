@@ -666,11 +666,12 @@
        (mapv key)))
 
 (def catalog-presets
-  "Common templates, one click to drop in and then tweak. Labels are editable."
-  [{:key :editor   :label "Muokkaaja"     :roles [{:role "org-editor"}]}
-   {:key :ptv      :label "PTV"           :roles [{:role "ptv-manager" :city-code []}]}
-   {:key :activity :label "Aktiviteetti"  :roles [{:role "activities-manager" :activity []}]}
-   {:key :type     :label "Tyyppi"        :roles [{:role "type-manager" :type-code []}]}])
+  "Common templates, one click to drop in and then tweak. Labels are editable;
+  the default label is translated into the admin's language when added."
+  [{:key :editor   :label-key :lipas.org/template-preset-editor   :roles [{:role "org-editor"}]}
+   {:key :ptv      :label-key :lipas.org/template-preset-ptv      :roles [{:role "ptv-manager" :city-code []}]}
+   {:key :activity :label-key :lipas.org/template-preset-activity :roles [{:role "activities-manager" :activity []}]}
+   {:key :type     :label-key :lipas.org/template-preset-type     :roles [{:role "type-manager" :type-code []}]}])
 
 (defn catalog-template-editor
   "One template = a human-readable label + 1..N role-specs built with the shared
@@ -793,10 +794,11 @@
 
         ;; presets + add custom
         [:> Box {:sx {:display "flex" :gap 1 :flex-wrap "wrap" :mb 2}}
-         (for [p catalog-presets]
+         (for [p catalog-presets
+               :let [label (tr (:label-key p))]]
            [:> Button {:key (name (:key p)) :size "small" :variant "outlined"
-                       :on-click #(rf/dispatch [::events/add-template p])}
-            (str "+ " (:label p))])
+                       :on-click #(rf/dispatch [::events/add-template (assoc p :label label)])}
+            (str "+ " label)])
          [:> Button {:size "small" :variant "contained"
                      :on-click #(rf/dispatch [::events/add-template {:label ""}])}
           [:> Icon {:sx {:mr 0.5} :fontSize "small"} "add"]
@@ -1316,8 +1318,33 @@
 ;; History tab
 ;; ---------------------------------------------------------------------------
 
+(defn- history-change-text
+  "One entry of an org revision's change list (lipas.backend.org/diff-org-docs)
+  in the reader's language."
+  [tr catalog {:keys [change from to member]}]
+  (let [access-level (fn [v] (if v (tr (keyword :lipas.org (str "access-level-" v))) "–"))
+        roles        (fn [rs]
+                       (if (seq rs)
+                         (str/join ", " (map #(role-label tr catalog %) rs))
+                         "–"))]
+    (case change
+      "name"          (tr :lipas.org/history-change-name from to)
+      "type"          (tr :lipas.org/history-change-type
+                          (or (org-type-label tr from) from "–")
+                          (or (org-type-label tr to) to "–"))
+      "access-level"  (tr :lipas.org/history-change-access-level
+                          (access-level from) (access-level to))
+      "member-added"   (tr :lipas.org/history-change-member-added member)
+      "member-removed" (tr :lipas.org/history-change-member-removed member)
+      "roles-changed" (tr :lipas.org/history-change-roles-changed
+                          member (roles from) (roles to))
+      ("created" "contact" "instructions" "role-templates" "ownership" "ptv")
+      (tr (keyword :lipas.org (str "history-change-" change)))
+      (tr :lipas.org/history-change-other))))
+
 (defn history-tab [tr _org-id]
-  (let [history @(rf/subscribe [::subs/org-history])]
+  (let [history @(rf/subscribe [::subs/org-history])
+        catalog @(rf/subscribe [::subs/org-templates])]
     [:> Box {:sx {:p 2}}
      (if (seq history)
        [:> Table {:size "small"}
@@ -1325,7 +1352,7 @@
          [:> TableRow
           [:> TableCell (tr :lipas.org/event-date)]
           [:> TableCell (tr :lipas.org/changed-by)]
-          [:> TableCell "Muutokset"]]]
+          [:> TableCell (tr :lipas.org/changes)]]]
         [:> TableBody
          (for [{:keys [event-date author-name author-role changes] :as rev} history]
            [:> TableRow {:key (str event-date "-" (:id rev))}
@@ -1340,8 +1367,9 @@
             [:> TableCell
              (if (seq changes)
                [:> Box {:sx {:display "flex" :flex-direction "column"}}
-                (for [c changes]
-                  [:> Typography {:key c :variant "body2"} c])]
+                (for [[i c] (map-indexed vector changes)]
+                  [:> Typography {:key i :variant "body2"}
+                   (history-change-text tr catalog c)])]
                "–")]])]]
        [:> Typography {:color "text.secondary"} (tr :lipas.org/no-history)])]))
 
@@ -1623,7 +1651,7 @@
         [:> TableHead
          [:> TableRow
           [:> TableCell (tr :lipas.org/owner-org)]
-          [:> TableCell "Kohteita"]
+          [:> TableCell (tr :lipas.org/takeover-sites-col)]
           [:> TableCell {:align "right"} (tr :actions/actions)]]]
         [:> TableBody
          (for [req requests]

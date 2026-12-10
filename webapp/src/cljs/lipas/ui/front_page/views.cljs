@@ -340,7 +340,7 @@
       (when (and (not newsletter-in-progress?)
                  (not (seq newsletter-data))
                  newsletter-error)
-        [:> Typography "Unable to retrieve newsletter."])
+        [:> Typography (tr :newsletter/fetch-failed)])
 
       (when (and (not newsletter-in-progress?) newsletter-data)
         (into
@@ -637,7 +637,7 @@
 
         ;; Newsletter
         (when (seq newsletter-data)
-          [grid-card {:xs 12 :md 12 :lg 8 :xl 8 :title "Uutiskirjeet"}
+          [grid-card {:xs 12 :md 12 :lg 8 :xl 8 :title (tr :newsletter/headline)}
            [newsletter]])
 
         ;; Known LIPAS users

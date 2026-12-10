@@ -1,6 +1,10 @@
-{:add-new "Add Sports Facility",
+{:accessibility "Accessibility"
+ :add-new "Add Sports Facility",
  :add-new-planning "Add a sports or outdoor site in draft mode",
  :add-renovation "Add action",
+ :address "Address"
+ :admin-helper-text "The party responsible for maintaining the site"
+ :contact-helper-text "General contact details of the organisation responsible for the site, its services or structures"
  :edit-renovation "Edit action",
  :admin "Admin",
  :basic-data "General",
@@ -16,6 +20,7 @@
  :delete-tooltip "Delete sports facility...",
  :email-public "Email (public)"
  :event-date "Modified",
+ :fill-in-accessibility-app "Fill in using the accessibility app"
  :headline "Sports facility",
  :major-renovation "Major renovation",
  :major-renovation-helper-text "Major renovation involves extensive improvement of a building or part of it, enhancing the quality, equipment level, or energy efficiency to at least the equivalent of new.",
@@ -25,15 +30,19 @@
  :name-localized-se "Swedish name",
  :new-site "New Sports Facility",
  :new-site-of-type "New {1}",
+ :no-accessibility-info "No accessibility information for this site"
  :no-permission-tab
  "You do not have permission to edit the information on this tab",
  :itrs-edit-requires-role "Editing ITRS classification requires the ITRS Assessor role",
  :other-maintenance "Other maintenance",
  :owner "Owner",
+ :owner-helper-text "Owner of the structures or services at the site"
  :ownership "Ownership",
  :phone-number "Phone number",
  :planning-site "Draft",
  :properties "Properties",
+ :properties2 "Properties"
+ :property "Property"
  :renovation-description "Action description",
  :renovation-type "Action type",
  :renovation-year "Year",

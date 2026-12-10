@@ -148,7 +148,7 @@
                       (get-in prop [:description locale] "-")]]])]]]
 
               [:> Typography {:variant "body1" :color "text.secondary"}
-               "No specific properties defined"])
+               (tr :help/no-type-properties)])
 
             ;; If the property has enum options, display them
             (for [prop (filter #(contains? #{"enum" "enum-coll"} (:data-type %)) (:props type))]
@@ -232,7 +232,7 @@
                       :variant "outlined"
                       :size "small"
                       :label (tr :search/search)
-                      :placeholder "Pallokenttä"
+                      :placeholder (tr :help/types-search-placeholder)
                       :value search-term
                       :onChange #(let [value (.. % -target -value)]
                                    (set-search-term! value)
@@ -245,7 +245,7 @@
        [:> Button {:variant "contained"
                    :color "secondary"
                    :onClick #(==> [:lipas.ui.events/download-types-excel])}
-        "Lataa Excel"]]]
+        (tr :help/download-types-excel)]]]
 
      ;; Breadcrumbs navigation
      [:> Breadcrumbs {:sx #js{:mb 2 :pl 2}}
@@ -393,24 +393,25 @@
 
 (r/defc PdfCard
   [{:keys [url title caption]}]
-  [:> Paper {:variant "outlined" :sx #js{:overflow "hidden"}}
-   [:> Stack {:direction "row" :spacing 1 :alignItems "center"
-              :sx #js{:px 2 :py 1 :bgcolor "action.hover"}}
-    [:> PdfIcon {:color "action"}]
-    [:> Typography {:variant "subtitle1" :sx #js{:fontWeight 700 :flexGrow 1}}
-     (if (empty? title) "PDF" title)]
-    [:> Tooltip {:title "Avaa uuteen välilehteen"}
-     [:> IconButton {:component "a" :href url :target "_blank" :rel "noopener"
-                     :size "small"}
-      [:> OpenInNewIcon {:fontSize "small"}]]]]
-   [:iframe
-    {:style {:width "100%" :height "70vh" :border 0 :display "block"}
-     :src url
-     :title (or title "PDF")
-     :allow-full-screen true}]
-   (when-not (empty? caption)
-     [:> Typography {:variant "body2" :color "text.secondary" :sx #js{:p 1.5}}
-      caption])])
+  (let [tr @(rf/subscribe [:lipas.ui.subs/translator])]
+    [:> Paper {:variant "outlined" :sx #js{:overflow "hidden"}}
+     [:> Stack {:direction "row" :spacing 1 :alignItems "center"
+                :sx #js{:px 2 :py 1 :bgcolor "action.hover"}}
+      [:> PdfIcon {:color "action"}]
+      [:> Typography {:variant "subtitle1" :sx #js{:fontWeight 700 :flexGrow 1}}
+       (if (empty? title) "PDF" title)]
+      [:> Tooltip {:title (tr :help/open-in-new-tab)}
+       [:> IconButton {:component "a" :href url :target "_blank" :rel "noopener"
+                       :size "small"}
+        [:> OpenInNewIcon {:fontSize "small"}]]]]
+     [:iframe
+      {:style {:width "100%" :height "70vh" :border 0 :display "block"}
+       :src url
+       :title (or title "PDF")
+       :allow-full-screen true}]
+     (when-not (empty? caption)
+       [:> Typography {:variant "body2" :color "text.secondary" :sx #js{:p 1.5}}
+        caption])]))
 
 (r/defc BlockView
   [{:keys [block]}]

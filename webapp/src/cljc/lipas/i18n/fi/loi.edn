@@ -1,5 +1,8 @@
-{:category "Kategoria",
+{:add-new "Lisää muu kohde"
+ :category "Kategoria",
+ :edit "Muokkaa kohdetta"
  :headline "Muu kohde",
+ :no-name "Ei nimeä"
  :status "Tila",
  :type "Kohteen tyyppi",
  :type-and-category-disclaimer

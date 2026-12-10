@@ -1,4 +1,6 @@
-{:light-traffic "Kevyen liikenteen väylät",
+{:copyright-metsahallitus "© Metsähallitus"
+ :copyright-vayla "© Väylävirasto"
+ :light-traffic "Kevyen liikenteen väylät",
  :mml-kiinteisto "Kiinteistörajat",
  :mml-property-identifiers "Kiinteistötunnukset",
  :municipal-boundaries "Kuntarajat",

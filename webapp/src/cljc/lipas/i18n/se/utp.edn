@@ -5,7 +5,7 @@
  :add-subroute-ok "OK",
  :add-video "Lägg till video",
  :custom-rule "Egna tillstånd, regler, anvisningar",
- :custom-rules "Egen regler",
+ :custom-rules "Egna regler",
  :delete-route-prompt
  "Är du säker på att du vill ta bort den här rutten?",
  :finish-route-details "Rutt färdig",

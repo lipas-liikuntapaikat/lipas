@@ -18,6 +18,7 @@
  :prod-org-id-label "Produktionsautentiseringsorganisations-ID (UUID)"
  :prod-org-id-placeholder "t.ex. d0a60c4c-89ff-4c09-a948-a2ecca780105"
  :save-configuration "Spara PTV-konfiguration"
+ :save-success "PTV-konfigurationen har sparats"
  :supported-languages-title "Stödda språk"
  :swedish-label "Svenska (se)"
  :sync-enabled-label "PTV-synkronisering aktiverad"

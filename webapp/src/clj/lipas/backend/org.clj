@@ -303,45 +303,42 @@
   (into {} (map (fn [m] [(str (:user-id m)) m])) (:members doc)))
 
 (defn- diff-org-docs
-  "Human-readable summary of what changed between two consecutive org documents.
+  "What changed between two consecutive org documents, as data the UI
+  renders in the reader's language: one map per change, with `:change`
+  naming it (\"created\", \"name\", \"member-added\", ...) and
+  `:from`/`:to`/`:member` carrying the values the text needs.
   `prev` nil means the org's first revision. `name-of` resolves a member
   user-id (string) to a human-readable label (email/username), falling back to
   the raw id."
   [name-of prev doc]
   (if (nil? prev)
-    ["Organisaatio luotu"]
-    (let [changes (volatile! [])
-          add! (fn [s] (vswap! changes conj s))]
-      (when (not= (:name prev) (:name doc))
-        (add! (str "Nimi: " (:name prev) " → " (:name doc))))
-      (when (not= (:type prev) (:type doc))
-        (add! (str "Tyyppi: " (:type prev) " → " (:type doc))))
-      (when (not= (:primary-contact prev) (:primary-contact doc))
-        (add! "Yhteystiedot päivitetty"))
-      (when (not= (:instructions prev) (:instructions doc))
-        (add! "Ohjeet päivitetty"))
-      (when (not= (:role-templates prev) (:role-templates doc))
-        (add! "Roolimallit päivitetty"))
-      (when (not= (:ownership prev) (:ownership doc))
-        (add! "Omistussääntö päivitetty"))
-      (when (not= (:ptv-data prev) (:ptv-data doc))
-        (add! "PTV-asetukset päivitetty"))
-      (when (not= (:access-level prev) (:access-level doc))
-        (add! (str "Organisaatiohallinta: " (:access-level prev) " → " (:access-level doc))))
-      (let [pm (member-by-uid prev)
-            dm (member-by-uid doc)
-            added (set/difference (set (keys dm)) (set (keys pm)))
-            removed (set/difference (set (keys pm)) (set (keys dm)))
-            common (set/intersection (set (keys pm)) (set (keys dm)))]
-        (doseq [uid added] (add! (str "Jäsen lisätty: " (name-of uid))))
-        (doseq [uid removed] (add! (str "Jäsen poistettu: " (name-of uid))))
-        (doseq [uid common
-                :let [a (get pm uid) b (get dm uid)]]
-          (when (not= (set (:roles a)) (set (:roles b)))
-            (add! (str "Roolit muuttui: " (name-of uid) " "
-                       (vec (:roles a)) " → " (vec (:roles b)))))))
-      (let [result @changes]
-        (if (seq result) result ["Muutos"])))))
+    [{:change "created"}]
+    (let [changed? (fn [k] (not= (get prev k) (get doc k)))
+          from-to  (fn [change k] {:change change :from (get prev k) :to (get doc k)})
+          pm       (member-by-uid prev)
+          dm       (member-by-uid doc)
+          added    (set/difference (set (keys dm)) (set (keys pm)))
+          removed  (set/difference (set (keys pm)) (set (keys dm)))
+          common   (set/intersection (set (keys pm)) (set (keys dm)))
+          changes  (concat
+                     (when (changed? :name) [(from-to "name" :name)])
+                     (when (changed? :type) [(from-to "type" :type)])
+                     (when (changed? :primary-contact) [{:change "contact"}])
+                     (when (changed? :instructions) [{:change "instructions"}])
+                     (when (changed? :role-templates) [{:change "role-templates"}])
+                     (when (changed? :ownership) [{:change "ownership"}])
+                     (when (changed? :ptv-data) [{:change "ptv"}])
+                     (when (changed? :access-level) [(from-to "access-level" :access-level)])
+                     (for [uid added] {:change "member-added" :member (name-of uid)})
+                     (for [uid removed] {:change "member-removed" :member (name-of uid)})
+                     (for [uid common
+                           :let [a (get pm uid) b (get dm uid)]
+                           :when (not= (set (:roles a)) (set (:roles b)))]
+                       {:change "roles-changed"
+                        :member (name-of uid)
+                        :from   (vec (:roles a))
+                        :to     (vec (:roles b))}))]
+      (if (seq changes) (vec changes) [{:change "other"}]))))
 
 (defn get-history
   "All revisions of an org (newest first), each with a computed summary of the

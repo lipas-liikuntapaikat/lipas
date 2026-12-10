@@ -1,12 +1,25 @@
 {:analysis-areas "Analysis areas",
  :analysis-buffer "Analysis area",
+ :analyze-more-targets "Analyze more sites by clicking a sports facility on the map",
+ :area "Area",
+ :area-not-analyzed "No analysis has been done",
+ :by-areas "By area",
  :by-bicycle "By bicycle",
  :by-car "By car",
  :by-foot "On foot",
+ :by-grid "By grid cell",
+ :calculate-all "Calculate all",
+ :calculate-diversity "Calculate diversity",
  :categories "Categories",
  :categories-help
  "Physical activity facility types belonging to the same category affect the diversity index only once.",
+ :categorization-name "Categorization name",
+ :close "Close analysis tools",
+ :confirm-restore-defaults "Are you sure you want to restore the default categories?",
+ :constraints "Filters",
+ :cumulative-results "Cumulative results",
  :daycare "Early childhood education unit",
+ :delete-category "Delete category",
  :description
  "The analysis tool can be used to evaluate the supply and accessibility of physical activity conditions by comparing the distance and travel times to physical activity facilities in relation to other facilities, population, and educational institutions.",
  :description2
@@ -26,27 +39,54 @@
  :diversity-help3
  "The calculation is done per 250 x 250 m population grid from Statistics Finland. The area-level results indicate the average diversity of physical activity conditions in the residents' local environments (population-weighted average of the diversity index). The calculation distance of the diversity tool is based on the OpenStreetMap road network data and the OSRM tool.",
  :diversity-idx "Diversity index",
+ :diversity-index-chart "Diversity index",
+ :download-areas "Download areas",
+ :download-categories "Download categories",
+ :download-grid "Download grid",
+ :download-parameters "Download parameters",
  :elementary-and-high-school "Elementary and high school",
  :elementary-school "Elementary school",
+ :factor "Factor",
  :filter-types "Filter by type",
+ :format "Format",
+ :graphs "Charts",
  :heatmap "Density Map",
  :heatmap-info-text "This density map visualization tool allows you to illustrate the regional and local quantity and density of sports facilities (so-called Heatmap visualization). You can modify the sports facilities shown in the visualization by adjusting the filter settings. Additionally, you can adjust the heatmap visualization settings to customize the appearance of the heatmap to suit your needs. This heatmap visualization works best for sports facilities stored as points. Therefore, routes (lines) are processed as points in the calculation, not as linear map features.",
  :high-school "High school",
+ :import-own-areas "Import your own areas",
+ :in-use-summer "In use in summer",
+ :in-use-winter "In use in winter",
+ :in-use-year-round "In use year-round",
  :mean "Mean",
  :median "Median",
  :mode "Mode",
+ :name-chart "Name",
+ :new-category "New category",
+ :no-analyses-done "No analyses have been done",
  :population "Population",
+ :population-chart "Population",
+ :population-weighted-diversity-chart "Population-weighted diversity index",
  :population-weighted-mean "Population-weighted diversity index",
  :reachability "Reachability",
+ :ready-classifications "Ready-made categorizations",
+ :restore-default-categories "Restore default categories",
  :results "Results",
+ :save-categories "Save categories",
+ :save-categorization "Save categorization",
  :schools "Schools",
+ :select-area-help "Click the area with the mouse or select it from the table.",
+ :select-areas "Select areas",
  :settings "Settings",
  :settings-help
  "The analysis area is determined by the largest distance zone. Travel times are also not calculated outside this area.",
  :settings-map "Objects shown on the map",
  :settings-zones "Distances and travel times",
  :special-school "Special school",
+ :statistics-center-notice "Statistics Finland population structure 2024",
+ :total "Total",
+ :total-population-chart "Total population",
  :travel-time "Travel time",
+ :use-postal-code-areas "Use postal code areas",
  :zones "Zones"
 
  ;; Heatmap specific translations
@@ -87,6 +127,7 @@
  :heatmap-gradient-warm "Warm (Yellow to Red)"
  :heatmap-gradient-grayscale "Grayscale"
  :heatmap-filters "Filters"
+ :heatmap-load-failed "Failed to load the density map."
 
  ;; Heatmap popup translations
  :heatmap-popup-facility-singular "sports facility"

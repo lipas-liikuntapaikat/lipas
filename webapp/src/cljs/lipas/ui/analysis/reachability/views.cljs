@@ -170,9 +170,9 @@
         [charts/population-area-chart
          {:data data
           :labels (merge labels
-                         {:naiset "Naiset"
-                          :miehet "Miehet"
-                          :vaesto "Yhteensä"})}]])
+                         {:naiset (tr :general/women)
+                          :miehet (tr :general/men)
+                          :vaesto (tr :analysis/total)})}]])
 
      ;; Cumulative / non-cumulative selector
      [:> Grid {:item true :xs 12 :style {:padding-left "1em"}}
@@ -200,7 +200,7 @@
         "CC BY 4.0"]
        "."]
       [:> Typography {:variant "caption"}
-       "© Tilastokeskus väestörakenne 2022"]]]))
+       (str "© " (tr :analysis/statistics-center-notice))]]]))
 
 (defn schools-tab [{:keys [tr]}]
   (let [schools-list (<== [::subs/schools-list])
@@ -431,7 +431,7 @@
             :on-change #(==> [::events/select-sports-site %])}]]
 
          [:> Grid {:item true}
-          [:> Tooltip {:title "Analysoi lisää kohteita klikkaamalla liikuntapaikkaa kartalla"}
+          [:> Tooltip {:title (tr :analysis/analyze-more-targets)}
            [:> IconButton
             {:on-click #()
              :color "secondary"

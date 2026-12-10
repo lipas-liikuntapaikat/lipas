@@ -467,7 +467,7 @@
     :description {:fi "Jos kohde on pyhiinvaellusreitti, aktivoi liukukytkin. HUOM! Pyhiinvaellusreitti on ulkoilureitti, joka tarjoaa mahdollisuuden liikkumiseen, hiljentymiseen ja hengellisyyteen/henkisyyteen.  Reitin varrelle on rakennettu mobiilisti tai maastoon opasteita ja sisältöjä, jotka ohjaavat vaeltajaa."
                   :se "Om målet är en pilgrimsled, aktivera reglaget. OBS! Pilgrimsleden är en utomhusled som erbjuder möjlighet till rörelse, stillhet och andlighet/självreflektion.
   Längs leden finns mobila eller fysiska skyltar och innehåll som vägleder vandraren."
-                  :en ""}
+                  :en "If the site is a pilgrimage route, turn on the toggle. N.B. A pilgrimage route is an outdoor route that offers opportunities for physical activity, stillness and spirituality, religious or otherwise. Signs and content guiding the pilgrim have been provided along the route, either digitally (mobile) or on site."}
     :label {:fi "Pyhiinvaelluskohde"
             :se "Pilgrimsmål"
             :en "Pilgrimage destination"}}})
@@ -1647,7 +1647,9 @@
              :en "Winter"}})
 
 (def birdwatching
-  {:label       {:fi "Lintujen tarkkailu"}
+  {:label       {:fi "Lintujen tarkkailu"
+                 :se "Fågelskådning"
+                 :en "Birdwatching"}
    :value       "birdwatching"
    :description {:fi ""}
    :type-codes  #{204}
@@ -1714,26 +1716,54 @@
 (def birdwatching-schema (collect-schema (:props birdwatching)))
 
 (def fishing-types
-  {"shore"        {:fi "Kalastus rannalta"}
-   "on-the-water" {:fi "Kalastus vesiltä / jäältä"}})
+  {"shore"        {:fi "Kalastus rannalta"
+                   :se "Fiske från stranden"
+                   :en "Fishing from the shore"}
+   "on-the-water" {:fi "Kalastus vesiltä / jäältä"
+                   :se "Fiske på vattnet / isen"
+                   :en "Fishing on the water / ice"}})
 
 (def fishing-activities
-  {"angling"         {:fi "Onginta"}
-   "ice-fishing"     {:fi "Pilkkiminen"}
-   "fly-fishing"     {:fi "Perhokalastus"}
-   "lure-fishing"    {:fi "Viehekalastus"}
-   "herring-jigging" {:fi "Silakan litkaus"}})
+  {"angling"         {:fi "Onginta"
+                      :se "Mete"
+                      :en "Angling"}
+   "ice-fishing"     {:fi "Pilkkiminen"
+                      :se "Pilkfiske"
+                      :en "Ice fishing"}
+   "fly-fishing"     {:fi "Perhokalastus"
+                      :se "Flugfiske"
+                      :en "Fly fishing"}
+   "lure-fishing"    {:fi "Viehekalastus"
+                      :se "Dragfiske"
+                      :en "Lure fishing"}
+   "herring-jigging" {:fi "Silakan litkaus"
+                      :se "Fiske med strömmingshäckla"
+                      :en "Baltic herring jigging"}})
 
 (def fishing-waters
-  {"sea"   {:fi "Meri"}
-   "river" {:fi "Joki"}
-   "lake"  {:fi "Järvi"}})
+  {"sea"   {:fi "Meri"
+            :se "Hav"
+            :en "Sea"}
+   "river" {:fi "Joki"
+            :se "Älv"
+            :en "River"}
+   "lake"  {:fi "Järvi"
+            :se "Sjö"
+            :en "Lake"}})
 
 (def fishing-permit-opts
-  {"general-fishing-rights"         {:fi "Maksuttomat yleiskalastusoikeudet ovat voimassa (onkiminen, pilkkiminen ja merellä silakan litkaus)"}
-   "fee-for-lure-fishing"           {:fi "Kalastonhoitomaksu viehekalastukseen (maksuvelvollisuus koskee 18–69 -vuotiaita)"}
-   "local-fishing-permit"           {:fi "Paikallinen kalastuslupa"}
-   "special-permit-or-restrictions" {:fi "Kohteella on poikkeuksellisia lupajärjestelyitä tai rajoituksia. Katso kalastusrajoitus.fi"}})
+  {"general-fishing-rights"         {:fi "Maksuttomat yleiskalastusoikeudet ovat voimassa (onkiminen, pilkkiminen ja merellä silakan litkaus)"
+                                     :se "De avgiftsfria allmänna fiskerättigheterna gäller (mete, pilkfiske och fiske med strömmingshäckla i havet)"
+                                     :en "Free general fishing rights apply (angling, ice fishing and Baltic herring jigging at sea)"}
+   "fee-for-lure-fishing"           {:fi "Kalastonhoitomaksu viehekalastukseen (maksuvelvollisuus koskee 18–69 -vuotiaita)"
+                                     :se "Fiskevårdsavgift för dragfiske (avgiftsskyldigheten gäller 18–69-åringar)"
+                                     :en "Fisheries management fee for lure fishing (payable by persons aged 18–69)"}
+   "local-fishing-permit"           {:fi "Paikallinen kalastuslupa"
+                                     :se "Lokalt fisketillstånd"
+                                     :en "Local fishing permit"}
+   "special-permit-or-restrictions" {:fi "Kohteella on poikkeuksellisia lupajärjestelyitä tai rajoituksia. Katso kalastusrajoitus.fi"
+                                     :se "Platsen har särskilda tillståndsarrangemang eller begränsningar. Se kalastusrajoitus.fi"
+                                     :en "The site has special permit arrangements or restrictions. See kalastusrajoitus.fi"}})
 
 (def fishing-species
   {"perch"        {:fi "Ahven" :se "Abborre" :en "Perch"},
@@ -1743,7 +1773,7 @@
    "bream"         {:fi "Made" :se "Sutare" :en "Bream"},
    "herring"       {:fi "Silakka" :se "Strömming" :en "Herring"},
    "salmon"        {:fi "Lohi" :se "Lax" :en "Salmon"},
-   "trout"         {:fi "Taimen" :se "Harr" :en "Trout"},
+   "trout"         {:fi "Taimen" :se "Öring" :en "Trout"},
    "rainbow-trout" {:fi "Kirjolohi" :se "Regnbåge" :en "Rainbow trout"},
    "arctic-char"   {:fi "Nieriä" :se "Röding" :en "Arctic char"},
    "cyprinids"     {:fi "Särkikalat" :se "Vitfisk" :en "Cyprinids"}})

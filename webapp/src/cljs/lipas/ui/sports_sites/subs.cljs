@@ -435,7 +435,7 @@
                                         #(get-in player-entrance [% locale]))
                                 (update :car-parking-economics-model
                                         #(get-in car-parking-economics-model [% locale]))
-                                (update :roof-trussess-operation-model
+                                (update :roof-trusses-operation-model
                                         #(get-in roof-trussess-operation-model [% locale])))
              :fields        (->> (:fields latest)
                                  (map #(update % :type

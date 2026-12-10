@@ -18,34 +18,34 @@
 
 (def player-entrance
   {"private-entrance" {:fi "Oma sisäänkäynti"
-                       :sv ""
+                       :se "Egen ingång"
                        :en "Private entrance"}
    "audience-entrance" {:fi "Katsojien kanssa samasta"
-                        :sv ""
+                        :se "Samma som publikens ingång"
                         :en "Same as audience entrance"}})
 
 (def audience-stand-access
   {"from-field-level" {:fi "Kenttätasolta"
-                       :se ""
+                       :se "Från plannivå"
                        :en "From field level"}
    "from-upper-level" {:fi "Yläkautta"
-                       :se ""
+                       :se "Från övre nivå"
                        :en "From upper level"}})
 
 (def car-parking-economics-model
   {"paid" {:fi "Maksullinen"
-           :se ""
+           :se "Avgiftsbelagd"
            :en "Paid"}
    "free" {:fi "Maksuton"
-           :se ""
+           :se "Avgiftsfri"
            :en "Free"}})
 
 (def roof-trussess-operation-model
   {"can-be-lowered" {:fi "Saa laskettua alas"
-                     :se ""
+                     :se "Kan sänkas ned"
                      :en "Can be lowered"}
    "lift-required"  {:fi "Tarvitsee nostimen"
-                     :se ""
+                     :se "Kräver lift"
                      :en "Lift is required"}})
 
 (def field-surface-materials

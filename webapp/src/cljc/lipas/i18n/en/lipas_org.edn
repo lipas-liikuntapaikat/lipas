@@ -71,6 +71,10 @@
 
  ;; role-template catalog editor
  :template-key "key"
+ :template-preset-editor "Editor"
+ :template-preset-ptv "PTV"
+ :template-preset-activity "Activity"
+ :template-preset-type "Type"
  :add-role "Add role"
  :save-ownership "Save ownership rule"
  :ownership-lock-note
@@ -83,12 +87,14 @@
  :claim-impact-lock "Owner class will be locked to"
  :claim-impact-sample "Sites to be reclaimed"
  :claim-impact-confirm "Send claim request"
+ :claim-request-sent "Claim request sent"
  :claim-impact-requested "Sites selected in the request"
  :claim-selected "selected"
  :claim-filter-by-name "Filter by name"
  :approve-impact-confirm "Approve and claim"
  :reclaim-now-confirm "Reclaim sites now"
  :reclaiming "Reclaiming… this may take a moment"
+ :reclaim-success "Claimed {1} site(s)"
  :cancel "Cancel"
  :claim-contested-count "sites are already owned by another organization — claiming transfers them away from the current owner"
  :claim-contested-tooltip "This site is currently owned by another organization. Claiming transfers ownership away from it."
@@ -104,6 +110,7 @@
  :release-owner-keep "Keep current value"
  :release-confirm "Release ownership"
  :releasing "Releasing ownership… this may take a moment"
+ :release-success "Released ownership of {1} site(s)"
 
  ;; setup checklist (LIPAS-admin one-time org setup)
  :setup-title "Organization setup"
@@ -123,6 +130,9 @@
  "Existing LIPAS user — will be added to the organization and notified by email."
  :invite-status-new
  "New user — an account will be created and a login link emailed."
+ :invite-email-missing "Enter an email address"
+ :invite-sent "Invitation sent to {1}"
+ :invite-member-added "User {1} was added to the organization and notified by email"
  :already-member "User is already a member of this organization"
  :admin "Admin"
  :member "Member"
@@ -152,6 +162,7 @@
  :add-template "Add template"
  :no-templates "No role templates"
  :grants-admin "Organization management"
+ :templates-saved "Role templates saved"
 
  ;; overview
  :org-type "Organization type"
@@ -205,6 +216,7 @@
  :legacy-users "Direct users"
  :grant-edit "Grant edit"
  :revoke-edit "Revoke edit"
+ :edit-access-updated "Edit access updated"
  :grant-to-org "Grant to organization"
  :claim-ownership "Claim sites"
  :claim-ownership-desc "Claim sites matching the ownership rule"
@@ -214,13 +226,29 @@
  ;; history
  :no-history "No history"
  :changed-by "Changed by"
+ :changes "Changes"
  :event-date "Date"
+ :history-change-created "Organization created"
+ :history-change-name "Name: {1} → {2}"
+ :history-change-type "Type: {1} → {2}"
+ :history-change-contact "Contact details updated"
+ :history-change-instructions "Instructions updated"
+ :history-change-role-templates "Role templates updated"
+ :history-change-ownership "Ownership rule updated"
+ :history-change-ptv "PTV settings updated"
+ :history-change-access-level "Organization management: {1} → {2}"
+ :history-change-member-added "Member added: {1}"
+ :history-change-member-removed "Member removed: {1}"
+ :history-change-roles-changed "Roles changed: {1} {2} → {3}"
+ :history-change-other "Change"
 
  ;; take-over approvals
  :takeover-requests "Take-over requests"
+ :takeover-sites-col "Sites"
  :approve "Approve"
  :deny "Deny"
  :pending-approvals "Pending approvals"
+ :request-processed "Request processed"
 
  ;; site-page editing rights
  :editing-rights "Editing rights"

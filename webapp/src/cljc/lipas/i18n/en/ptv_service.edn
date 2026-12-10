@@ -1,4 +1,7 @@
 {:classes "Service classes",
+ :link-confirm "Link service"
+ :link-sub-category "Link to type category (optional)"
+ :link-sub-category-helper "If you select a type category, the service is offered as the default choice for sports sites of that type category on the Sports sites tab. If you leave it empty, the service must be selected for each sports site separately."
  :use-wizard-to-create "Create services using the Setup tab wizard.",
  :add-service "Add service"
  :create-new "Create new service"

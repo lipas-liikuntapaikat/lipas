@@ -3,7 +3,10 @@
  :drawing-hole-tooltip "Hole drawing tool selected",
  :drawing-tooltip "Drawing tool selected. Finish by double-clicking the last point; Backspace removes the previous point and Esc cancels.",
  :edit-tool "Edit tool",
+ :enter-coordinates "Enter coordinates"
  :importing-tooltip "Import tool selected",
+ :restore-backup-error "Error"
+ :restore-backup-tooltip "Restore backup"
  :route-part-difficulty-tooltip
  "Route section difficulty tool selected",
  :itrs-segment-tooltip "ITRS classification tool selected",

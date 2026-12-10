@@ -300,11 +300,21 @@
 
          (sort-by zone-sorter utils/reverse-cmp))))
 
+(def school-type-labels
+  "School types as they come in the schools data (Finnish values from
+  Statistics Finland and LIKES) → translation keys."
+  {"Varhaiskasvatusyksikkö"         :analysis/daycare
+   "Lukiot"                         :analysis/high-school
+   "Peruskoulut"                    :analysis/elementary-school
+   "Perus- ja lukioasteen koulut"   :analysis/elementary-and-high-school
+   "Peruskouluasteen erityiskoulut" :analysis/special-school})
+
 (rf/reg-sub ::schools-list
   :<- [::schools-data]
   :<- [::selected-travel-metric]
   :<- [::selected-travel-profile]
-  (fn [[schools-data metric profile] _]
+  :<- [:lipas.ui.subs/translator]
+  (fn [[schools-data metric profile tr] _]
     (letfn [(get-metric [m]
               (get-in m [:route profile (if (= :distance metric)
                                           :distance-m
@@ -319,7 +329,9 @@
       (->> schools-data
            (map (fn [m]
                   (let [v (get-metric m)
-                        t (str (:type m)
+                        t (str (if-let [k (school-type-labels (:type m))]
+                                 (tr k)
+                                 (:type m))
                                " | "
                                (get-text v))]
                     (-> m

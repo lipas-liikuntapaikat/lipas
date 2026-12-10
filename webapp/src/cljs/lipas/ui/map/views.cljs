@@ -147,7 +147,7 @@
                             lipas-id])}]]]
       (when error
         [:> Grid {:item true :xs 12}
-         [:> Typography {:variant "h6"} "Error"]
+         [:> Typography {:variant "h6"} (tr :map.tools/restore-backup-error)]
          (pr-str error)])]]))
 
 (defn simplify-tool-container
@@ -235,29 +235,29 @@
   (r/with-let [anchor-el (r/atom nil)]
     (let [overlays {:light-traffic
                     {:label (tr :map.overlay/light-traffic)
-                     :label2 "© Väylävirasto"
+                     :label2 (tr :map.overlay/copyright-vayla)
                      :icon [:> Icon "timeline"]}
                     :retkikartta-snowmobile-tracks
                     {:label (str (tr :map.overlay/retkikartta-snowmobile-tracks) " 2025")
-                     :label2 "© Metsähallitus"
+                     :label2 (tr :map.overlay/copyright-metsahallitus)
                      :icon [:> Icon
                             {:style {:color "#0000FF"}}
                             "timeline"]}
                     :mml-kiinteisto
                     {:label (tr :map.overlay/mml-kiinteisto)
-                     :label2 "© Maanmittauslaitos"
+                     :label2 (tr :map.basemap/copyright)
                      :icon [:> Icon
                             {:style {:color "red"}}
                             "timeline"]}
                     :mml-kiinteistotunnukset
                     {:label (tr :map.overlay/mml-property-identifiers)
-                     :label2 "© Maanmittauslaitos"
+                     :label2 (tr :map.basemap/copyright)
                      :icon [:> Icon
                             {:style {:color "black"}}
                             "text_format"]}
                     :mml-kuntarajat
                     {:label (tr :map.overlay/municipal-boundaries)
-                     :label2 "© Maanmittauslaitos"
+                     :label2 (tr :map.basemap/copyright)
                      :icon [:> Icon
                             {:style {:color "#6222BC"}}
                             "timeline"]}}
@@ -541,7 +541,7 @@
            [:> TableRow
             [:> TableCell
              [:> Typography {:variant "caption"}
-              "Alue"]]
+              (tr :analysis/area)]]
             [:> TableCell
              [:> Typography {:variant "caption" :no-wrap true}
               s]]])
@@ -551,7 +551,7 @@
            [:> TableRow
             [:> TableCell
              [:> Typography {:variant "caption"}
-              "Postinumero"]]
+              (tr :lipas.location/postal-code)]]
             [:> TableCell
              [:> Typography {:variant "caption" :no-wrap true}
               s]]])
@@ -603,9 +603,9 @@
         [:> Typography {:paragraph true}
          (str (:nimi data) " " (:posti_alue data))]
         [:> Typography {:paragraph true :variant "caption"}
-         "Analyysiä ei ole tehty"]
+         (tr :analysis/area-not-analyzed)]
         [:> Typography {:paragraph true :variant "caption"}
-         "Klikkaa aluetta hiirellä tai valitse alue taulukosta."]])]))
+         (tr :analysis/select-area-help)]])]))
 
 (r/defc route-part-difficulty [{:keys [data]}]
   (let [{:keys [lipas-id fid]} data
@@ -1262,7 +1262,7 @@
              floorball-type?
              [:<>
               [:> Tabs {:value "floorball" :variant "standard"}
-               [:> Tab {:value "floorball" :label "Salibandy"}]]
+               [:> Tab {:value "floorball" :label (tr :lipas.floorball/floorball)}]]
               [floorball/form
                {:tr tr
                 :lipas-id lipas-id
@@ -1705,7 +1705,7 @@
                  (when (#{"LineString" "Polygon"} geom-type)
                    [:> Tab {:value "import" :label (tr :map.import/tab-header)}])
                  (when (#{"Point"} geom-type)
-                   [:> Tab {:value "coords" :label "Syötä koordinaatit"}])]]
+                   [:> Tab {:value "coords" :label (tr :map.tools/enter-coordinates)}])]]
 
                ;; Draw
                (when (= "draw" @geom-tab)
@@ -1922,7 +1922,7 @@
 
                     ;; Undo
                     [:> Grid {:item true}
-                     [:> Tooltip {:title "Undo"}
+                     [:> Tooltip {:title (tr :actions/undo)}
                       [:span
                        [:> IconButton
                         {:disabled (not undo)
@@ -1931,7 +1931,7 @@
 
                     ;; Redo
                     [:> Grid {:item true}
-                     [:> Tooltip {:title "Redo"}
+                     [:> Tooltip {:title (tr :actions/redo)}
                       [:span
                        [:> IconButton
                         {:disabled (not redo)
@@ -1970,7 +1970,7 @@
              ;; TODO: This could be view-floorball? but right not it is not useful to
              ;; show the tab in create-site if user can't edit the data
              (when edit-floorball?
-               [:> Tab {:label "Olosuhteet"}])]
+               [:> Tab {:label (tr :lipas.floorball/headline)}])]
 
             (case selected-tab
 
@@ -2025,7 +2025,7 @@
                      :variant "standard"
                      :indicator-color "secondary"
                      :text-color "inherit"}
-                    [:> Tab {:value "floorball" :label "Salibandy"}]]
+                    [:> Tab {:value "floorball" :label (tr :lipas.floorball/floorball)}]]
                    [floorball/form
                     {:tr tr
                      :lipas-id nil
