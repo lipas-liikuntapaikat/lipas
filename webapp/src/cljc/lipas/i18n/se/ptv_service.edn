@@ -1,4 +1,7 @@
 {:classes "Serviceklasser",
+ :link-confirm "Koppla tjänst"
+ :link-sub-category "Koppla till typkategori (valfritt)"
+ :link-sub-category-helper "Om du väljer en typkategori erbjuds tjänsten som förval för idrottsanläggningarna i den typkategorin på fliken Idrottsanläggningar. Om du lämnar fältet tomt måste tjänsten väljas separat för varje idrottsanläggning."
  :use-wizard-to-create "Skapa tjänster med hjälp av guiden på fliken Idrifttagning.",
  :add-service "Lägg till tjänst"
  :create-new "Skapa ny tjänst"

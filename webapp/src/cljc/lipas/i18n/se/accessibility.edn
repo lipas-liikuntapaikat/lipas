@@ -1,4 +1,4 @@
 {:lift "Lyft i bassängen",
- :low-rise-stairs "",
- :mobile-lift "",
+ :low-rise-stairs "Flacka trappor",
+ :mobile-lift "Flyttbar bassänglyft",
  :slope "Ramp"}

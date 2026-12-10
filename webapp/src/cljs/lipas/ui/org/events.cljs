@@ -209,16 +209,17 @@
 
 (rf/reg-event-fx ::save-ptv-config-success
   (fn [{:keys [db]} [_ org-id ptv-config _resp]]
-    {:db (update-in db [:user :orgs]
-                    (fn [orgs]
-                      (mapv (fn [org]
-                              (if (= (:id org) org-id)
-                                (assoc org :ptv-data ptv-config)
-                                org))
-                            orgs)))
-     :fx [[:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "PTV configuration saved successfully"
-                       :success? true}]]]}))
+    (let [tr (:translator db)]
+      {:db (update-in db [:user :orgs]
+                      (fn [orgs]
+                        (mapv (fn [org]
+                                (if (= (:id org) org-id)
+                                  (assoc org :ptv-data ptv-config)
+                                  org))
+                              orgs)))
+       :fx [[:dispatch [:lipas.ui.events/set-active-notification
+                        {:message (tr :lipas.org.ptv/save-success)
+                         :success? true}]]]})))
 
 (rf/reg-event-fx ::save-ptv-config
   (fn [{:keys [db]} [_]]
@@ -315,7 +316,8 @@
           :on-success [::invite-member-success org-id email]
           :on-failure [::invite-member-failure]}}
         {:fx [[:dispatch [:lipas.ui.events/set-active-notification
-                          {:message "Anna sähköpostiosoite" :success? false}]]]}))))
+                          {:message ((:translator db) :lipas.org/invite-email-missing)
+                           :success? false}]]]}))))
 
 (rf/reg-event-fx ::invite-member-failure
                  ;; The backend rejects inviting an existing member with 409
@@ -333,14 +335,15 @@
 (rf/reg-event-fx ::invite-member-success
                  ;; The response's :new-account? tells us what actually happened,
                  ;; so the toast is accurate whether we invited or added.
-  (fn [_ [_ org-id email resp]]
-    {:fx [[:dispatch [::get-org-users org-id]]
-          [:dispatch [::clear-invite-member-form]]
-          [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message (if (:new-account? resp)
-                                  (str "Kutsu lähetettiin osoitteeseen " email)
-                                  (str "Käyttäjä " email " lisättiin organisaatioon ja hänelle ilmoitettiin sähköpostitse"))
-                       :success? true}]]]}))
+  (fn [{:keys [db]} [_ org-id email resp]]
+    (let [tr (:translator db)]
+      {:fx [[:dispatch [::get-org-users org-id]]
+            [:dispatch [::clear-invite-member-form]]
+            [:dispatch [:lipas.ui.events/set-active-notification
+                        {:message (if (:new-account? resp)
+                                    (tr :lipas.org/invite-sent email)
+                                    (tr :lipas.org/invite-member-added email))
+                         :success? true}]]]})))
 
 (rf/reg-event-fx ::set-member-roles
   (fn [{:keys [db]} [_ org-id user-id roles]]
@@ -445,7 +448,8 @@
     {:db (assoc-in db [:org :editing-org :role-templates] role-templates)
      :fx [[:dispatch [::get-user-orgs]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "Roolimallit tallennettu" :success? true}]]]}))
+                      {:message ((:translator db) :lipas.org/templates-saved)
+                       :success? true}]]]}))
 
 ;; =====================================================================
 ;; Our sites (UX-P2 / Phase D)
@@ -526,10 +530,11 @@
       :on-failure [::failure]}}))
 
 (rf/reg-event-fx ::site-edit-grant-success
-  (fn [_ [_ _org-id lipas-id _resp]]
+  (fn [{:keys [db]} [_ _org-id lipas-id _resp]]
     {:fx [[:dispatch [::get-site-editors lipas-id]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "Muokkausoikeus päivitetty" :success? true}]]]}))
+                      {:message ((:translator db) :lipas.org/edit-access-updated)
+                       :success? true}]]]}))
 
 ;; --- Claim impact warning: fetch preview, show dialog, confirm ---
 (rf/reg-event-db ::get-takeover-preview-success
@@ -669,18 +674,20 @@
       :on-failure [::claim-failure]}}))
 
 (rf/reg-event-fx ::reclaim-now-success
-  (fn [_ [_ org-id resp]]
+  (fn [{:keys [db]} [_ org-id resp]]
     {:fx [[:dispatch [::close-claim-dialog]]
           [:dispatch [::get-org-sites org-id "owned"]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message (str "Siirretty " (:sites-claimed resp) " kohdetta omistukseen")
+                      {:message ((:translator db) :lipas.org/reclaim-success
+                                                  (:sites-claimed resp))
                        :success? true}]]]}))
 
 (rf/reg-event-fx ::request-takeover-success
-  (fn [_ [_ _resp]]
+  (fn [{:keys [db]} [_ _resp]]
     {:fx [[:dispatch [::close-claim-dialog]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "Siirtopyyntö lähetetty" :success? true}]]]}))
+                      {:message ((:translator db) :lipas.org/claim-request-sent)
+                       :success? true}]]]}))
 
 ;; --- Release ownership: an org gives up selected owned sites (authority-
 ;; shedding ⇒ self-service for the org admin, no approval queue). Preview →
@@ -750,15 +757,15 @@
      :dispatch [::failure resp]}))
 
 (rf/reg-event-fx ::release-success
-  (fn [_ [_ org-id resp]]
+  (fn [{:keys [db]} [_ org-id resp]]
     {:fx [[:dispatch [::close-release-dialog]]
           [:dispatch [:lipas.ui.bulk-operations.events/deselect-all-sites]]
                          ;; the Kohteet list + owned-count badge both go stale
           [:dispatch [:lipas.ui.bulk-operations.events/get-editable-sites]]
           [:dispatch [::get-org-sites org-id "owned"]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message (str "Luovuttiin " (:sites-released resp)
-                                     " kohteen omistajuudesta")
+                      {:message ((:translator db) :lipas.org/release-success
+                                                  (:sites-released resp))
                        :success? true}]]]}))
 
 ;; =====================================================================
@@ -813,11 +820,12 @@
       :on-failure [::claim-failure]}}))
 
 (rf/reg-event-fx ::decide-takeover-success
-  (fn [_ [_ _resp]]
+  (fn [{:keys [db]} [_ _resp]]
     {:fx [[:dispatch [::close-claim-dialog]]
           [:dispatch [::get-takeover-requests "requested"]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "Pyyntö käsitelty" :success? true}]]]}))
+                      {:message ((:translator db) :lipas.org/request-processed)
+                       :success? true}]]]}))
 
 ;;; PTV member suggestions ;;;
 ;; Accounts with PTV rights for the org's municipalities that aren't members

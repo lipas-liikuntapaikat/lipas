@@ -18,6 +18,7 @@
  :prod-org-id-label "Tuotannon todennusorganisaation ID (UUID)"
  :prod-org-id-placeholder "esim. d0a60c4c-89ff-4c09-a948-a2ecca780105"
  :save-configuration "Tallenna PTV-asetukset"
+ :save-success "PTV-asetukset tallennettu"
  :supported-languages-title "Tuetut kielet"
  :swedish-label "Ruotsi (se)"
  :sync-enabled-label "PTV-synkronointi käytössä"

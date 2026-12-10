@@ -8,7 +8,7 @@
                                     :en "Asphalt"}
    "aluminum"                      {:fi "Alumiini"
                                     :en "Aluminum"
-                                    :se nil}
+                                    :se "Aluminium"}
    "stone"                         {:fi "Kivi"
                                     :en "Stone"
                                     :se "Sten"}
@@ -25,37 +25,37 @@
                                     :se "Keramisk"
                                     :en "Ceramic"}
    "brick"                         {:fi "Tiili"
-                                    :se nil
+                                    :se "Tegel"
                                     :en "Brick"}
    "brick-crush"                   {:fi "Tiilimurska"
-                                    :se "Tergel småbitar"
+                                    :se "Tegelkross"
                                     :en "Brick crush"}
    "water"                         {:fi "Vesi"
                                     :se "Vatten"
                                     :en "Water"}
    "artificial-turf"               {:fi "Tekonurmi"
                                     :se "Konstgräs"
-                                    :en "Turf"}
+                                    :en "Artificial turf"}
    "sand-infilled-artificial-turf" {:fi "Hiekkatekonurmi"
                                     :se "Konstgräs med sand"
                                     :en "Sand infilled artificial turf"}
    "tile"                          {:fi "Laatta"
-                                    :se nil
+                                    :se "Platta"
                                     :en "Tile"}
    "steel"                         {:fi "Teräs"
-                                    :se nil
+                                    :se "Stål"
                                     :en "Steel"}
    "fiberglass"                    {:fi "Lasikuitu"
                                     :se "Glasfiber"
                                     :en "Fiberglass"}
    "soil"                          {:fi "Maa/luonnonmukainen"
-                                    :se "Jordet"
+                                    :se "Jord/naturligt underlag"
                                     :en "Soil"}
    "wood"                          {:fi "Puu"
-                                    :se "Träd"
+                                    :se "Trä"
                                     :en "Wood"}
    "glass"                         {:fi "Lasi"
-                                    :se nil
+                                    :se "Glas"
                                     :en "Glass"}
    "synthetic"                     {:fi "Muovi/synteettinen"
                                     :se "Plast/syntetisk"
@@ -64,43 +64,43 @@
                                     :se "Gräs"
                                     :en "Grass"}
    "hardened-plastic"              {:fi "Lujitemuovi"
-                                    :se nil
+                                    :se "Armerad plast"
                                     :en "Hardened plastic"}
    "metal"                         {:fi "Metalli"
                                     :en "Metal"
                                     :se "Metall"}
    "sheet-metal"                   {:fi "Pelti"
-                                    :se nil
+                                    :se "Plåt"
                                     :en "Sheet metal"}
    "glulam"                        {:fi "Liimapuu"
-                                    :se nil
+                                    :se "Limträ"
                                     :en "Glulam"}
    "hollow-core-slab"              {:fi "Ontelolaatta"
-                                    :se nil
+                                    :se "Håldäck"
                                     :en "Hollow-core slab"}
    "concrete-pillar"               {:fi "Betonipilari"
-                                    :se nil
+                                    :se "Betongpelare"
                                     :en "Concrete pillar"}
    "concrete-beam"                 {:fi "Betonipalkki"
-                                    :se nil
+                                    :se "Betongbalk"
                                     :en "Concrete beam"}
    "double-t-beam"                 {:fi "TT-laatta" ; TT-palkki/TT-laatta, betonia??
-                                    :se nil
+                                    :se "TT-platta"
                                     :en "Double-T"}
    "precast-concrete"              {:fi "Betonielementti"
-                                    :se nil
+                                    :se "Betongelement"
                                     :en "Precast concrete"}
    "pent-roof"                     {:fi "Pulpettikatto"
-                                    :se nil
+                                    :se "Pulpettak"
                                     :en "Pent roof"}
    "felt"                          {:fi "Huopa"
-                                    :se nil
+                                    :se "Takpapp"
                                     :en "Felt"}
    "solid-rock"                    {:fi "Kallio"
-                                    :se nil
+                                    :se "Berg"
                                     :en "Solid rock"}
    "rock-dust"                     {:fi "Kivituhka"
-                                    :se "Sten småbitar"
+                                    :se "Stenmjöl"
                                     :en "Rock dust"}
    "gravel"                        {:fi "Sora"
                                     :se "Grus"
@@ -109,22 +109,22 @@
                                     :se "Textil"
                                     :en "Textile"}
    "insulator"                     {:fi "Eriste"
-                                    :se nil
+                                    :se "Isolering"
                                     :en "Insulator"}
    "composite-beam"                {:fi "Liittopalkki"
-                                    :se nil
+                                    :se "Samverkansbalk"
                                     :en "Composite beam"}
    "sawdust"                       {:fi "Sahanpuru"
-                                    :se "Sågspan"
+                                    :se "Sågspån"
                                     :en "Sawdust"}
    "deinked-pulp"                  {:fi "Siistausmassa"
                                     :se "Returfibermassa"
                                     :en "Deinked pulp"}
    "woodchips"                     {:fi "Hake"
-                                    :se "Fils"
+                                    :se "Flis"
                                     :en "Woodchips"}
    "resin"                         {:fi "Massa"
-                                    :se "Kåda"
+                                    :se "Konstharts"
                                     :en "Resin"}
    "natural-surface"               {:fi "Luonnonmukainen"
                                     :se "Naturlig"

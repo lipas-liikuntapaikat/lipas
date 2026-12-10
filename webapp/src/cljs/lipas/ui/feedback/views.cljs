@@ -22,8 +22,8 @@
       {:open?         modal-open?
        :on-close      #(==> [::events/close-modal])
        :save-enabled? form-valid?
-       :title         "Anna palautetta"
-       :save-label    "Lähetä"
+       :title         (tr :feedback/give-feedback)
+       :save-label    (tr :feedback/send)
        :cancel-label  (tr :actions/cancel)
        :on-save       #(==> [::events/send form-state])}
 
@@ -32,7 +32,7 @@
        ;; Feedback type
        [:> Grid {:item true :xs 12}
         [autocompletes/autocomplete
-         {:label     "Palautteen aihe"
+         {:label     (tr :feedback/topic)
           :required  true
           :style     {:min-width "170px"}
           :value     (:lipas.feedback/type form-state)
@@ -42,7 +42,7 @@
        ;; Sender email
        [:> Grid {:item true :xs 12}
         [text-fields/text-field
-         {:label     "Sähköpostiosoite (ei pakollinen)"
+         {:label     (tr :feedback/sender-email)
           :fullWidth true
           :spec      users-schema/email-schema
           :value     (:lipas.feedback/sender form-state)
@@ -51,7 +51,7 @@
        ;; Feedback text
        [:> Grid {:item true :xs 12}
         [text-fields/text-field
-         {:label           "Palaute"
+         {:label           (tr :feedback/feedback)
           :fullWidth       true
           :multiline       true
           :required        true
@@ -61,7 +61,7 @@
           :on-change       #(==> [::events/set-text %])}]]]]
 
      ;; The button
-     [:> Tooltip {:title "Anna palautetta"}
+     [:> Tooltip {:title (tr :feedback/give-feedback)}
       [:> IconButton
        {:size     "large"
         :on-click #(==> [::events/open-modal])}

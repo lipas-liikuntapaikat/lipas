@@ -14,6 +14,7 @@
    :disclaimer
    :duration
    :error
+   :feedback
    :general
    :help
    :home-page

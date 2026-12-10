@@ -10,7 +10,8 @@
 
 (defn view
   [{:keys [lipas-id]}]
-  (let [statements (<== [::subs/statements lipas-id])
+  (let [tr         (<== [:lipas.ui.subs/translator])
+        statements (<== [::subs/statements lipas-id])
         logged-in? (<== [:lipas.ui.user.subs/logged-in?])
         can-edit?  (<== [:lipas.ui.user.subs/permission-to-publish? lipas-id])
         loading?   (<== [::subs/loading?])]
@@ -34,7 +35,7 @@
            {:variant  "contained"
             :color    "secondary"
             :on-click #(==> [::events/get-app-url lipas-id])}
-           "Täytä esteettömyyssovelluksessa"]]
+           (tr :lipas.sports-site/fill-in-accessibility-app)]]
 
          [:> Grid {:item true}
           (if loading?

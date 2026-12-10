@@ -71,6 +71,10 @@
 
  ;; role-template catalog editor
  :template-key "avain"
+ :template-preset-editor "Muokkaaja"
+ :template-preset-ptv "PTV"
+ :template-preset-activity "Aktiviteetti"
+ :template-preset-type "Tyyppi"
  :add-role "Lisää rooli"
  :save-ownership "Tallenna omistussääntö"
  :ownership-lock-note
@@ -83,12 +87,14 @@
  :claim-impact-lock "Omistajaluokka lukitaan arvoon"
  :claim-impact-sample "Siirrettävät kohteet"
  :claim-impact-confirm "Lähetä siirtopyyntö"
+ :claim-request-sent "Siirtopyyntö lähetetty"
  :claim-impact-requested "Pyyntöön valitut kohteet"
  :claim-selected "valittu"
  :claim-filter-by-name "Suodata nimellä"
  :approve-impact-confirm "Hyväksy ja siirrä omistukseen"
  :reclaim-now-confirm "Siirrä kohteet omistukseen"
  :reclaiming "Siirretään omistukseen… tämä voi kestää hetken"
+ :reclaim-success "Siirretty {1} kohdetta omistukseen"
  :cancel "Peruuta"
  :claim-contested-count "kohdetta on jo toisen organisaation omistuksessa — siirto poistaa ne nykyiseltä omistajalta"
  :claim-contested-tooltip "Kohde on tällä hetkellä toisen organisaation omistuksessa. Siirto poistaa omistajuuden nykyiseltä organisaatiolta."
@@ -104,6 +110,7 @@
  :release-owner-keep "Säilytä nykyinen arvo"
  :release-confirm "Luovu omistajuudesta"
  :releasing "Luovutaan omistajuudesta… tämä voi kestää hetken"
+ :release-success "Luovuttiin {1} kohteen omistajuudesta"
 
  ;; setup checklist (LIPAS-admin one-time org setup)
  :setup-title "Organisaation käyttöönotto"
@@ -123,6 +130,9 @@
  "Olemassa oleva LIPAS-käyttäjä — lisätään organisaatioon ja hänelle ilmoitetaan sähköpostitse."
  :invite-status-new
  "Uusi käyttäjä — luodaan tili ja lähetetään kirjautumislinkki sähköpostitse."
+ :invite-email-missing "Anna sähköpostiosoite"
+ :invite-sent "Kutsu lähetettiin osoitteeseen {1}"
+ :invite-member-added "Käyttäjä {1} lisättiin organisaatioon ja hänelle ilmoitettiin sähköpostitse"
  :already-member "Käyttäjä on jo organisaation jäsen"
  :admin "Ylläpitäjä"
  :member "Jäsen"
@@ -152,6 +162,7 @@
  :add-template "Lisää malli"
  :no-templates "Ei roolimalleja"
  :grants-admin "Organisaation hallinta"
+ :templates-saved "Roolimallit tallennettu"
 
  ;; overview
  :org-type "Organisaatiotyyppi"
@@ -205,6 +216,7 @@
  :legacy-users "Suorat käyttäjät"
  :grant-edit "Myönnä muokkausoikeus"
  :revoke-edit "Peru muokkausoikeus"
+ :edit-access-updated "Muokkausoikeus päivitetty"
  :grant-to-org "Myönnä organisaatiolle"
  :claim-ownership "Siirrä kohteet omistukseen"
  :claim-ownership-desc "Siirrä omistussääntöä vastaavat kohteet organisaation omistukseen"
@@ -214,13 +226,29 @@
  ;; history
  :no-history "Ei historiaa"
  :changed-by "Muuttaja"
+ :changes "Muutokset"
  :event-date "Päivämäärä"
+ :history-change-created "Organisaatio luotu"
+ :history-change-name "Nimi: {1} → {2}"
+ :history-change-type "Tyyppi: {1} → {2}"
+ :history-change-contact "Yhteystiedot päivitetty"
+ :history-change-instructions "Ohjeet päivitetty"
+ :history-change-role-templates "Roolimallit päivitetty"
+ :history-change-ownership "Omistussääntö päivitetty"
+ :history-change-ptv "PTV-asetukset päivitetty"
+ :history-change-access-level "Organisaatiohallinta: {1} → {2}"
+ :history-change-member-added "Jäsen lisätty: {1}"
+ :history-change-member-removed "Jäsen poistettu: {1}"
+ :history-change-roles-changed "Roolit muuttuivat: {1} {2} → {3}"
+ :history-change-other "Muutos"
 
  ;; take-over approvals
  :takeover-requests "Siirtopyynnöt"
+ :takeover-sites-col "Kohteita"
  :approve "Hyväksy"
  :deny "Hylkää"
  :pending-approvals "Odottavat hyväksynnät"
+ :request-processed "Pyyntö käsitelty"
 
  ;; site-page editing rights
  :editing-rights "Muokkausoikeudet"

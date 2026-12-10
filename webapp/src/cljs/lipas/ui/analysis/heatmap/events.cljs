@@ -107,9 +107,11 @@
 (rf/reg-event-db
   ::heatmap-failed
   (fn [db [_ error]]
+    ;; The view shows a translated message; the details go to the console
+    (js/console.error "Failed to load heatmap:" (get-in error [:response :error] "Unknown error"))
     (-> db
         (heatmap-db/set-loading false)
-        (heatmap-db/set-error (str "Failed to load heatmap: " (get-in error [:response :error] "Unknown error"))))))
+        (heatmap-db/set-error error))))
 
 (rf/reg-event-fx
   ::get-facets

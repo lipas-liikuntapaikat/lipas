@@ -163,7 +163,7 @@
       (is (= "org-management" (:access-level (backend-org/get-org db org-id)))))
 
     (testing "the switch shows in the org's history"
-      (is (some #{"Organisaatiohallinta: ptv-only → org-management"}
+      (is (some #{{:change "access-level" :from "ptv-only" :to "org-management"}}
                 (mapcat :changes (backend-org/get-history db org-id true)))))
 
     (testing "the switch applies at once, with the member's existing token"
@@ -1315,9 +1315,10 @@
           history (backend-org/get-history (test-db) org-id)]
       (is (>= (count history) 2) "Create + rename ⇒ at least two revisions")
       (is (= "Renamed Org" (:name (backend-org/get-org (test-db) org-id))))
-      (is (some (fn [rev] (some #(re-find #"Nimi" %) (:changes rev))) history)
+      (is (some #(= ["name" "Renamed Org"] ((juxt :change :to) %))
+                (mapcat :changes history))
           "A revision records the name change")
-      (is (some (fn [rev] (some #(re-find #"luotu" %) (:changes rev))) history)
+      (is (= [{:change "created"}] (:changes (last history)))
           "The first revision is recorded as creation"))))
 
 (deftest org-history-resolves-member-emails-test
@@ -1328,10 +1329,10 @@
                                             {:roles ["editor"]} nil)
           add-line (->> (backend-org/get-history (test-db) org-id)
                         (mapcat :changes)
-                        (filter #(re-find #"Jäsen lisätty" %))
+                        (filter #(= "member-added" (:change %)))
                         first)]
       (is (some? add-line) "An 'added member' line exists")
-      (is (str/includes? add-line (:email member))
+      (is (= (:email member) (:member add-line))
           "The added-member line shows the email")
       (is (not (str/includes? add-line (str (:id member))))
           "The raw user-id UUID must not appear"))))
@@ -1384,8 +1385,7 @@
       (is (empty? (authored oadmin-hist :author-role))
           "Org admin response carries no :author-role any more")
       ;; member references in change summaries stay readable (own-org members)
-      (is (some (fn [rev] (some #(str/includes? % (:email member)) (:changes rev)))
-                oadmin-hist)
+      (is (some #(= (:email member) (:member %)) (mapcat :changes oadmin-hist))
           "Member references in change lines keep emails (visible in Jäsenet anyway)")
       ;; lipas-admin mode: unchanged person view
       (is (contains? (authored admin-hist :author-name) (:email lipas-admin))

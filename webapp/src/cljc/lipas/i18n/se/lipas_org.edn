@@ -71,6 +71,10 @@
 
  ;; role-template catalog editor
  :template-key "nyckel"
+ :template-preset-editor "Redigerare"
+ :template-preset-ptv "PTV"
+ :template-preset-activity "Aktivitet"
+ :template-preset-type "Typ"
  :add-role "Lägg till roll"
  :save-ownership "Spara ägarregel"
  :ownership-lock-note
@@ -83,12 +87,14 @@
  :claim-impact-lock "Ägarklassen låses till"
  :claim-impact-sample "Anläggningar som överförs"
  :claim-impact-confirm "Skicka överföringsförfrågan"
+ :claim-request-sent "Överföringsförfrågan har skickats"
  :claim-impact-requested "Anläggningar valda i förfrågan"
  :claim-selected "valda"
  :claim-filter-by-name "Filtrera efter namn"
  :approve-impact-confirm "Godkänn och överför"
  :reclaim-now-confirm "Överför objekt nu"
  :reclaiming "Överför… det här kan ta en stund"
+ :reclaim-success "{1} objekt överfördes till organisationens ägo"
  :cancel "Avbryt"
  :claim-contested-count "objekt ägs redan av en annan organisation — överföringen tar bort dem från den nuvarande ägaren"
  :claim-contested-tooltip "Objektet ägs för närvarande av en annan organisation. Överföringen tar bort ägarskapet från den nuvarande organisationen."
@@ -104,6 +110,7 @@
  :release-owner-keep "Behåll nuvarande värde"
  :release-confirm "Avstå från ägarskapet"
  :releasing "Avstår från ägarskapet… det här kan ta en stund"
+ :release-success "Avstod från ägarskapet för {1} objekt"
 
  ;; setup checklist (LIPAS-admin one-time org setup)
  :setup-title "Ta i bruk organisationen"
@@ -123,6 +130,9 @@
  "Befintlig LIPAS-användare — läggs till i organisationen och meddelas via e-post."
  :invite-status-new
  "Ny användare — ett konto skapas och en inloggningslänk skickas via e-post."
+ :invite-email-missing "Ange en e-postadress"
+ :invite-sent "Inbjudan skickades till {1}"
+ :invite-member-added "Användaren {1} lades till i organisationen och meddelades via e-post"
  :already-member "Användaren är redan medlem i organisationen"
  :admin "Administratör"
  :member "Medlem"
@@ -152,6 +162,7 @@
  :add-template "Lägg till mall"
  :no-templates "Inga rollmallar"
  :grants-admin "Organisationshantering"
+ :templates-saved "Rollmallarna har sparats"
 
  ;; overview
  :org-type "Organisationstyp"
@@ -205,6 +216,7 @@
  :legacy-users "Direkta användare"
  :grant-edit "Bevilja redigeringsrätt"
  :revoke-edit "Återkalla redigeringsrätt"
+ :edit-access-updated "Redigeringsrätten har uppdaterats"
  :grant-to-org "Bevilja till organisation"
  :claim-ownership "Överför anläggningar"
  :claim-ownership-desc "Överför anläggningar som matchar ägarregeln"
@@ -214,13 +226,29 @@
  ;; history
  :no-history "Ingen historik"
  :changed-by "Ändrad av"
+ :changes "Ändringar"
  :event-date "Datum"
+ :history-change-created "Organisationen skapades"
+ :history-change-name "Namn: {1} → {2}"
+ :history-change-type "Typ: {1} → {2}"
+ :history-change-contact "Kontaktuppgifterna uppdaterades"
+ :history-change-instructions "Anvisningarna uppdaterades"
+ :history-change-role-templates "Rollmallarna uppdaterades"
+ :history-change-ownership "Ägarregeln uppdaterades"
+ :history-change-ptv "PTV-inställningarna uppdaterades"
+ :history-change-access-level "Organisationshantering: {1} → {2}"
+ :history-change-member-added "Medlem tillagd: {1}"
+ :history-change-member-removed "Medlem borttagen: {1}"
+ :history-change-roles-changed "Rollerna ändrades: {1} {2} → {3}"
+ :history-change-other "Ändring"
 
  ;; take-over approvals
  :takeover-requests "Överföringsförfrågningar"
+ :takeover-sites-col "Objekt"
  :approve "Godkänn"
  :deny "Avslå"
  :pending-approvals "Väntande godkännanden"
+ :request-processed "Förfrågan har behandlats"
 
  ;; site-page editing rights
  :editing-rights "Redigeringsrättigheter"

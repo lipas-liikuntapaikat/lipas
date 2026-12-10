@@ -19,6 +19,7 @@
  :delete-tooltip "Poista liikuntapaikka...",
  :email-public "Sähköposti (julkinen)",
  :event-date "Muokattu",
+ :fill-in-accessibility-app "Täytä esteettömyyssovelluksessa"
  :headline "Liikuntapaikka",
  :major-renovation "Perusparannus",
  :major-renovation-helper-text "Perusparannus on rakennuksen tai sen osan laajamittaista parantamista, joka parantaa kiinteistön laatua, varustetasoa tai energiatehokkuutta vähintään uutta vastaavaksi.",
@@ -28,6 +29,7 @@
  :name-localized-se "Nimi ruotsiksi",
  :new-site "Uusi liikuntapaikka",
  :new-site-of-type "Uusi {1}",
+ :no-accessibility-info "Kohteelle ei ole esteettömyystietoja"
  :no-permission-tab "Sinulla ei ole oikeutta muokata tämän välilehden tietoja",
  :itrs-edit-requires-role "ITRS-luokituksen muokkaus edellyttää ITRS-arvioijan oikeuksia",
  :other-maintenance "Muu kunnostus",

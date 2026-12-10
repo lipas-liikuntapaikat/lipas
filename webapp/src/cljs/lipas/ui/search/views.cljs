@@ -42,11 +42,17 @@
 ;; filter container component when "clear filters" button is clicked.
 (def ugly-forcer (r/atom 0))
 
+(defn- localized
+  "The current locale's text of a {:fi .. :se .. :en ..} map, Finnish when
+  that locale has none."
+  [tr m]
+  (or (not-empty (get m (tr))) (get m :fi)))
+
 (defn property-filter-input
   "Renders an input component for a single property filter based on its data type"
   [{:keys [tr prop-def filter-value on-change]}]
   (let [data-type (:data-type prop-def)
-        prop-name (get-in prop-def [:name :fi])]
+        prop-name (localized tr (:name prop-def))]
 
     (case data-type
       "numeric"
@@ -100,7 +106,7 @@
       (let [options (->> (:opts prop-def)
                          (map (fn [[k v]]
                                 {:key k
-                                 :label (get-in v [:label :fi] k)}))
+                                 :label (or (localized tr (:label v)) k)}))
                          (sort-by :label))]
         [autocompletes/autocomplete
          {:label prop-name
@@ -115,7 +121,7 @@
       (let [options (->> (:opts prop-def)
                          (map (fn [[k v]]
                                 {:value k
-                                 :label (get-in v [:label :fi] k)}))
+                                 :label (or (localized tr (:label v)) k)}))
                          (sort-by :label))
             ;; Map stored keyword values back to full option objects
             selected-values (set (:values filter-value))
@@ -138,11 +144,11 @@
   "Returns a vector of all available properties with their metadata for
   autocomplete. Deprecated props are left out — they can still be queried
   through the API, just not offered as a filter here."
-  []
+  [tr]
   (->> prop-types/active
        (map (fn [[prop-key prop-def]]
               {:key prop-key
-               :label (get-in prop-def [:name :fi] (name prop-key))
+               :label (or (localized tr (:name prop-def)) (name prop-key))
                :data-type (:data-type prop-def)
                :def prop-def}))
        (sort-by :label)
@@ -152,7 +158,7 @@
   "Component for adding a new property filter via autocomplete"
   [{:keys [tr size]}]
   (let [prop-filters (<== [::subs/properties-filters])
-        available-props (get-available-properties)
+        available-props (get-available-properties tr)
 
         ;; Filter out already added properties
         unselected-props (remove (fn [prop]
@@ -186,7 +192,7 @@
   (let [prop-filters (<== [::subs/properties-filters])
         filter-value (get prop-filters prop-key)
         prop-def (get prop-types/all prop-key)
-        prop-name (get-in prop-def [:name :fi] (name prop-key))]
+        prop-name (or (localized tr (:name prop-def)) (name prop-key))]
 
     (when (and filter-value prop-def)
       [filter-layout {:size size}
@@ -648,7 +654,7 @@
 
         ;; Save search btn
         (when (and filters-active? logged-in? (= :table result-view))
-          [:> Tooltip {:title "Tallenna haku"}
+          [:> Tooltip {:title (tr :search/save-search)}
            [:> Button {:on-click #(==> [::events/toggle-save-dialog])}
             [:> Icon "save"]]])
 

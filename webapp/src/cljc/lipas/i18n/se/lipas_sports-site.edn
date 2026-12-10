@@ -3,6 +3,7 @@
  :add-new-planning
  "Lägg till en motions- eller friluftsplats i utkastläge",
  :add-renovation "Lägg till åtgärd",
+ :address "Adress"
  :edit-renovation "Redigera åtgärd",
  :admin "Administratör",
  :admin-helper-text "Enhet ansvarig för underhåll av objektet",
@@ -21,6 +22,7 @@
  :delete-tooltip "Ta bort idrottsanläggningen...",
  :email-public "E-post (publik)"
  :event-date "Redigerad",
+ :fill-in-accessibility-app "Fyll i i tillgänglighetsapplikationen"
  :headline "Idrottsanläggning",
  :major-renovation "Ombyggnad",
  :major-renovation-helper-text "Ombyggnad innebär en omfattande förbättring av en byggnad eller del av den, som förbättrar kvalitet, utrustningsnivå eller energieffektivitet till minst motsvarande ny.",
@@ -30,6 +32,7 @@
  :name-localized-se "Namn på svenska",
  :new-site "Ny idrottsplats",
  :new-site-of-type "Ny {1}",
+ :no-accessibility-info "Objektet har inga tillgänglighetsuppgifter"
  :no-permission-tab
  "Du har inte behörighet att redigera informationen på denna flik",
  :itrs-edit-requires-role "Redigering av ITRS-klassificering kräver rollen ITRS-bedömare",

@@ -94,9 +94,10 @@
                  :sticky? true}]}))
 
 (rf/reg-event-db ::show-test-version-disclaimer
+  ;; The key, not its text: the banner is translated when shown, so it
+  ;; follows a later change of language.
   (fn [db _]
-    (let [tr (:translator db)]
-      (assoc db :active-disclaimer (tr :disclaimer/test-version)))))
+    (assoc db :active-disclaimer :disclaimer/test-version)))
 
 (rf/reg-event-db ::set-active-disclaimer
   (fn [db [_ disclaimer]]
@@ -142,9 +143,11 @@
               :on-cancel     close}))))
 
 (rf/reg-event-fx ::copy-to-clipboard!
-  (fn [_ [_ text]]
+  (fn [{:keys [db]} [_ text]]
     {:lipas.ui.effects/copy-to-clipboard! text
-     :dispatch [::set-active-notification {:message "Copied to clipboard" :success? true}]}))
+     :dispatch [::set-active-notification
+                {:message  ((:translator db) :notifications/copied-to-clipboard)
+                 :success? true}]}))
 
 (rf/reg-event-fx ::navigate
   (fn [_ [_ path & opts]]

@@ -1,4 +1,6 @@
-{:subscribe "Tilaa uutiskirje",
+{:fetch-failed "Uutiskirjeiden hakeminen epäonnistui."
+ :headline "Uutiskirjeet"
+ :subscribe "Tilaa uutiskirje",
  :subscribe-short "Tilaa",
  :subscription-failed
  "Uutiskirjeen tilaus epäonnistui. Yritä uudelleen.",

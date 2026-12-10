@@ -142,7 +142,7 @@
                             [:> Icon "close"]])}]
                [:> CardContent
                 [:> Typography {:variant "body2"}
-                 disclaimer]]]])])
+                 (if (keyword? disclaimer) (tr disclaimer) disclaimer)]]]])])
 
         [mui/mui-theme-provider {:theme mui/jyu-theme-light}
 

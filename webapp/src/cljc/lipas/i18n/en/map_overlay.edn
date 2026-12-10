@@ -1,4 +1,6 @@
-{:light-traffic "Light traffic",
+{:copyright-metsahallitus "© Metsähallitus"
+ :copyright-vayla "© Finnish Transport Infrastructure Agency"
+ :light-traffic "Light traffic",
  :mml-kiinteisto "Property boundaries",
  :mml-property-identifiers "Property identifiers",
  :municipal-boundaries "Municipal boundaries",

@@ -83,7 +83,14 @@
  :high-school "Lukio",
  :download-categories "Lataa kategoriat",
  :travel-time "Matka-aika",
- :results "Tulokset"
+ :results "Tulokset",
+ :analyze-more-targets
+ "Analysoi lisää kohteita klikkaamalla liikuntapaikkaa kartalla",
+ :area "Alue",
+ :area-not-analyzed "Analyysiä ei ole tehty",
+ :select-area-help "Klikkaa aluetta hiirellä tai valitse alue taulukosta.",
+ :statistics-center-notice "Tilastokeskus väestörakenne 2024",
+ :total "Yhteensä"
 
  ;; Heatmap specific translations
  :heatmap-dimension "Dimensio"
@@ -123,6 +130,7 @@
  :heatmap-gradient-warm "Lämmin (Keltainen -> Punainen)"
  :heatmap-gradient-grayscale "Harmaasävy"
  :heatmap-filters "Suodattimet"
+ :heatmap-load-failed "Tiheyskartan lataaminen epäonnistui."
 
  ;; Heatmap popup translations
  :heatmap-popup-facility-singular "liikuntapaikka"

@@ -214,7 +214,7 @@
           :on-custom-hover-out (fn [_evt _item]
                                  (swap! popper-state assoc :open? false))
 
-          :add-tooltip     "Lisää"
+          :add-tooltip     (tr :actions/add)
           :edit-tooltip    (tr :actions/edit)
           :delete-tooltip  (tr :actions/delete)
           :confirm-tooltip (tr :confirm/delete-confirm)
@@ -258,9 +258,9 @@
        [:> Grid {:item true :style {:margin-top "0.5em" :flex-grow 1}}
         [:> Typography {:variant "h6"}
          (condp = view-mode
-           :editing "Muokkaa kohdetta"
-           :adding  "Lisää muu kohde"
-           (get-in form-data [:name locale] "Ei nimeä"))]]
+           :editing (tr :loi/edit)
+           :adding  (tr :loi/add-new)
+           (get-in form-data [:name locale] (tr :loi/no-name)))]]
 
        ;; Close button
        [:> Grid {:item true}

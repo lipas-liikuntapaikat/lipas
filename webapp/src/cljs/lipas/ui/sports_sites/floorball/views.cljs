@@ -27,7 +27,8 @@
 
 (defn surface-area-field
   [{:keys [on-change value] :as props}]
-  (let [{:keys [width-m length-m]} (<== [::subs/dialog-data :field])]
+  (let [tr                         (<== [:lipas.ui.subs/translator])
+        {:keys [width-m length-m]} (<== [::subs/dialog-data :field])]
     [:> FormGroup
      [text-fields/text-field
       (merge props
@@ -37,7 +38,7 @@
                (r/as-element
                  [:> InputAdornment
                   {:position "end"}
-                  [:> Tooltip {:title "Laske pituudesta ja leveydestä"}
+                  [:> Tooltip {:title (tr :lipas.floorball/calculate-area)}
                    [:> IconButton
                     {:disabled (not (and (number? width-m) (number? length-m)))
                      :on-click #(on-change (* width-m length-m))}
@@ -56,7 +57,7 @@
      {:read-only? read-only?}
 
      ;; Kentän tyyppi
-     {:label "Kentän tyyppi"
+     {:label (tr :lipas.floorball/field-type)
       :value (-> display-data :type)
       :form-field
       [selects/select
@@ -67,7 +68,7 @@
         :on-change #(on-change :type %)}]}
 
      ;; Kentän nimi
-     {:label "Kentän nimi"
+     {:label (tr :lipas.floorball/field-name)
       :value (-> display-data :name)
       :form-field
       [text-fields/text-field
@@ -77,7 +78,7 @@
         :on-change #(on-change :name %)}]}
 
      ;; Kentän pituus (m)
-     {:label "Kentän pituus (m)"
+     {:label (tr :lipas.floorball/field-length-m)
       :value (-> display-data :length-m)
       :form-field
       [text-fields/text-field
@@ -88,7 +89,7 @@
         :on-change #(on-change :length-m %)}]}
 
      ;; Kentän leveys (m)
-     {:label "Kentän leveys (m)"
+     {:label (tr :lipas.floorball/field-width-m)
       :value (-> display-data :width-m)
       :form-field
       [text-fields/text-field
@@ -99,7 +100,7 @@
         :on-change #(on-change :width-m %)}]}
 
      ;; Kentän pinta-ala (m2)
-     {:label "Kentän pinta-ala (m²)"
+     {:label (tr :lipas.floorball/field-surface-area-m2)
       :value (-> display-data :surface-area-m2)
       :form-field
       [surface-area-field
@@ -112,7 +113,7 @@
         :on-change     #(on-change :surface-area-m2 %)}]}
 
      ;; Kentän minimikorkeus(m)
-     {:label "Kentän minimikorkeus (m)"
+     {:label (tr :lipas.floorball/field-minimum-height-m)
       :value (-> display-data :minimum-height-m)
       :form-field
       [text-fields/text-field
@@ -123,7 +124,7 @@
         :on-change #(on-change :minimum-height-m %)}]}
 
      ;; Kiinteä lattiamateriaali
-     {:label "Kiinteä lattiamateriaali"
+     {:label (tr :lipas.floorball/surface-material)
       :value (-> display-data :surface-material)
       :form-field
       [selects/select
@@ -134,7 +135,7 @@
         :on-change #(on-change :surface-material %)}]}
 
      ;; Lattian jousto-ominaisuudet
-     {:label "Jousto-ominaisuudet"
+     {:label (tr :lipas.floorball/floor-elasticity)
       :value (-> display-data :floor-elasticity)
       :form-field
       [selects/select
@@ -146,7 +147,7 @@
         :on-change #(on-change :floor-elasticity %)}]}
 
      ;; Merkki, jos tiedossa(Taraflex, Pulastic, tms.)
-     {:label "Lattiamateriaalin merkki (jos tiedossa)"
+     {:label (tr :lipas.floorball/surface-material-product)
       :value (-> display-data :surface-material-product)
       :form-field
       [text-fields/text-field
@@ -156,7 +157,7 @@
         :on-change #(on-change :surface-material-product %)}]}
 
      ;; Lattian väri
-     {:label "Lattian väri"
+     {:label (tr :lipas.floorball/surface-material-color)
       :value (-> display-data :surface-material-color)
       :form-field
       [text-fields/text-field
@@ -167,7 +168,7 @@
 
      ;; Valaistus, kulma 1/1
      (when view-all-fields?
-       {:label "Valaistus, kulma 1/1 (lux)"
+       {:label (tr :lipas.floorball/lighting-corner-1-1-lux)
         :value (-> display-data :lighting-corner-1-1-lux)
         :form-field
         [text-fields/text-field
@@ -178,7 +179,7 @@
 
      ;; Valaistus, kulma 1/2
      (when view-all-fields?
-       {:label "Valaistus, kulma 1/2 (lux)"
+       {:label (tr :lipas.floorball/lighting-corner-1-2-lux)
         :value (-> display-data :lighting-corner-1-2-lux)
         :form-field
         [text-fields/text-field
@@ -190,7 +191,7 @@
 
      ;; Valaistus, maali 1
      (when view-all-fields?
-       {:label "Valaistus, maali 1 (lux)"
+       {:label (tr :lipas.floorball/lighting-goal-1-lux)
         :value (-> display-data :lighting-goal-1-lux)
         :form-field
         [text-fields/text-field
@@ -202,7 +203,7 @@
 
      ;; Valaistus, keskipiste
      (when view-all-fields?
-       {:label "Valaistus, keskipiste (lux)"
+       {:label (tr :lipas.floorball/lighting-center-point-lux)
         :value (-> display-data :lighting-center-point-lux)
         :form-field
         [text-fields/text-field
@@ -214,7 +215,7 @@
 
      ;; Valaistus, kulma 2/1
      (when view-all-fields?
-       {:label "Valaistus, kulma 2/1 (lux)"
+       {:label (tr :lipas.floorball/lighting-corner-2-1-lux)
         :value (-> display-data :lighting-corner-2-1-lux)
         :form-field
         [text-fields/text-field
@@ -226,7 +227,7 @@
 
      ;; Valaistus, kulma 2/2
      (when view-all-fields?
-       {:label "Valaistus, kulma 2/2 (lux)"
+       {:label (tr :lipas.floorball/lighting-corner-2-2-lux)
         :value (-> display-data :lighting-corner-2-2-lux)
         :form-field
         [text-fields/text-field
@@ -238,7 +239,7 @@
 
      ;; Valaistus, maali 2
      (when view-all-fields?
-       {:label "Valaistus, maali 2 (lux)"
+       {:label (tr :lipas.floorball/lighting-goal-2-lux)
         :value (-> display-data :lighting-goal-2-lux)
         :form-field
         [text-fields/text-field
@@ -249,7 +250,7 @@
           :on-change #(on-change :lighting-goal-2-lux %)}]})
 
      ;; Valaistus keskiarvo
-     {:label "Valaistus, keskiarvo (lux)"
+     {:label (tr :lipas.floorball/lighting-average-lux)
       :value (-> display-data :lighting-average-lux)
       :form-field
       [text-fields/text-field
@@ -260,7 +261,7 @@
         :on-change #(on-change :lighting-average-lux %)}]}
 
      ;; Turva-alue pääty 1
-     {:label "Turva-alue, pääty 1 (m)"
+     {:label (tr :lipas.floorball/safety-area-end-1-m)
       :value (-> display-data :safety-area-end-1-m)
       :form-field
       [text-fields/text-field
@@ -271,7 +272,7 @@
         :on-change #(on-change :safety-area-end-1-m %)}]}
 
      ;; Turva-alue pääty 2
-     {:label "Turva-alue, pääty 2 (m)"
+     {:label (tr :lipas.floorball/safety-area-end-2-m)
       :value (-> display-data :safety-area-end-2-m)
       :form-field
       [text-fields/text-field
@@ -282,7 +283,7 @@
         :on-change #(on-change :safety-area-end-2-m %)}]}
 
      ;; Turva-alue sivu 1
-     {:label "Turva-alue, sivu 1 (m)"
+     {:label (tr :lipas.floorball/safety-area-side-1-m)
       :value (-> display-data :safety-area-side-1-m)
       :form-field
       [text-fields/text-field
@@ -293,7 +294,7 @@
         :on-change #(on-change :safety-area-side-1-m %)}]}
 
      ;; Turva-alue sivu 2
-     {:label "Turva-alue, sivu 2 (m)"
+     {:label (tr :lipas.floorball/safety-area-side-2-m)
       :value (-> display-data :safety-area-side-2-m)
       :form-field
       [text-fields/text-field
@@ -304,7 +305,7 @@
         :on-change #(on-change :safety-area-side-2-m %)}]}
 
      ;; Kaukalon merkki
-     {:label "Kaukalon merkki"
+     {:label (tr :lipas.floorball/rink-product)
       :value (-> display-data :rink-product)
       :form-field
       [text-fields/text-field
@@ -314,7 +315,7 @@
         :on-change #(on-change :rink-product %)}]}
 
      ;; Kaukalon väri
-     {:label "Kaukalon väri"
+     {:label (tr :lipas.floorball/rink-color)
       :value (-> display-data :rink-color)
       :form-field
       [text-fields/text-field
@@ -325,7 +326,7 @@
         :on-change     #(on-change :rink-color %)}]}
 
      ;; Katsomokapasiteetti yhteensä
-     {:label "Katsomokapasiteetti yhteensä"
+     {:label (tr :lipas.floorball/stands-total-capacity-person)
       :value (-> display-data :stands-total-capacity-person)
       :form-field
       [text-fields/text-field
@@ -335,7 +336,7 @@
         :on-change #(on-change :stands-total-capacity-person %)}]}
 
      ;; Istumapaikat
-     {:label "Istumapaikkojen lukumäärä"
+     {:label (tr :lipas.floorball/seating-area-capacity-person)
       :value (-> display-data :seating-area-capacity-person)
       :form-field
       [text-fields/text-field
@@ -345,7 +346,7 @@
         :on-change #(on-change :seating-area-capacity-person %)}]}
 
      ;; Seisomapaikat
-     {:label "Seisomapaikkojen lukumäärä"
+     {:label (tr :lipas.floorball/standing-area-capacity-person)
       :value (-> display-data :standing-area-capacity-person)
       :form-field
       [text-fields/text-field
@@ -355,7 +356,7 @@
         :on-change #(on-change :standing-area-capacity-person %)}]}
 
      ;; Invapaikat
-     {:label "Invapaikkojen lukumäärä"
+     {:label (tr :lipas.floorball/accessible-seating-capacity-person)
       :value (-> display-data :accessible-seating-capacity-person)
       :form-field
       [text-fields/text-field
@@ -366,7 +367,7 @@
 
      ;; Tulostaulu näkyy vaihtopenkeille
      (when view-all-fields?
-       {:label "Tulostaulu näkyy vaihtopenkeille"
+       {:label (tr :lipas.floorball/scoreboard-visible-to-benches)
         :value (-> display-data :scoreboard-visible-to-benches?)
         :form-field
         [checkboxes/checkbox
@@ -375,7 +376,7 @@
 
      ;; Tulostaulu näkyy toimitsijapöydälle (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Tulostaulu näkyy toimitsijapöydälle"
+       {:label (tr :lipas.floorball/scoreboard-visible-to-officials)
         :value (-> display-data :scoreboard-visible-to-officials?)
         :form-field
         [checkboxes/checkbox
@@ -387,7 +388,7 @@
 
      ;; Pääseekö kenttätasolle ilman rappusia (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Kenttätasolle pääsee ilman rappusia"
+       {:label (tr :lipas.floorball/field-accessible-without-stairs)
         :value (-> display-data :field-accessible-without-strairs?)
         :form-field
         [checkboxes/checkbox
@@ -396,7 +397,7 @@
 
      ;; Yleisön kulku katsomoon (Kenttätasolta / Yläkautta)
      (when view-all-fields?
-       {:label "Yleisön kulku katsomoon"
+       {:label (tr :lipas.floorball/audience-stand-access)
         :value (-> display-data :audience-stand-access)
         :form-field
         [selects/select
@@ -415,10 +416,11 @@
         valid? (constantly true)]
     [dialogs/dialog
      {:open?         open?
-      :title         (if read-only? "Kentän tiedot"
-                         (if (:id data)
-                           "Muokkaa kenttää"
-                           "Lisää kenttä"))
+      :title         (if read-only?
+                       (tr :lipas.floorball/field-details)
+                       (if (:id data)
+                         (tr :lipas.floorball/edit-field)
+                         (tr :lipas.floorball/add-field)))
       :save-label    "OK"
       :cancel-label  (if read-only?
                        (tr :actions/close)
@@ -439,17 +441,16 @@
                        (==> [::events/set-dialog-field :field field value]))}]]))
 
 (def fields-table-headers
-  [[:name {:fi "Nimi"}]
-   [:length-m {:fi "Pituus (m)"}]
-   [:width-m {:fi "Leveys (m)"}]])
+  [[:name :general/name]
+   [:length-m :lipas.floorball/length-m]
+   [:width-m :lipas.floorball/width-m]])
 
 (defn fields-table
   [{:keys [tr display-data edit-data read-only? lipas-id]}]
-  (let [locale  (tr)
-        headers (map (juxt first (comp locale second)) fields-table-headers)]
+  (let [headers (map (juxt first (comp tr second)) fields-table-headers)]
     (if read-only?
       (if (empty? display-data)
-        [:> Typography "Ei tietoa kentistä"]
+        [:> Typography (tr :lipas.floorball/no-fields)]
         [tables/table
          {:headers          headers
           :on-select        #(==> [::events/toggle-dialog :field %])
@@ -463,7 +464,7 @@
         :headers         headers
         :items           (vals edit-data)
         :key-fn          :id
-        :add-tooltip     "Lisää"
+        :add-tooltip     (tr :actions/add)
         :add-btn-size    "small"
         :edit-tooltip    (tr :actions/edit)
         :delete-tooltip  (tr :actions/delete)
@@ -474,10 +475,10 @@
         :on-delete       #(==> [::events/remove-field lipas-id %])}])))
 
 (defn locker-rooms-form
-  [{:keys [read-only? on-change display-data edit-data]}]
+  [{:keys [tr read-only? on-change display-data edit-data]}]
   [forms/form {:read-only? read-only?}
    ;; Erotuomareille oma lukittava suihkullinen pukuhuone
-   {:label "Erotuomareille oma lukittava suihkullinen pukuhuone"
+   {:label (tr :lipas.floorball/separate-referee-locker-room)
     :value (-> display-data :separate-referee-locker-room?)
     :form-field
     [checkboxes/checkbox
@@ -485,7 +486,7 @@
       :on-change #(on-change :separate-referee-locker-room? %)}]}
 
    ;; Dopingtestaustilat, sis WC, odotustila (KYLLÄ/EI)
-   {:label "Dopingtestaustilat, sis. WC, odotustila"
+   {:label (tr :lipas.floorball/doping-test-facilities)
     :value (-> display-data :doping-test-facilities?)
     :form-field
     [checkboxes/checkbox
@@ -493,7 +494,7 @@
       :on-change #(on-change :doping-test-facilities? %)}]}
 
    ;; Erityiset huomiot pukuhuoneiden laadusta
-   {:label "Erityiset huomiot pukuhuoneiden laadusta"
+   {:label (tr :lipas.floorball/locker-room-quality-comment)
     :value (-> display-data :locker-room-quality-comment)
     :form-field
     [text-fields/text-field
@@ -502,7 +503,7 @@
       :value     (-> edit-data :locker-room-quality-comment)
       :on-change #(on-change :locker-room-quality-comment %)}]}
 
-   {:label "Pukuhuoneiden lukumäärä"
+   {:label (tr :lipas.floorball/locker-rooms-count)
     :value (-> display-data :locker-rooms-count)
     :form-field
     [text-fields/text-field
@@ -512,11 +513,11 @@
       :on-change #(on-change :locker-rooms-count %)}]}])
 
 (defn locker-room-form
-  [{:keys [read-only? on-change display-data edit-data]}]
+  [{:keys [tr read-only? on-change display-data edit-data]}]
   [forms/form {:read-only? read-only?}
 
    ;; Pukuhuoneiden pinta-ala m2
-   {:label "Pinta-ala (m²)"
+   {:label (tr :lipas.floorball/surface-area-m2)
     :value (-> display-data :surface-area-m2)
     :form-field
     [text-fields/text-field
@@ -527,7 +528,7 @@
       :on-change #(on-change :surface-area-m2 %)}]}
 
    ;; Suihkujen määrä
-   {:label "Suihkujen lukumäärä"
+   {:label (tr :lipas.floorball/showers-count)
     :value (-> display-data :showers-count)
     :form-field
     [text-fields/text-field
@@ -537,7 +538,7 @@
       :on-change     #(on-change :showers-count %)}]}
 
    ;; WC:iden määrä
-   {:label "Vessojen lukumäärä"
+   {:label (tr :lipas.floorball/toilets-count)
     :value (-> display-data :toilets-count)
     :form-field
     [text-fields/text-field
@@ -556,8 +557,8 @@
     [dialogs/dialog
      {:open?         open?
       :title         (if (:id data)
-                       "Muokkaa"
-                       "Lisää")
+                       (tr :actions/edit)
+                       (tr :actions/add))
       :save-label    (tr :actions/save)
       :cancel-label  (tr :actions/cancel)
       :on-close      #(==> [::events/toggle-dialog :locker-room])
@@ -573,27 +574,26 @@
                        (==> [::events/set-dialog-field :locker-room field value]))}]]))
 
 (def locker-rooms-table-headers
-  [[:surface-area-m2 {:fi "Pinta-ala (m²)"}]
-   [:showers-count {:fi "Suihkujen lukumäärä"}]
-   [:toilets-count {:fi "Vessojen lukumäärä"}]])
+  [[:surface-area-m2 :lipas.floorball/surface-area-m2]
+   [:showers-count :lipas.floorball/showers-count]
+   [:toilets-count :lipas.floorball/toilets-count]])
 
 (defn locker-rooms-table
   [{:keys [tr display-data edit-data read-only? lipas-id]}]
-  (let [locale  (tr)
-        headers (map (juxt first (comp locale second)) locker-rooms-table-headers)]
+  (let [headers (map (juxt first (comp tr second)) locker-rooms-table-headers)]
     (if read-only?
       (if (seq display-data)
         [tables/table
          {:headers headers
           :items   display-data}]
-        [:> Typography {:style {:margin-bottom "1em"}} "Ei tietoa pukuhuoneista"])
+        [:> Typography {:style {:margin-bottom "1em"}} (tr :lipas.floorball/no-locker-rooms)])
       [form-table/form-table
        {:key             (str (count (vals edit-data)))
         :read-only?      read-only?
         :headers         headers
         :items           (vals edit-data)
         :key-fn          :id
-        :add-tooltip     "Lisää"
+        :add-tooltip     (tr :actions/add)
         :add-btn-size    "small"
         :edit-tooltip    (tr :actions/edit)
         :delete-tooltip  (tr :actions/delete)
@@ -603,26 +603,25 @@
         :on-delete       #(==> [::events/remove-locker-room lipas-id %])}])))
 
 (def audits-table-headers
-  [[:audit-date {:fi "Päivämäärä"}]
-   [:audit-performed-by {:fi "Suorittaja"}]])
+  [[:audit-date :lipas.floorball/date]
+   [:audit-performed-by :lipas.floorball/performed-by]])
 
 (defn audits-table
   [{:keys [tr display-data edit-data read-only? lipas-id]}]
-  (let [locale  (tr)
-        headers (map (juxt first (comp locale second)) audits-table-headers)]
+  (let [headers (map (juxt first (comp tr second)) audits-table-headers)]
     (if read-only?
       (if (seq display-data)
         [tables/table
          {:headers headers
           :items   display-data}]
-        [:> Typography {:style {:margin-bottom "1em"}} "Ei katselmointeja"])
+        [:> Typography {:style {:margin-bottom "1em"}} (tr :lipas.floorball/no-audits)])
       [form-table/form-table
        {:key             (str (count (vals edit-data)))
         :read-only?      read-only?
         :headers         headers
         :items           (vals edit-data)
         :key-fn          :id
-        :add-tooltip     "Lisää"
+        :add-tooltip     (tr :actions/add)
         :add-btn-size    "small"
         :edit-tooltip    (tr :actions/edit)
         :delete-tooltip  (tr :actions/delete)
@@ -632,15 +631,15 @@
         :on-delete       #(==> [::events/remove-audit lipas-id %])}])))
 
 (defn audit-form
-  [{:keys [_ read-only? on-change display-data edit-data]}]
+  [{:keys [tr read-only? on-change display-data edit-data]}]
   [forms/form {:read-only? read-only?}
-   {:label "Katselmointi tehty"
+   {:label (tr :lipas.floorball/audit-date)
     :value (-> display-data :audit-date)
     :form-field
     [selects/date-picker
      {:value     (-> edit-data :audit-date)
       :on-change #(on-change :audit-date %)}]}
-   {:label "Katselmoinnin teki (sportti-id)"
+   {:label (tr :lipas.floorball/audit-performed-by)
     :value (-> display-data :audit-performed-by)
     :form-field
     [text-fields/text-field
@@ -658,8 +657,8 @@
     [dialogs/dialog
      {:open?         open?
       :title         (if (:id data)
-                       "Muokkaa"
-                       "Lisää")
+                       (tr :actions/edit)
+                       (tr :actions/add))
       :save-label    (tr :actions/save)
       :cancel-label  (tr :actions/cancel)
       :on-close      #(==> [::events/toggle-dialog :audits])
@@ -685,7 +684,7 @@
 
      ;; Pääsarjajoukkueet jotka käyttävät hallia
      (when view-all-fields?
-       {:label "Pääsarjajoukkueet, jotka käyttävät hallia"
+       {:label (tr :lipas.floorball/teams-using)
         :value (-> display-data :teams-using)
         :form-field
         [text-fields/text-field
@@ -696,7 +695,7 @@
 
      ;; Vapaamuotoinen kuvailu/tarkennus
      (when view-all-fields?
-       {:label "Vapaamuotoinen kuvailu tai tarkennus"
+       {:label (tr :lipas.floorball/general-information)
         :value (-> display-data :general-information)
         :form-field
         [text-fields/text-field
@@ -709,7 +708,7 @@
 
      ;; Varastotila ja kapasiteetti
      (when view-all-fields?
-       {:label "Varastotila ja kapasiteetti"
+       {:label (tr :lipas.floorball/storage-capacity)
         :value (-> display-data :storage-capacity)
         :form-field
         [text-fields/text-field
@@ -719,7 +718,7 @@
           :on-change #(on-change :storage-capacity %)}]})
 
      ;; Vapaan lattiatilan pituus (m) katsomot auki
-     {:label "Vapaan lattiatilan pituus (m) katsomot auki"
+     {:label (tr :lipas.floorball/open-floor-space-length-m)
       :value (-> display-data :open-floor-space-length-m)
       :form-field
       [text-fields/text-field
@@ -730,7 +729,7 @@
         :on-change #(on-change :open-floor-space-length-m %)}]}
 
      ;; Vapaan lattiatilan leveys (m) katsomot auki
-     {:label "Vapaan lattiatilan leveys (m) katsomot auki"
+     {:label (tr :lipas.floorball/open-floor-space-width-m)
       :value (-> display-data :open-floor-space-width-m)
       :form-field
       [text-fields/text-field
@@ -741,7 +740,7 @@
         :on-change #(on-change :open-floor-space-width-m %)}]}
 
      ;; Vapaan lattiatilan pinta-ala (m2) katsomot auki
-     {:label "Vapaan lattiatilan pinta-ala (m²) katsomot auki"
+     {:label (tr :lipas.floorball/open-floor-space-area-m2)
       :value (-> display-data :open-floor-space-area-m2)
       :form-field
       [text-fields/text-field
@@ -753,7 +752,7 @@
 
      ;; Salibandymaalien lukumäärä hallilla
      (when view-all-fields?
-       {:label "Salibandymaalien lukumäärä hallilla"
+       {:label (tr :lipas.floorball/available-goals-count)
         :value (-> display-data :available-goals-count)
         :form-field
         [text-fields/text-field
@@ -764,7 +763,7 @@
 
      ;; IFF:n hyväksyntätarrat maaleissa
      (when view-all-fields?
-       {:label "IFF:n hyväksyntätarrat maaleissa"
+       {:label (tr :lipas.floorball/iff-certification-stickers-in-goals)
         :value (-> display-data :iff-certification-stickers-in-goals?)
         :form-field
         [checkboxes/checkbox
@@ -773,7 +772,7 @@
 
      ;; Maalinpienennyselementit
      (when view-all-fields?
-       {:label "Maalinpienennyselementit (lkm)"
+       {:label (tr :lipas.floorball/goal-shrinking-elements-count)
         :value (-> display-data :goal-shrinking-elements-count)
         :form-field
         [text-fields/text-field
@@ -784,7 +783,7 @@
 
      ;; IFF:n hyväksyntä kaukalossa
      (when view-all-fields?
-       {:label "IFF:n hyväksyntä kaukalossa"
+       {:label (tr :lipas.floorball/iff-certified-rink)
         :value (-> display-data :iff-certified-rink?)
         :form-field
         [checkboxes/checkbox
@@ -793,7 +792,7 @@
 
      ;; Kulmapalojen määrä
      (when view-all-fields?
-       {:label "Kulmapalojen lukumäärä"
+       {:label (tr :lipas.floorball/corner-pieces-count)
         :value (-> display-data :corner-pieces-count)
         :form-field
         [text-fields/text-field
@@ -806,7 +805,7 @@
      ;; view all the fields. If user has the privilege, this is shown in
      ;; locker-rooms-form.
      (when-not view-all-fields?
-       {:label "Pukuhuoneiden lukumäärä"
+       {:label (tr :lipas.floorball/locker-rooms-count)
         :value (-> display-data :locker-rooms-count)
         :form-field
         [text-fields/text-field
@@ -817,7 +816,7 @@
 
      ;; Saunat
      (when view-all-fields?
-       {:label "Saunojen lukumäärä"
+       {:label (tr :lipas.floorball/saunas-count)
         :value (-> display-data :saunas-count)
         :form-field
         [text-fields/text-field
@@ -828,7 +827,7 @@
           :on-change     #(on-change :saunas-count %)}]})
 
      ;; Defibrillaattori
-     {:label "Defibrillaattori"
+     {:label (tr :lipas.floorball/defibrillator)
       :value (-> display-data :defibrillator?)
       :form-field
       [checkboxes/checkbox
@@ -837,7 +836,7 @@
 
      ;; Paarit
      (when view-all-fields?
-       {:label "Paarit"
+       {:label (tr :lipas.floorball/stretcher)
         :value (-> display-data :stretcher?)
         :form-field
         [checkboxes/checkbox
@@ -846,7 +845,7 @@
 
      ;; Muita huomioita ensiapuvalmiudesta
      (when view-all-fields?
-       {:label "Muita huomioita ensiapuvalmiudesta"
+       {:label (tr :lipas.floorball/first-aid-comment)
         :value (-> display-data :first-aid-comment)
         :form-field
         [text-fields/text-field
@@ -856,7 +855,7 @@
           :on-change #(on-change :first-aid-comment %)}]})
 
      ;; Tulostaulujen määrä hallissa
-     {:label "Tulostaulujen lukumäärä hallissa"
+     {:label (tr :lipas.floorball/scoreboard-count)
       :value (-> display-data :scoreboard-count)
       :form-field
       [text-fields/text-field
@@ -867,7 +866,7 @@
 
      ;; Pelaajien kulku halliin (Oma sisäänkäynti / Katsojien kanssa samasta)
      (when view-all-fields?
-       {:label "Pelaajien kulku halliin"
+       {:label (tr :lipas.floorball/player-entrance)
         :value (-> display-data :player-entrance)
         :form-field
         [selects/select
@@ -878,7 +877,7 @@
           :on-change #(on-change :player-entrance %)}]})
 
      ;; Oheisharjoittelu/sisälämmittelytila
-     {:label "Oheisharjoittelu-/sisälämmittelytila"
+     {:label (tr :lipas.floorball/side-training-space)
       :value (-> display-data :side-training-space?)
       :form-field
       [checkboxes/checkbox
@@ -886,7 +885,7 @@
         :on-change #(on-change :side-training-space? %)}]}
 
      ;; Kuntosali (KYLLÄ/EI)
-     {:label "Kuntosali"
+     {:label (tr :lipas.floorball/gym)
       :value (-> display-data :gym?)
       :form-field
       [checkboxes/checkbox
@@ -894,7 +893,7 @@
         :on-change #(on-change :gym? %)}]}
 
      ;; Yleisön WC-tilojen määrä
-     {:label "Yleisön WC-tilojen lukumäärä"
+     {:label (tr :lipas.floorball/audience-toilets-count)
       :value (-> display-data :audience-toilets-count)
       :form-field
       [text-fields/text-field
@@ -905,7 +904,7 @@
 
      ;; VIP-tilat (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "VIP-tilat"
+       {:label (tr :lipas.floorball/vip-area)
         :value (-> display-data :vip-area?)
         :form-field
         [checkboxes/checkbox
@@ -914,7 +913,7 @@
 
      ;; Lisätietoja VIP-tiloista
      (when view-all-fields?
-       {:label "Lisätietoja VIP-tiloista"
+       {:label (tr :lipas.floorball/vip-area-comment)
         :value (-> display-data :vip-area-comment)
         :form-field
         [text-fields/text-field
@@ -925,7 +924,7 @@
 
      ;; Onko lastausovia kenttätasolla (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Lastausovia kenttätasolla"
+       {:label (tr :lipas.floorball/field-level-loading-doors)
         :value (-> display-data :field-level-loading-doors?)
         :form-field
         [checkboxes/checkbox
@@ -934,7 +933,7 @@
 
      ;; Onko pumppukärryjä/tms. (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Pumppukärryjä tms. saatavilla"
+       {:label (tr :lipas.floorball/loading-equipment-available)
         :value (-> display-data :loading-equipment-available?)
         :form-field
         [checkboxes/checkbox
@@ -943,7 +942,7 @@
 
      ;; Irtotuolien määrä (noin arvio)
      (when view-all-fields?
-       {:label "Irtotuolien lukumäärä (arvio)"
+       {:label (tr :lipas.floorball/detached-chair-quantity)
         :value (-> display-data :detached-chair-quantity)
         :form-field
         [text-fields/text-field
@@ -954,7 +953,7 @@
 
      ;; Irtopöytien määrä (noin arvio)
      (when view-all-fields?
-       {:label "Irtopöytien lukumäärä (arvio)"
+       {:label (tr :lipas.floorball/detached-tables-quantity)
         :value (-> display-data :detached-tables-quantity)
         :form-field
         [text-fields/text-field
@@ -965,7 +964,7 @@
 
      ;; Kahvio-/ravintolatilojen asiakaspaikat
      (when view-all-fields?
-       {:label "Kahvio-/ravintolatilojen asiakaspaikat"
+       {:label (tr :lipas.floorball/cafeteria-and-restaurant-capacity-person)
         :value (-> display-data :cafeteria-and-restaurant-capacity-person)
         :form-field
         [text-fields/text-field
@@ -976,7 +975,7 @@
 
      ;; Ravintoloitsijan yhteystiedot
      (when view-all-fields?
-       {:label "Ravintoloitsijan yhteystiedot"
+       {:label (tr :lipas.floorball/restaurateur-contact-info)
         :value (-> display-data :restaurateur-contact-info)
         :form-field
         [text-fields/text-field
@@ -987,7 +986,7 @@
 
      ;; Onko kahviossa/ravintolassa yksinoikeudet eri tuotteille (KYLLÄ/EI/EOS)
      (when view-all-fields?
-       {:label "Kahviossa/ravintolassa yksinoikeudet eri tuotteille"
+       {:label (tr :lipas.floorball/cafe-or-restaurant-has-exclusive-rights-for-products)
         :value (-> display-data :cafe-or-restaurant-has-exclusive-rights-for-products?)
         :form-field
         [checkboxes/checkbox
@@ -996,7 +995,7 @@
 
      ;; Kokoustilojen määrä
      (when view-all-fields?
-       {:label "Kokoustilojen lukumäärä"
+       {:label (tr :lipas.floorball/conference-space-quantity)
         :value (-> display-data :conference-space-quantity)
         :form-field
         [text-fields/text-field
@@ -1007,7 +1006,7 @@
 
      ;; Kokoustilojen yhteenlaskettu henkilökapasiteetti
      (when view-all-fields?
-       {:label "Kokoustilojen yhteenlaskettu henkilökapasiteetti"
+       {:label (tr :lipas.floorball/conference-space-total-capacity-person)
         :value (-> display-data :conference-space-total-capacity-person)
         :form-field
         [text-fields/text-field
@@ -1018,7 +1017,7 @@
 
      ;; Tila lehdistötilaisuudelle (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Tila lehdistötilaisuudelle"
+       {:label (tr :lipas.floorball/press-conference-space)
         :value (-> display-data :press-conference-space?)
         :form-field
         [checkboxes/checkbox
@@ -1027,7 +1026,7 @@
 
      ;; Lipunmyyntioperaattori(yksinoikeus)
      (when view-all-fields?
-       {:label "Lipunmyyntioperaattori (yksinoikeus)"
+       {:label (tr :lipas.floorball/ticket-sales-operator)
         :value (-> display-data :ticket-sales-operator)
         :form-field
         [text-fields/text-field
@@ -1037,7 +1036,7 @@
           :on-change #(on-change :ticket-sales-operator %)}]})
 
      ;; Pysäköintipaikkojen määrä hallin pihassa
-     {:label "Pysäköintipaikkojen lukumäärä hallin pihassa"
+     {:label (tr :lipas.floorball/car-parking-capacity)
       :value (-> display-data :car-parking-capacity)
       :form-field
       [text-fields/text-field
@@ -1047,7 +1046,7 @@
         :on-change #(on-change :car-parking-capacity %)}]}
 
      ;; Bussille varattujen pysäköintipaikkojen määrä
-     {:label "Bussille varattujen pysäköintipaikkojen lukumäärä"
+     {:label (tr :lipas.floorball/bus-park-capacity)
       :value (-> display-data :bus-park-capacity)
       :form-field
       [text-fields/text-field
@@ -1057,7 +1056,7 @@
         :on-change #(on-change :bus-park-capacity %)}]}
 
      ;; Pysäköinti on (Maksullinen/Maksuton)
-     {:label "Pysäköinti on..."
+     {:label (tr :lipas.floorball/car-parking-economics-model)
       :value (-> display-data :car-parking-economics-model)
       :form-field
       [selects/select
@@ -1069,7 +1068,7 @@
 
      ;; Kattotrussit (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Kattotrussit"
+       {:label (tr :lipas.floorball/roof-trusses)
         :value (-> display-data :roof-trusses?)
         :form-field
         [checkboxes/checkbox
@@ -1078,7 +1077,7 @@
 
      ;; Kattotrussien kantavuus (kg)
      (when view-all-fields?
-       {:label "Kattotrussien kantavuus"
+       {:label (tr :lipas.floorball/roof-trusses-capacity-kg)
         :value (-> display-data :roof-trusses-capacity-kg)
         :form-field
         [text-fields/text-field
@@ -1090,7 +1089,7 @@
 
      ;; Kattotrussit (Saa laskettua alas / tarvitsee nostimen)
      (when view-all-fields?
-       {:label "Kattotrussit..."
+       {:label (tr :lipas.floorball/roof-trusses-operation-model)
         :value (-> display-data :roof-trusses-operation-model)
         :form-field
         [selects/select
@@ -1101,7 +1100,7 @@
           :on-change #(on-change :roof-trusses-operation-model %)}]})
 
      ;; Onko kiinteät kaiuttimet katsomoa kohti (KYLLÄ/EI)
-     {:label "Kiinteät kaiuttimet katsomoa kohti"
+     {:label (tr :lipas.floorball/speakers-aligned-towards-stands)
       :value (-> display-data :speakers-aligned-towards-stands?)
       :form-field
       [checkboxes/checkbox
@@ -1110,7 +1109,7 @@
 
      ;; Onko mikseri, jolla saa äänentoiston yhdistettyä (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Mikseri, jolla saa äänentoiston yhdistettyä"
+       {:label (tr :lipas.floorball/audio-mixer-available)
         :value (-> display-data :audio-mixer-available?)
         :form-field
         [checkboxes/checkbox
@@ -1119,7 +1118,7 @@
 
      ;; Langattominen mikrofonien määrä
      (when view-all-fields?
-       {:label "Langattominen mikrofonien lukumäärä"
+       {:label (tr :lipas.floorball/wireless-microphone-quantity)
         :value (-> display-data :wireless-microfone-quantity)
         :form-field
         [text-fields/text-field
@@ -1130,7 +1129,7 @@
 
      ;; Langallisten mikrofonien määrä
      (when view-all-fields?
-       {:label "Langallisten mikrofonien lukumäärä"
+       {:label (tr :lipas.floorball/wired-microphone-quantity)
         :value (-> display-data :wired-microfone-quantity)
         :form-field
         [text-fields/text-field
@@ -1140,7 +1139,7 @@
           :on-change #(on-change :wired-microfone-quantity %)}]})
 
      ;; Onko kameratasanteita (KYLLÄ/EI)
-     {:label "Kameratasanteita hallilla"
+     {:label (tr :lipas.floorball/camera-stands)
       :value (-> display-data :camera-stands?)
       :form-field
       [checkboxes/checkbox
@@ -1148,7 +1147,7 @@
         :on-change #(on-change :camera-stands? %)}]}
 
      ;; Onko hallilla kiinteät kamerat (KYLLÄ/EI)
-     {:label "Kiinteät kamerat hallilla"
+     {:label (tr :lipas.floorball/fixed-cameras)
       :value (-> display-data :fixed-cameras?)
       :form-field
       [checkboxes/checkbox
@@ -1156,7 +1155,7 @@
         :on-change #(on-change :fixed-cameras? %)}]}
 
      ;; Onko lähetysautolle paikka hallin vieressä (KYLLÄ/EI)
-     {:label "Lähetysautolle paikka hallin vieressä"
+     {:label (tr :lipas.floorball/broadcast-car-park)
       :value (-> display-data :broadcast-car-park?)
       :form-field
       [checkboxes/checkbox
@@ -1164,7 +1163,7 @@
         :on-change #(on-change :broadcast-car-park? %)}]}
 
      ;; Onko hallilla käytettävissä salasanalla suojattuja/yleisiä langattomia verkkoja (KYLLÄ/EI)
-     {:label "Hallilla käytettävissä salasanalla suojattuja/yleisiä langattomia verkkoja"
+     {:label (tr :lipas.floorball/wifi-available)
       :value (-> display-data :wifi-available?)
       :form-field
       [checkboxes/checkbox
@@ -1173,7 +1172,7 @@
 
      ;; Riittääkö langattoman verkon kaista esim. striimaukseen (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Langattoman verkon kaista riittää esim. striimaukseen"
+       {:label (tr :lipas.floorball/wifi-capacity-sufficient-for-streaming)
         :value (-> display-data :wifi-capacity-sufficient-for-streaming?)
         :form-field
         [checkboxes/checkbox
@@ -1182,7 +1181,7 @@
 
      ;; Onko sähköjen sijainnista saatavilla tieto etukäteen, esim. karttapohja (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Sähköjen sijainnista saatavilla tieto etukäteen, esim. karttapohja"
+       {:label (tr :lipas.floorball/electrical-plan-available)
         :value (-> display-data :electrical-plan-available?)
         :form-field
         [checkboxes/checkbox
@@ -1192,7 +1191,7 @@
 
      ;; Onko voimavirtamahdollisuus (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "Voimavirtamahdollisuus"
+       {:label (tr :lipas.floorball/three-phase-electric-power)
         :value (-> display-data :three-phase-electric-power?)
         :form-field
         [checkboxes/checkbox
@@ -1201,7 +1200,7 @@
 
      ;; Onko LED-näyttöä/screeniä tai LED-pintoja mainoksille (KYLLÄ/EI)
      (when view-all-fields?
-       {:label "LED-näyttö/screen tai LED-pintoja mainoksille"
+       {:label (tr :lipas.floorball/led-screens-or-surfaces-for-ads)
         :value (-> display-data :led-screens-or-surfaces-for-ads?)
         :form-field
         [checkboxes/checkbox
@@ -1227,7 +1226,7 @@
          :sx #js {:mt 1}}
         (tr :lipas.sports-site/no-permission-tab)])
 
-     [misc/sub-heading {:label "Kentät"}]
+     [misc/sub-heading {:label (tr :lipas.floorball/fields)}]
 
      [field-dialog
       {:tr         tr
@@ -1244,7 +1243,7 @@
 
      (when view-all-fields?
        [:<>
-        [misc/sub-heading {:label "Pukuhuoneet"}]
+        [misc/sub-heading {:label (tr :lipas.floorball/locker-rooms)}]
 
         [locker-room-dialog
          {:tr tr
@@ -1265,7 +1264,7 @@
           :display-data (:circumstances display-data)
           :edit-data    (:circumstances edit-data)}]])
 
-     [misc/sub-heading {:label "Yleiset"}]
+     [misc/sub-heading {:label (tr :lipas.floorball/general)}]
 
      [circumstances-form
       {:tr           tr
@@ -1280,7 +1279,7 @@
 
      (when view-all-fields?
        [:<>
-        [misc/sub-heading {:label "Katselmoinnit"}]
+        [misc/sub-heading {:label (tr :lipas.floorball/audits)}]
 
         [audits-dialog
          {:tr tr

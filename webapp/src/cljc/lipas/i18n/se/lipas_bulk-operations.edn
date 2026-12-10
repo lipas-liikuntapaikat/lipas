@@ -1,4 +1,5 @@
 {:check-to-update-field "Markera för att uppdatera detta fält"
+ :error "Fel: {1}"
  :field-will-not-change "Detta fält kommer inte att ändras"
  :fields-to-update "Uppgifter som uppdateras"
  :review-before-update "Granska ändringarna. Uppgifterna nedan uppdateras för {1} idrottsplatser när du bekräftar uppdateringen."
@@ -12,6 +13,7 @@
  :will-update "Uppdateras"
  :fill-from-org "Fyll i från organisationens kontaktuppgifter"
  :fill-from-org-help "Kopierar organisationens kontaktuppgifter till formuläret. Tomma fält tömmer motsvarande uppgift på de valda idrottsplatserna."
+ :load-failed "Det gick inte att läsa in uppgifterna"
  :n-sites-selected "{1} idrottsplatser valda"
  :select-fields-to-update "Välj fält att uppdatera:"
  :select-sites-to-update "Välj idrottsplatser för uppdatering"
