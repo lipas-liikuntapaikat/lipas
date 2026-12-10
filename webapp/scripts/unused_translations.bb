@@ -184,6 +184,15 @@
               ;; Catches: (keyword :accessibility f)
               (->> (re-seq #"\(keyword\s+:([\w.\-]+)\s+(?![:\"])[a-z(]" flat)
                    (map (fn [[_ ns]] [ns :all])))
+              ;; (keyword :ns) / (keyword "ns") with the name threaded in, or
+              ;; (partial keyword :ns) — the key arrives from elsewhere.
+              ;; Catches: (->> row :geometry-type (keyword :type) tr)
+              ;; Missing this once deleted :type/Point, :type/LineString and
+              ;; :type/Polygon, which the type helper table still renders.
+              (->> (re-seq #"\(keyword\s+[:\"]([\w.\-]+)\"?\s*\)" flat)
+                   (map (fn [[_ ns]] [ns :all])))
+              (->> (re-seq #"\(partial\s+keyword\s+[:\"]([\w.\-]+)" flat)
+                   (map (fn [[_ ns]] [ns :all])))
               ;; (keyword (str "ns/" <expr>)) — fully dynamic with string concat
               ;; Catches: (keyword (str "ptv.audit.status/" status))
               (->> (re-seq #"\(keyword\s+\(str\s+\"([^\"]+)/" flat)
