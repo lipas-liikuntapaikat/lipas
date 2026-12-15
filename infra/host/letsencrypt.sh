@@ -29,6 +29,10 @@
 #   --email ADDR      Let's Encrypt account address (policy notices only;
 #                     Let's Encrypt no longer sends expiry mail).
 set -euo pipefail
+# nginx's workers read the challenge files as their own user, so what this
+# script creates under the web root must be readable by all. Some hosts set
+# umask 027 for everyone, and sudo keeps it.
+umask 022
 
 LIPAS_DIR=${LIPAS_DIR:-/var/lipas}
 CERTS=$LIPAS_DIR/certs
@@ -99,8 +103,12 @@ check_dns() {
     ns=$(dig +short +time=3 +tries=2 NS "$zone" 2>/dev/null | awk 'NR==1' || true)
     auth=''
     if [[ -n $ns ]]; then
-      auth=$(dig +short +time=3 +tries=2 "$d" @"$ns" 2>/dev/null | tr '\n' ' ' || true)
+      # dig prints its errors to stdout too, as ";;" lines.
+      auth=$(dig +short +time=3 +tries=2 "$d" @"$ns" 2>/dev/null | grep -v '^;;' | tr '\n' ' ' || true)
     fi
+    # Hosts whose network lets only port 443 out can't ask the zone's own
+    # servers; the resolver's answer is what counts.
+    [[ -n $ns && -z $auth ]] && auth='(no answer)'
     addrs=$(getent ahostsv4 "$d" | awk '{print $1}' | sort -u | tr '\n' ' ' || true)
     printf '  %-26s zone servers: %-32s resolver: %s\n' "$d" "${auth:--}" "${addrs:--}"
     [[ -n $addrs ]] || die "$d does not resolve"
@@ -125,6 +133,8 @@ check_nginx() {
   local dir=$WEBROOT/.well-known/acme-challenge probe got d ok=yes
   probe=lipas-probe-$RANDOM$RANDOM
   mkdir -p "$dir"
+  # Folders an earlier run made under another umask would keep nginx out.
+  chmod 755 "$WEBROOT" "$WEBROOT/.well-known" "$dir"
   echo "$probe" > "$dir/$probe"
   for d in "${DOMAINS[@]}"; do
     got=$(curl -s --max-time 5 -H "Host: $d" "http://127.0.0.1/.well-known/acme-challenge/$probe" || true)
