@@ -6,7 +6,7 @@ checkout. Each one is safe to run again.
 
 | Script | What it does |
 |---|---|
-| `prepare-host.sh` | firewalld http + https, `vm.max_map_count` for Elasticsearch, an SELinux label on `/data` if it has none, base tools |
+| `prepare-host.sh` | firewalld http + https, `vm.max_map_count` for Elasticsearch, an SELinux label on `/data` if it has none, `/var/lipas` as a bind mount of `/data/lipas`, the checkout readable for containers, base tools |
 | `probe-port.sh` | a throwaway "hello" web server, to test a port from the Internet |
 | `install-docker.sh` | Docker Engine with its data (and containerd's) on `/data`, SELinux labels included |
 | `letsencrypt.sh` | certbot: network test, placeholder certificate, issue, renewal test, status |
@@ -14,17 +14,18 @@ checkout. Each one is safe to run again.
 
 ## A new host, in order
 
-1. **Checkout on `/data`.** `/var` is small on these hosts. Scripts, units
-   and cron jobs use `/var/lipas`, so link it.
+1. **Checkout on `/data`.** `/var` is small on these hosts, so the checkout
+   lives in `/data/lipas`. The next step makes it appear at `/var/lipas`,
+   where deploys, cron jobs and the systemd unit expect it.
 
    ```bash
    sudo dnf install -y git
    sudo git clone https://github.com/lipas-liikuntapaikat/lipas.git /data/lipas
-   sudo ln -s /data/lipas /var/lipas
-   cd /var/lipas
+   cd /data/lipas
    ```
 
-2. **Base setup:** `sudo bash infra/host/prepare-host.sh`
+2. **Base setup:** `sudo bash infra/host/prepare-host.sh`, then `cd /var/lipas`
+   for the rest.
 
 3. **Port 80 from the Internet:** `sudo bash infra/host/probe-port.sh 80`, then
    open `http://<public-address>/` on a phone on mobile data. A VPN may route
@@ -81,6 +82,19 @@ again. The old server keeps its own certificate.
 
 ## How it works
 
+- **`/var/lipas`** is a bind mount of `/data/lipas`, set in `/etc/fstab`.
+  Not a symlink: systemd sets no `$PWD`, so at boot Compose would see the
+  link's target, `/data/lipas`, while deploys see `/var/lipas`. Compose stores
+  each bind mount's host path and recreates a container when it changes, so
+  every reboot would make the next deploy restart postgres, Elasticsearch and
+  the rest.
+- **File modes:** these hosts set umask 027 for everyone, and `sudo` keeps it,
+  so files that `sudo git` writes are readable by root only. nginx's workers,
+  logstash, kibana and postgres's init scripts read checkout files as their
+  own users. `prepare-host.sh` makes tracked files readable by all; after
+  pulling by hand with `sudo`, run it again. Deploys run git inside the runner
+  container, which should have Docker's default umask 022: check the modes of
+  changed files after the first deploy.
 - **Challenges:** certbot writes challenge files into `/var/lipas/acme`.
   `docker-compose.yml` mounts that folder into the proxy as `/var/www/acme`,
   and every port-80 server block in `nginx/proxy*.conf` serves
