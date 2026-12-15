@@ -63,7 +63,8 @@ checkout. Each one is safe to run again.
 
    Then the nightly jobs, as systemd timers that run `scripts/*.sh`: the
    legacy API's index (00:30), the analytics index (04:00), the WFS views
-   (00:15), a GeoServer restart (00:10) and, quarterly, a MapProxy cache
+   (00:15), a GeoServer restart (00:10), a database dump into
+   `/data/backups` (02:00, 14 days kept) and, quarterly, a MapProxy cache
    purge. The deploy's reindex builds neither the legacy API's index nor
    the analytics index, so run those two once now: until then the legacy
    API answers with nothing.
