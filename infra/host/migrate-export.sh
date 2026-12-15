@@ -56,7 +56,9 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "run with sudo"
 [[ -f $LIPAS_DIR/docker-compose.yml && -f $LIPAS_DIR/.env.sh ]] ||
   die "no LIPAS checkout with .env.sh in $LIPAS_DIR"
-[[ -d $OUT ]] || install -d -m 700 "$OUT"
+# 711: the user the bundle is handed to must reach it by name to copy it off;
+# nobody else can list the folder, and the bundle itself is theirs alone (600).
+[[ -d $OUT ]] || install -d -m 711 "$OUT"
 cd "$LIPAS_DIR"
 set -a
 # shellcheck source=/dev/null
