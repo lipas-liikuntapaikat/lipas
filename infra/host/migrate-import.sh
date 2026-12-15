@@ -240,8 +240,12 @@ EOF
 cat <<EOF
   - the deploy runner (infra/runner/README.md), with the old host's label;
     remove the old runner in GitHub first
-  - a deploy with reindex: migrations, backend, worker and proxy, and the
-    search and LOI indices
+  - a deploy with reindex: migrations, backend, worker, and the search and
+    LOI indices
+  - then the proxy: sudo systemctl enable --now lipas.service (the deploy
+    only restarts a proxy that is already running)
+  - the nightly jobs and the first legacy API and analytics indices
+    (infra/host/README.md, step 8): until then the legacy API is empty
   - delete the bundle on both hosts once all is well:
       sudo rm -r $work $BUNDLE
 EOF

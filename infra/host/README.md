@@ -130,7 +130,10 @@ break, announced in advance.
 
 A rehearsal: `migrate-export.sh --live` stops nothing on the old host, and
 `migrate-import.sh --replace` overwrites the rehearsal's data on the new
-one when the real move comes.
+one when the real move comes. If the rehearsal got as far as running the
+app, stop it on the new host first (`sudo systemctl stop lipas.service`),
+and after the import deploy before starting it again: the moved database
+needs the deploy's migrations before the backend starts on it.
 
 ## Production cutover
 
