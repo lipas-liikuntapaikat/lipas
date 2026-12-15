@@ -63,6 +63,14 @@ Then optionally blank `RUNNER_TOKEN` in `.env` — registration lives in the
   every runner and fails on low disk or when the runner is two minor
   releases behind GitHub's latest (it warns at one behind). A heartbeat stuck
   in "queued" means the runner is down.
+- **After a change to `docker-compose.yml`** here: copy it to
+  `/opt/lipas-runner` again (`sudo install -m 644 …`, as above) and
+  `cd /opt/lipas-runner && sudo docker compose up -d`. Not during a deploy:
+  recreating the runner cuts its job.
+- **Compose version:** the runner uses the host's Compose plugin
+  (`/usr/libexec/docker/cli-plugins`, mounted read-only), so a deploy and
+  the host's own `docker compose` are always the same version.
+  `sudo docker exec lipas-runner-runner-1 docker compose version` shows it.
 - **Restart / recreate:** `docker compose restart runner` or
   `docker compose up -d --force-recreate runner` — registration survives in
   the `runner-state` volume.

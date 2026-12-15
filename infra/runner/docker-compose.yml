@@ -47,6 +47,20 @@ services:
       # and the runner group (see README.md).
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lipas:/var/lipas
+      # The host's own Compose, not the older one in the image. Compose
+      # recreates a running container whenever a different Compose version
+      # last created it, so with two versions every deploy recreated the
+      # database, Elasticsearch and OSRM, and so did the next job or
+      # lipas.service start on the host. The folder, not the file: a host
+      # update replaces the file, and a mount of the file would keep the old
+      # one until the runner is recreated. A host without the folder fails
+      # here, at the runner's start, instead of at a deploy.
+      - type: bind
+        source: /usr/libexec/docker/cli-plugins
+        target: /usr/libexec/docker/cli-plugins
+        read_only: true
+        bind:
+          create_host_path: false
 
 volumes:
   runner-state:
