@@ -61,6 +61,23 @@ checkout. Each one is safe to run again.
    sudo systemctl daemon-reload && sudo systemctl enable --now lipas.service
    ```
 
+   Then the nightly jobs, as systemd timers that run `scripts/*.sh`: the
+   legacy API's index (00:30), the analytics index (04:00), the WFS views
+   (00:15), a GeoServer restart (00:10) and, quarterly, a MapProxy cache
+   purge. The deploy's reindex builds neither the legacy API's index nor
+   the analytics index, so run those two once now: until then the legacy
+   API answers with nothing.
+
+   ```bash
+   sudo install -m 644 infra/systemd/lipas-job@.service infra/systemd/lipas-*.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now $(cd infra/systemd && ls lipas-*.timer)
+   sudo systemctl start lipas-job@reindex-legacy-api.service lipas-job@reindex.service
+   ```
+
+   `systemctl list-timers 'lipas-*'` shows when each ran and runs next, and
+   `journalctl -u lipas-job@<script>` what it printed.
+
 9. **Real certificate:** `sudo bash infra/host/letsencrypt.sh <env> issue`, then
    `sudo bash infra/host/letsencrypt.sh <env> renew-test`.
 
@@ -101,7 +118,13 @@ break, announced in advance.
    runner before registering the new one with the same label: a label on
    two runners sends deploys to either.
 
-6. **Delete the bundle** on both hosts. It holds personal data and secrets.
+6. **The old host's nightly jobs:** stop them, or they keep rebuilding its
+   indices and restarting its GeoServer. On a host with the timers:
+   `sudo systemctl disable --now $(systemctl list-unit-files 'lipas-*.timer' --no-legend | awk '{print $1}')`;
+   on one with them in
+   root's crontab, comment those lines out (`sudo crontab -e`).
+
+7. **Delete the bundle** on both hosts. It holds personal data and secrets.
 
 A rehearsal: `migrate-export.sh --live` stops nothing on the old host, and
 `migrate-import.sh --replace` overwrites the rehearsal's data on the new

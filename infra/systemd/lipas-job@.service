@@ -1,0 +1,15 @@
+# One of the LIPAS stack's scheduled jobs: runs /var/lipas/scripts/%i.sh.
+# Started by the lipas-*.timer units next to this file; also by hand, e.g.
+#   sudo systemctl start lipas-job@reindex-legacy-api.service
+# Output goes to the journal: journalctl -u lipas-job@reindex-legacy-api
+[Unit]
+Description=LIPAS job: scripts/%i.sh
+After=docker.service lipas.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/lipas
+ExecStart=/bin/bash /var/lipas/scripts/%i.sh
+# The analytics reindex is the longest; anything past this is stuck.
+TimeoutStartSec=3h

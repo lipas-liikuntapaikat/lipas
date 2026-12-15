@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly refresh of the WFS materialized views
+
+[Timer]
+OnCalendar=*-*-* 00:15:00
+Unit=lipas-job@refresh-mat-views.service
+
+[Install]
+WantedBy=timers.target
