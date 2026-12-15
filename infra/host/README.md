@@ -11,6 +11,7 @@ checkout. Each one is safe to run again.
 | `install-docker.sh` | Docker Engine with its data (and containerd's) on `/data`, SELinux labels included |
 | `letsencrypt.sh` | certbot: network test, placeholder certificate, issue, renewal test, status |
 | `letsencrypt-deploy-hook.sh` | run by certbot after each new certificate: install it for nginx and reload |
+| `prefetch-images.sh` | pull and build every image the stack runs, ahead of a move: each download on the day is downtime |
 | `migrate-export.sh` | on the old host: stop the app, pack the database, the indices that can't be rebuilt, Kibana's dashboards, GeoServer's data and the config into one file |
 | `migrate-import.sh` | on the new host: restore that file, check it against the export's counts, start the base services |
 
@@ -67,11 +68,13 @@ checkout. Each one is safe to run again.
 The old host goes down, its data moves, the new host comes up. Users see a
 break, announced in advance.
 
-1. **Ahead of time,** on the new host: steps 1–5, and the OSRM data, which
-   doesn't depend on ours and takes a while:
-   `cd /var/lipas/osrm && sudo bash update-data.sh`. Create the folder the
-   bundle goes to, owned by you:
-   `sudo install -d -m 700 -o "$USER" /data/transfer`.
+1. **Ahead of time,** on the new host: steps 1–5, then
+   - the images: `sudo bash infra/host/prefetch-images.sh`. It also shows
+     early whether the network lets every registry and mirror through;
+   - the OSRM data, which doesn't depend on ours and takes a while:
+     `cd /var/lipas/osrm && sudo bash update-data.sh`;
+   - the folder the bundle goes to, owned by you:
+     `sudo install -d -m 700 -o "$USER" /data/transfer`.
 
 2. **On the old host:** `sudo bash migrate-export.sh` (add `--with-certs` for
    production). The script needn't be in the old host's checkout; download it
