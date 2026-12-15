@@ -52,6 +52,12 @@ else
   dnf -y -q install dnf-plugins-core
   dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
 fi
+# dnf config-manager gives the repo file the SELinux label of the temp file it
+# downloaded to (user_tmp_t), and Red Hat's subscription service is then
+# denied reading it. Outside the if, so a run on an installed host fixes it.
+if [[ -e /etc/yum.repos.d/docker-ce.repo ]]; then
+  restorecon -v /etc/yum.repos.d/docker-ce.repo
+fi
 
 step "Packages"
 # Installing doesn't start anything, so the configuration below is in place
