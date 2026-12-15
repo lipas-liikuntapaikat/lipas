@@ -29,6 +29,9 @@ services:
         tag: "proxy"
     volumes:
       - './certs/:/certs:z'
+      # Let's Encrypt challenge files, written by certbot on the host
+      # (infra/host/README.md). Compose creates the folder where it's missing.
+      - './acme/:/var/www/acme:ro,z'
       - './webapp/resources/public/:/usr/share/nginx/html:z'
       - './nginx/nginx.conf:/etc/nginx/nginx.conf:z'
       - './nginx/htpasswd:/etc/nginx/htpasswd:z'

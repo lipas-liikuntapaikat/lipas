@@ -1,0 +1,179 @@
+# Host setup (RHEL 9) and Let's Encrypt
+
+Scripts for bringing up a new RHEL 9 host for the LIPAS stack and getting its
+TLS certificate from Let's Encrypt. Run them as root with `sudo`, from the
+checkout. Each one is safe to run again.
+
+| Script | What it does |
+|---|---|
+| `prepare-host.sh` | firewalld http + https, `vm.max_map_count` for Elasticsearch, an SELinux label on `/data` if it has none, `/var/lipas` as a bind mount of `/data/lipas`, the checkout readable for containers, base tools |
+| `probe-port.sh` | a throwaway "hello" web server, to test a port from the Internet |
+| `install-docker.sh` | Docker Engine with its data (and containerd's) on `/data`, SELinux labels included |
+| `letsencrypt.sh` | certbot: network test, placeholder certificate, issue, renewal test, status |
+| `letsencrypt-deploy-hook.sh` | run by certbot after each new certificate: install it for nginx and reload |
+| `prefetch-images.sh` | pull and build every image the stack runs, ahead of a move: each download on the day is downtime |
+| `migrate-export.sh` | on the old host: stop the app, pack the database, the indices that can't be rebuilt, Kibana's dashboards, GeoServer's data and the config into one file |
+| `migrate-import.sh` | on the new host: restore that file, check it against the export's counts, start the base services |
+
+## A new host, in order
+
+1. **Checkout on `/data`.** `/var` is small on these hosts, so the checkout
+   lives in `/data/lipas`. The next step makes it appear at `/var/lipas`,
+   where deploys, cron jobs and the systemd unit expect it.
+
+   ```bash
+   sudo dnf install -y git
+   sudo git clone https://github.com/lipas-liikuntapaikat/lipas.git /data/lipas
+   cd /data/lipas
+   ```
+
+2. **Base setup:** `sudo bash infra/host/prepare-host.sh`, then `cd /var/lipas`
+   for the rest.
+
+3. **Port 80 from the Internet:** `sudo bash infra/host/probe-port.sh 80`, then
+   open `http://<public-address>/` on a phone on mobile data. A VPN may route
+   your laptop through the same network as the server, which proves nothing.
+   Ctrl-C when done.
+
+4. **Let's Encrypt can reach the host,** before Docker exists:
+   `sudo bash infra/host/letsencrypt.sh <test|prod> network-test`.
+   It needs DNS pointing to the host, so on production it only works after
+   the DNS change.
+
+5. **Docker:** `sudo bash infra/host/install-docker.sh`
+
+6. **Data and config from the old host:** see [Moving a host](#moving-a-host).
+   Before it, know what the network in front of the host lets through:
+   `docker-compose.yml` publishes postgres, Elasticsearch, Kibana, GeoServer
+   and others on all interfaces, and Docker's rules bypass firewalld.
+
+7. **A certificate,** or nginx won't start. On test:
+   `sudo bash infra/host/letsencrypt.sh test placeholder`. On production the
+   import brings the current one (`--with-certs` at export).
+
+8. **The app:** the deploy runner (`infra/runner/README.md`), then a deploy
+   with reindex, which starts the backend, worker and proxy. Then
+   `lipas.service`, so a reboot starts the stack:
+
+   ```bash
+   sudo cp infra/systemd/lipas.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable lipas.service
+   ```
+
+9. **Real certificate:** `sudo bash infra/host/letsencrypt.sh <env> issue`, then
+   `sudo bash infra/host/letsencrypt.sh <env> renew-test`.
+
+## Moving a host
+
+The old host goes down, its data moves, the new host comes up. Users see a
+break, announced in advance.
+
+1. **Ahead of time,** on the new host: steps 1–5, then
+   - the images: `sudo bash infra/host/prefetch-images.sh`. It also shows
+     early whether the network lets every registry and mirror through;
+   - the OSRM data, which doesn't depend on ours and takes a while:
+     `cd /var/lipas/osrm && sudo bash update-data.sh`;
+   - the folder the bundle goes to, owned by you:
+     `sudo install -d -m 700 -o "$USER" /data/transfer`.
+
+2. **On the old host:** `sudo bash migrate-export.sh` (add `--with-certs` for
+   production). The script needn't be in the old host's checkout; download it
+   from this branch. It stops the deploy runner, the proxy, the backend and
+   the worker, disables `lipas.service`, and packs everything into
+   `/var/lib/lipas-export/lipas-export-<host>-<time>.tar`, owned by you. It prints how to
+   bring the old host back.
+
+3. **Move the bundle** from a machine that reaches both hosts, through a
+   pipe, so no copy stays in between:
+
+   ```bash
+   ssh <old-host> 'cat /var/lib/lipas-export/<bundle>.tar' | ssh <new-host> 'cat > /data/transfer/<bundle>.tar'
+   ```
+
+4. **On the new host:**
+   `sudo bash infra/host/migrate-import.sh /data/transfer/<bundle>.tar`.
+   It verifies the checksums, restores everything, compares every table's
+   row count and every index's document count with the export, and starts
+   the base services.
+
+5. **Steps 7–9** of the runbook above. In GitHub, remove the old host's
+   runner before registering the new one with the same label: a label on
+   two runners sends deploys to either.
+
+6. **Delete the bundle** on both hosts. It holds personal data and secrets.
+
+A rehearsal: `migrate-export.sh --live` stops nothing on the old host, and
+`migrate-import.sh --replace` overwrites the rehearsal's data on the new
+one when the real move comes.
+
+## Production cutover
+
+Before the DNS change:
+
+- [Moving a host](#moving-a-host), with `--with-certs`: the new host serves
+  the current certificate under the real names from the first request.
+- Test the new host under the real names from outside:
+  `curl --resolve lipas.fi:443:<public-address> https://lipas.fi/api/health`
+- DNS: every name in `letsencrypt.sh` must point to the new address. Names
+  that are CNAMEs to the old server have to change too. Lower the TTL a few
+  days ahead.
+
+After the DNS change:
+
+```bash
+sudo bash infra/host/letsencrypt.sh prod issue --expect-ip <public-address>
+sudo bash infra/host/letsencrypt.sh prod renew-test
+```
+
+`issue` refuses while any name still resolves elsewhere, and does a staging
+dry run before asking for the real certificate. Let's Encrypt allows only 5
+failed validations per name per hour; staging failures don't count. If
+anything fails, the copied certificate keeps serving: fix it and run `issue`
+again. The old server keeps its own certificate.
+
+## How it works
+
+- **`/var/lipas`** is a bind mount of `/data/lipas`, set in `/etc/fstab`.
+  Not a symlink: systemd sets no `$PWD`, so at boot Compose would see the
+  link's target, `/data/lipas`, while deploys see `/var/lipas`. Compose stores
+  each bind mount's host path and recreates a container when it changes, so
+  every reboot would make the next deploy restart postgres, Elasticsearch and
+  the rest.
+- **File modes:** these hosts set umask 027 for everyone, and `sudo` keeps it,
+  so files that `sudo git` writes are readable by root only. nginx's workers,
+  logstash, kibana and postgres's init scripts read checkout files as their
+  own users. `prepare-host.sh` makes tracked files readable by all; after
+  pulling by hand with `sudo`, run it again. Deploys run git inside the runner
+  container, which should have Docker's default umask 022: check the modes of
+  changed files after the first deploy.
+- **Challenges:** certbot writes challenge files into `/var/lipas/acme`.
+  `docker-compose.yml` mounts that folder into the proxy as `/var/www/acme`,
+  and every port-80 server block in `nginx/proxy*.conf` serves
+  `/.well-known/acme-challenge/` from it. On hosts that don't run certbot the
+  folder is empty and the path returns 404.
+- **Renewal:** `certbot-renew.timer` from the EPEL package runs
+  `certbot renew` twice a day. certbot renews well before expiry.
+- **Installing a certificate:** after each new certificate, certbot runs
+  `/usr/local/sbin/lipas-letsencrypt-deploy-hook`, a copy of
+  `letsencrypt-deploy-hook.sh`. It copies the certificate and key into
+  `certs/`, checks with `nginx -t` and reloads nginx, with no restart. If the
+  check fails it puts the previous pair back (kept as `*.prev`).
+- **Why certbot runs on the host:** reloading nginx in the proxy container
+  is a `docker exec` away from the host. A certbot container would need the
+  Docker socket, which amounts to root on the host. The EPEL package also
+  gets updates with the rest of the host and brings its own timer.
+
+## Changes
+
+- **Names:** edit `DOMAINS` in `letsencrypt.sh`, then run `issue`.
+  certbot replaces the certificate under the same name (`lipas`).
+- **The hook script:** run `issue` to install the new copy. It leaves a
+  certificate that isn't due alone.
+
+## When something is wrong
+
+- `sudo bash infra/host/letsencrypt.sh <env> status`: what certbot holds, the
+  timer, and what nginx serves.
+- `/var/log/letsencrypt/letsencrypt.log` and `journalctl -u certbot-renew`
+- Let's Encrypt no longer emails before expiry, so nothing else warns you if
+  renewals fail.
