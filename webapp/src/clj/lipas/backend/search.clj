@@ -539,11 +539,20 @@
     (not-empty (keys (:body res)))))
 
 (defn swap-alias!
-  "Swaps alias to point to new-idx. Possible existing aliases will be removed."
+  "Swaps alias to point to new-idx. Possible existing aliases will be removed.
+
+  An index that has the alias's own name is deleted in the same atomic
+  request: Elasticsearch refuses an alias whose name an index already has.
+  On a new cluster the backend's startup creates such an index for every
+  configured name (see `:lipas/search`), so the first reindex would fail."
   [client {:keys [new-idx alias] :or {alias "sports_sites"}}]
   (let [old-idxs (current-idxs client {:alias alias})
-        actions  (-> (map #(hash-map :remove {:index % :alias alias}) old-idxs)
-                     (conj {:add {:index new-idx :alias alias}}))]
+        index-of-same-name? (and (empty? old-idxs) (index-exists? client alias))
+        actions  (cond-> (mapv #(hash-map :remove {:index % :alias alias}) old-idxs)
+                   index-of-same-name? (conj {:remove_index {:index alias}})
+                   :always (conj {:add {:index new-idx :alias alias}}))]
+    (when index-of-same-name?
+      (log/warn "Deleting index" alias "to make it an alias of" new-idx))
     (es/request client {:method :post
                         :url    (es-utils/url [:_aliases])
                         :body   {:actions actions}})
