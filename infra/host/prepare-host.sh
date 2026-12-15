@@ -28,7 +28,8 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 step "Packages"
 # git: the checkout. bind-utils: dig, for DNS checks at cutover.
 # policycoreutils-python-utils: semanage, used by install-docker.sh.
-dnf -y -q install git bind-utils policycoreutils-python-utils openssl
+# wget: osrm/update-data.sh downloads the map data with it.
+dnf -y -q install git bind-utils policycoreutils-python-utils openssl wget
 
 step "Firewall: http + https"
 if systemctl is-active --quiet firewalld; then

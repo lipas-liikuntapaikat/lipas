@@ -11,6 +11,8 @@ checkout. Each one is safe to run again.
 | `install-docker.sh` | Docker Engine with its data (and containerd's) on `/data`, SELinux labels included |
 | `letsencrypt.sh` | certbot: network test, placeholder certificate, issue, renewal test, status |
 | `letsencrypt-deploy-hook.sh` | run by certbot after each new certificate: install it for nginx and reload |
+| `migrate-export.sh` | on the old host: stop the app, pack the database, the indices that can't be rebuilt, Kibana's dashboards, GeoServer's data and the config into one file |
+| `migrate-import.sh` | on the new host: restore that file, check it against the export's counts, start the base services |
 
 ## A new host, in order
 
@@ -39,28 +41,74 @@ checkout. Each one is safe to run again.
 
 5. **Docker:** `sudo bash infra/host/install-docker.sh`
 
-6. **Before the first `docker compose up`:**
-   - `.env.sh`: copy it from the old host and review it.
-     `LIPAS_PROXY_SERVICE=proxy-dev` on test, `proxy` on production.
-   - A certificate, or nginx won't start. On test:
-     `sudo bash infra/host/letsencrypt.sh test placeholder`. On production: copy the
-     current certificate and key into `certs/` (see below).
-   - Published ports: `docker-compose.yml` publishes postgres, Elasticsearch,
-     Kibana, GeoServer and others on all interfaces, and Docker's rules bypass
-     firewalld. Know what the network in front of the host lets through.
+6. **Data and config from the old host:** see [Moving a host](#moving-a-host).
+   Before it, know what the network in front of the host lets through:
+   `docker-compose.yml` publishes postgres, Elasticsearch, Kibana, GeoServer
+   and others on all interfaces, and Docker's rules bypass firewalld.
 
-7. **Start the stack** with `lipas.service` (`infra/systemd/`).
+7. **A certificate,** or nginx won't start. On test:
+   `sudo bash infra/host/letsencrypt.sh test placeholder`. On production the
+   import brings the current one (`--with-certs` at export).
 
-8. **Real certificate:** `sudo bash infra/host/letsencrypt.sh <env> issue`, then
+8. **The app:** the deploy runner (`infra/runner/README.md`), then a deploy
+   with reindex, which starts the backend, worker and proxy. Then
+   `lipas.service`, so a reboot starts the stack:
+
+   ```bash
+   sudo cp infra/systemd/lipas.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable lipas.service
+   ```
+
+9. **Real certificate:** `sudo bash infra/host/letsencrypt.sh <env> issue`, then
    `sudo bash infra/host/letsencrypt.sh <env> renew-test`.
+
+## Moving a host
+
+The old host goes down, its data moves, the new host comes up. Users see a
+break, announced in advance.
+
+1. **Ahead of time,** on the new host: steps 1–5, and the OSRM data, which
+   doesn't depend on ours and takes a while:
+   `cd /var/lipas/osrm && sudo bash update-data.sh`. Create the folder the
+   bundle goes to, owned by you:
+   `sudo install -d -m 700 -o "$USER" /data/transfer`.
+
+2. **On the old host:** `sudo bash migrate-export.sh` (add `--with-certs` for
+   production). The script needn't be in the old host's checkout; download it
+   from this branch. It stops the deploy runner, the proxy, the backend and
+   the worker, disables `lipas.service`, and packs everything into
+   `/var/tmp/lipas-export-<host>-<time>.tar`, owned by you. It prints how to
+   bring the old host back.
+
+3. **Move the bundle** from a machine that reaches both hosts, through a
+   pipe, so no copy stays in between:
+
+   ```bash
+   ssh <old-host> 'cat /var/tmp/<bundle>.tar' | ssh <new-host> 'cat > /data/transfer/<bundle>.tar'
+   ```
+
+4. **On the new host:**
+   `sudo bash infra/host/migrate-import.sh /data/transfer/<bundle>.tar`.
+   It verifies the checksums, restores everything, compares every table's
+   row count and every index's document count with the export, and starts
+   the base services.
+
+5. **Steps 7–9** of the runbook above. In GitHub, remove the old host's
+   runner before registering the new one with the same label: a label on
+   two runners sends deploys to either.
+
+6. **Delete the bundle** on both hosts. It holds personal data and secrets.
+
+A rehearsal: `migrate-export.sh --live` stops nothing on the old host, and
+`migrate-import.sh --replace` overwrites the rehearsal's data on the new
+one when the real move comes.
 
 ## Production cutover
 
 Before the DNS change:
 
-- Steps 1–3 and 5–7, with the current production certificate and key copied
-  into `certs/server.crt` and `certs/server.key` (`chmod 600` the key). The
-  site then works under its real names from the first request.
+- [Moving a host](#moving-a-host), with `--with-certs`: the new host serves
+  the current certificate under the real names from the first request.
 - Test the new host under the real names from outside:
   `curl --resolve lipas.fi:443:<public-address> https://lipas.fi/api/health`
 - DNS: every name in `letsencrypt.sh` must point to the new address. Names
