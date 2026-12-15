@@ -77,14 +77,14 @@ break, announced in advance.
    production). The script needn't be in the old host's checkout; download it
    from this branch. It stops the deploy runner, the proxy, the backend and
    the worker, disables `lipas.service`, and packs everything into
-   `/var/tmp/lipas-export-<host>-<time>.tar`, owned by you. It prints how to
+   `/var/lib/lipas-export/lipas-export-<host>-<time>.tar`, owned by you. It prints how to
    bring the old host back.
 
 3. **Move the bundle** from a machine that reaches both hosts, through a
    pipe, so no copy stays in between:
 
    ```bash
-   ssh <old-host> 'cat /var/tmp/<bundle>.tar' | ssh <new-host> 'cat > /data/transfer/<bundle>.tar'
+   ssh <old-host> 'cat /var/lib/lipas-export/<bundle>.tar' | ssh <new-host> 'cat > /data/transfer/<bundle>.tar'
    ```
 
 4. **On the new host:**

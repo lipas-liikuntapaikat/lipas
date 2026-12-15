@@ -15,7 +15,8 @@
 #   --with-certs  include certs/server.crt and server.key (the production
 #                 move: the new host serves the old certificate until Let's
 #                 Encrypt takes over)
-#   --out DIR     where to write the bundle (default /var/tmp)
+#   --out DIR     where to write the bundle (default /var/lib/lipas-export,
+#                 on /var: on the old hosts /var/tmp is a small disk of its own)
 #
 # The bundle is one tar, readable only by the user who ran sudo: it holds
 # the database (personal data) and .env.sh (secrets). Move it over ssh and
@@ -37,7 +38,7 @@ STATIC_INDICES=(city_stats schools subsidies lipas_kb_v1 assistant_logs)
 
 LIVE=false
 WITH_CERTS=false
-OUT=/var/tmp
+OUT=/var/lib/lipas-export
 while (($#)); do
   case $1 in
     --live) LIVE=true ;;
@@ -55,7 +56,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "run with sudo"
 [[ -f $LIPAS_DIR/docker-compose.yml && -f $LIPAS_DIR/.env.sh ]] ||
   die "no LIPAS checkout with .env.sh in $LIPAS_DIR"
-[[ -d $OUT ]] || die "no folder $OUT"
+[[ -d $OUT ]] || install -d -m 700 "$OUT"
 cd "$LIPAS_DIR"
 set -a
 # shellcheck source=/dev/null
@@ -63,6 +64,21 @@ set -a
 set +a
 : "${DB_SUPERUSER:?not set in .env.sh}" "${DB_NAME:?not set in .env.sh}"
 : "${LIPAS_PROXY_SERVICE:?not set in .env.sh}"
+
+# Room for the work folder and the tar made from it, before anything stops:
+# twice the database and the static indices as they are on disk, which is
+# more than their dumps take.
+db_bytes=$(docker compose exec -T postgres psql -U "$DB_SUPERUSER" -d "$DB_NAME" -Atc \
+  "select pg_database_size(current_database())")
+es_names=$(IFS=,; echo "${STATIC_ALIASES[*]},${STATIC_INDICES[*]}")
+es_bytes=$(docker compose exec -T elasticsearch curl -sf \
+  "localhost:9200/$es_names/_stats/store?ignore_unavailable=true&filter_path=_all.primaries.store.size_in_bytes" |
+  grep -o '[0-9]\+' || echo 0)
+need=$(( 2 * (db_bytes + es_bytes) ))
+free=$(( $(df -P --output=avail "$OUT" | tail -1) * 1024 ))
+((free > need)) ||
+  die "$OUT has $((free >> 20)) MB free, the export needs about $((need >> 20)) MB. Use --out on a bigger disk."
+echo "room: $((need >> 20)) MB needed, $((free >> 20)) MB free in $OUT"
 
 name="lipas-export-$(hostname -s)-$(date +%Y%m%d-%H%M)"
 work="$OUT/$name"
