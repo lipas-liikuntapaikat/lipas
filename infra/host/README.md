@@ -73,11 +73,12 @@ checkout. Each one is safe to run again.
    sudo install -m 644 infra/systemd/lipas-job@.service infra/systemd/lipas-*.timer /etc/systemd/system/
    sudo systemctl daemon-reload
    sudo systemctl enable --now $(cd infra/systemd && ls lipas-*.timer)
-   sudo systemctl start lipas-job@reindex-legacy-api.service lipas-job@reindex.service
+   sudo systemctl start --no-block lipas-job@reindex-legacy-api.service lipas-job@reindex.service
    ```
 
-   `systemctl list-timers 'lipas-*'` shows when each ran and runs next, and
-   `journalctl -u lipas-job@<script>` what it printed.
+   They run in the background, the analytics index the longer:
+   `journalctl -fu lipas-job@reindex` follows one. `systemctl list-timers 'lipas-*'`
+   shows when each job ran and runs next, and `systemctl --failed` any that failed.
 
 9. **Real certificate:** `sudo bash infra/host/letsencrypt.sh <env> issue`, then
    `sudo bash infra/host/letsencrypt.sh <env> renew-test`.
