@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly GeoServer restart
+
+[Timer]
+OnCalendar=*-*-* 00:10:00
+Unit=lipas-job@restart-geoserver.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly rebuild of the analytics index
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Unit=lipas-job@reindex.service
+
+[Install]
+WantedBy=timers.target
