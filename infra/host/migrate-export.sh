@@ -75,7 +75,7 @@ es_bytes=$(docker compose exec -T elasticsearch curl -sf \
   "localhost:9200/$es_names/_stats/store?ignore_unavailable=true&filter_path=_all.primaries.store.size_in_bytes" |
   grep -o '[0-9]\+' || echo 0)
 need=$(( 2 * (db_bytes + es_bytes) ))
-free=$(( $(df -P --output=avail "$OUT" | tail -1) * 1024 ))
+free=$(( $(df --output=avail -k "$OUT" | tail -n 1) * 1024 ))
 ((free > need)) ||
   die "$OUT has $((free >> 20)) MB free, the export needs about $((need >> 20)) MB. Use --out on a bigger disk."
 echo "room: $((need >> 20)) MB needed, $((free >> 20)) MB free in $OUT"
