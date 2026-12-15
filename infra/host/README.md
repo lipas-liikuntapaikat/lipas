@@ -52,12 +52,13 @@ checkout. Each one is safe to run again.
    import brings the current one (`--with-certs` at export).
 
 8. **The app:** the deploy runner (`infra/runner/README.md`), then a deploy
-   with reindex, which starts the backend, worker and proxy. Then
-   `lipas.service`, so a reboot starts the stack:
+   with reindex, which starts the backend and the worker. The deploy only
+   restarts a proxy that is already running, so the first one starts with
+   `lipas.service`, which also starts the stack after a reboot:
 
    ```bash
    sudo cp infra/systemd/lipas.service /etc/systemd/system/
-   sudo systemctl daemon-reload && sudo systemctl enable lipas.service
+   sudo systemctl daemon-reload && sudo systemctl enable --now lipas.service
    ```
 
 9. **Real certificate:** `sudo bash infra/host/letsencrypt.sh <env> issue`, then
