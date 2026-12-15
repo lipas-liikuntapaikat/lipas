@@ -110,6 +110,7 @@
   emailed you a link\" and account takeover."
   #{"localhost"
     "lipas-dev.cc.jyu.fi"
+    "test.lipas.fi"
     "uimahallit.lipas.fi"
     "jaahallit.lipas.fi"
     "liikuntapaikat.lipas.fi"

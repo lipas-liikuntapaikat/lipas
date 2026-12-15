@@ -781,9 +781,16 @@
                    "https://lipas.fi/#/kirjaudu"
                    "https://www.lipas.fi/#/kirjaudu"
                    "https://liikuntapaikat.lipas.fi/#/kirjaudu"
-                   "https://lipas-dev.cc.jyu.fi/#/kirjaudu"]]
+                   "https://lipas-dev.cc.jyu.fi/#/kirjaudu"
+                   "https://test.lipas.fi/#/kirjaudu"]]
         ;; 404 = passed coercion, then no such user. Not 400.
-        (is (not= 400 (:status (order url))) url)))))
+        (is (not= 400 (:status (order url))) url)))
+
+    (testing "only the exact host is allowed, not its subdomains or extensions"
+      (doseq [url ["https://x.test.lipas.fi/#/kirjaudu"
+                   "https://test.lipas.fi.attacker.example/#/kirjaudu"
+                   "https://attacker-test.lipas.fi/#/kirjaudu"]]
+        (is (= 400 (:status (order url))) url)))))
 
 (deftest upsert-sports-site-draft-test
   (let [user (tu/gen-regular-user :db-component (test-db))
