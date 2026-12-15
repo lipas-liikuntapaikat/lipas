@@ -220,11 +220,11 @@ if [[ -s $work/kibana.ndjson ]]; then
     ((i < 90)) || die "Kibana didn't come up: docker compose logs kibana"
     sleep 2
   done
-  docker compose cp "$work/kibana.ndjson" kibana:/tmp/kibana.ndjson
+  # Through standard input: a file copied into the container would be
+  # root's, and Kibana's own user couldn't remove it afterwards.
   result=$(docker compose exec -T kibana curl -s -X POST \
     'localhost:5601/kibana/api/saved_objects/_import?overwrite=true' \
-    -H 'kbn-xsrf: true' --form file=@/tmp/kibana.ndjson)
-  docker compose exec -T kibana rm -f /tmp/kibana.ndjson
+    -H 'kbn-xsrf: true' --form 'file=@-;filename=kibana.ndjson' < "$work/kibana.ndjson")
   [[ $result == *'"success":true'* ]] || die "Kibana's import failed: ${result:0:500}"
   echo "imported: ${result:0:80}"
 fi
