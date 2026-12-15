@@ -165,7 +165,7 @@ jobs:
     timeout-minutes: 60
     environment:
       name: lipas-dev
-      url: https://lipas-dev.cc.jyu.fi
+      url: https://test.lipas.fi
     steps:
       # The installer runs from the workspace, not /var/lipas — it may check
       # out a different ref there, and a script must not change underneath
