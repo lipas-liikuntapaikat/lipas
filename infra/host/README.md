@@ -6,7 +6,7 @@ checkout. Each one is safe to run again.
 
 | Script | What it does |
 |---|---|
-| `prepare-host.sh` | firewalld http + https, `vm.max_map_count` for Elasticsearch, base tools |
+| `prepare-host.sh` | firewalld http + https, `vm.max_map_count` for Elasticsearch, an SELinux label on `/data` if it has none, base tools |
 | `probe-port.sh` | a throwaway "hello" web server, to test a port from the Internet |
 | `install-docker.sh` | Docker Engine with its data (and containerd's) on `/data`, SELinux labels included |
 | `letsencrypt.sh` | certbot: network test, placeholder certificate, issue, renewal test, status |

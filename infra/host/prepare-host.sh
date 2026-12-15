@@ -6,6 +6,7 @@
 # - opens http and https in firewalld (port 80 is needed permanently: it
 #   serves the http -> https redirects and Let's Encrypt's challenges)
 # - sets vm.max_map_count for Elasticsearch
+# - gives /data an SELinux label if it has none
 # - installs the tools the other scripts and the deploy use
 #
 # Docker comes from install-docker.sh, certificates from letsencrypt.sh.
@@ -42,6 +43,23 @@ vm.max_map_count = 262144
 EOF
 sysctl -q -p /etc/sysctl.d/90-lipas-elasticsearch.conf
 echo "vm.max_map_count = $(sysctl -n vm.max_map_count)"
+
+step "SELinux label on /data"
+# A filesystem made without labels shows up as unlabeled_t, and files created
+# in it inherit that. Label it once, best while /data is still empty. Not on
+# later runs: restorecon -R would also undo the labels that Docker's :z bind
+# mounts put on folders under /data/lipas.
+if [[ -d /data ]]; then
+  if [[ $(stat -c %C /data) == *:unlabeled_t:* ]]; then
+    restorecon -R /data
+    echo "labelled /data"
+  else
+    echo "already labelled"
+  fi
+  ls -dZ /data
+else
+  echo "no /data on this host"
+fi
 
 step "Disks"
 # /var is small on these hosts: Docker data and the checkout belong on /data.
