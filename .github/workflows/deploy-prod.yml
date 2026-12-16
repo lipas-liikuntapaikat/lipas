@@ -31,6 +31,11 @@ on:
         type: boolean
         required: false
         default: false
+      reindex_lois:
+        description: 'Reindex LOIs (Muut kohteet) after deploy'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: deploy-prod
@@ -97,11 +102,15 @@ jobs:
         env:
           SHA: ${{ needs.build.outputs.sha }}
           REINDEX: ${{ inputs.reindex }}
+          REINDEX_LOIS: ${{ inputs.reindex_lois }}
         run: |
           set -euo pipefail
           EXTRA=""
           if [ "$REINDEX" = "true" ]; then
             EXTRA="--reindex"
+          fi
+          if [ "$REINDEX_LOIS" = "true" ]; then
+            EXTRA="$EXTRA --reindex-lois"
           fi
           bash scripts/deploy/install.sh \
             --artifacts "${{ runner.temp }}/release" \
