@@ -99,12 +99,13 @@
   (map name (search/current-idxs *client* {:alias loi-alias})))
 
 (defn- indexed-lois
-  "What the alias serves: the ids of the LOIs in it."
+  "What the alias serves: LOI id -> its municipalities."
   []
   (es/request *client* {:method :post :url (str "/" loi-alias "/_refresh")})
   (->> (search/search *client* loi-alias {:size 100})
        :body :hits :hits
-       (into #{} (map (comp :id :_source)))))
+       (into {} (map (fn [{:keys [_source]}]
+                       [(:id _source) (-> _source :search-meta :location :city-codes)])))))
 
 (deftest lois-reindex-test
   (let [db (:lipas/db @test-system)
@@ -122,8 +123,8 @@
           (is (= [] skipped))
           (is (= [idx-name] (alias-idxs))
               "lois is now an alias, of the new index")
-          (is (= #{helsinki tampere} (indexed-lois))
-              "every LOI in the DB, and nothing else")))
+          (is (= {helsinki [91] tampere [837]} (indexed-lois))
+              "every LOI in the DB with its municipality, and nothing else")))
 
       (testing "a later run builds a new index, swaps to it and deletes the old"
         (db/upsert-loi! db user (->loi broken []))
@@ -134,5 +135,5 @@
           (is (= #{idx-name} (search/indices-matching *client* loi-alias)))
           (testing "a LOI that can't be enriched is left out and reported, not fatal"
             (is (= [broken] skipped))
-            (is (= #{helsinki tampere} (indexed-lois))))))
+            (is (= #{helsinki tampere} (set (keys (indexed-lois))))))))
       (finally (drop-loi-indices!)))))

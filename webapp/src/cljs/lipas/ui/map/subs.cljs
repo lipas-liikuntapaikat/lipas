@@ -31,9 +31,23 @@
         selected-loi  :loi
         :else         :search))))
 
+(rf/reg-sub ::dimmed-layer
+  ;; While the drawer lists one kind on its tabs, the other kind's layer
+  ;; is faded (map-utils/set-dimmed!). Users without the tabs, and every
+  ;; other drawer view, see both at full strength.
+  :<- [::view]
+  :<- [:lipas.ui.user.subs/can-view-lois?]
+  :<- [:lipas.ui.search.subs/active-tab]
+  (fn [[view can-view-lois? tab] _]
+    (when (and can-view-lois? (= :search view))
+      (case tab
+        :sports-site :lois
+        :loi :vectors
+        nil))))
+
 (rf/reg-sub ::show-default-tools?
   :<- [::view]
-  :<- [:lipas.ui.search.subs/search-results-view]
+  :<- [:lipas.ui.search.subs/shown-results-view]
   (fn [[view result-view] _]
     (and (= :list result-view) (#{:search :analysis} view))))
 
@@ -73,7 +87,7 @@
     (:popup m)))
 
 (rf/reg-sub ::drawer-width
-  :<- [:lipas.ui.search.subs/search-results-view]
+  :<- [:lipas.ui.search.subs/shown-results-view]
   :<- [::selected-sports-site]
   :<- [::mode-name]
   (fn [[result-view selected-site mode-name] [_ media-width]]
@@ -161,7 +175,7 @@
              not-empty)))))
 
 (rf/reg-sub ::loi-geoms
-  :<- [:lipas.ui.loi.subs/search-results]
+  :<- [:lipas.ui.search.subs/loi-results]
   (fn [results _]
     (when results
       (map (fn [{:keys [geometries] :as m}]

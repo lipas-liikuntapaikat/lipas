@@ -74,6 +74,17 @@
   (fn [x _]
     x))
 
+(rf/reg-sub ::can-view-lois?
+  ;; Who sees LOIs on the map and gets the search's Muut kohteet tab. Same
+  ;; check as lipas.ui.search.events/can-view-lois?, which gates the search.
+  :<- [::check-privilege
+       {:city-code ::roles/any
+        :type-code ::roles/any
+        :activity ::roles/any}
+       :loi/view]
+  (fn [x _]
+    x))
+
 (rf/reg-sub ::can-add-lois-only?
   :<- [::can-add-sports-sites?]
   :<- [::can-add-lois?]

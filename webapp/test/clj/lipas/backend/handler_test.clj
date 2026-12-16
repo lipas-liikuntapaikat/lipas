@@ -200,10 +200,10 @@
                              (test-app (-> (mock/request :post (str "/api/actions/search-lois"))
                                            (mock/content-type "application/json")
                                            (mock/body (->json body-params))
-                                           (tu/token-header token)))))
-          sorted-lois (sort-by :_score > response)]
-      (is (> (:_score (first sorted-lois))
-             (:_score (second sorted-lois)))))))
+                                           (tu/token-header token)))))]
+      (is (= 2 (:total response)))
+      (is (= [(:id loi-b) (:id loi-a)] (map :id (:results response)))
+          "the LOI nearer the origin (lat 70 is 2° away, lat 65 3°) comes first"))))
 
 (deftest search-lois-without-location-test
   ;; `:location` is optional in search-lois-payload, but the distance-decay
@@ -234,7 +234,7 @@
 
     (testing "no location, statuses given: 200 and the filter is still applied"
       (let [resp (call {:loi-statuses ["active"]})
-            statuses (->> resp :body <-json (map (comp :status :_source)) set)]
+            statuses (->> resp :body <-json :results (map :status) set)]
         (is (= 200 (:status resp)))
         (is (contains? statuses "active"))
         (is (not (contains? statuses "out-of-service-permanently"))
@@ -243,7 +243,7 @@
     (testing "no location and no statuses: 200, unfiltered"
       (let [resp (call {})]
         (is (= 200 (:status resp)))
-        (is (seq (-> resp :body <-json)))))
+        (is (seq (-> resp :body <-json :results)))))
 
     (testing "a partial location is rejected by coercion, never reaching the query builder"
       ;; :distance is the value that used to blow up. It can only ever be nil
