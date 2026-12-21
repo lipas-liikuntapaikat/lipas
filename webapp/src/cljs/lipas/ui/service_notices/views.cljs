@@ -81,7 +81,7 @@
         :closeText (tr :actions/close)
         :onClose   #(==> [::events/dismiss id])
         :sx        sx}
-       [:> AlertTitle (tr title)]
+       [:> AlertTitle {:sx #js {:fontWeight 700}} (tr title)]
        ;; Long lines are hard to read on a wide screen.
        [:div {:style {:white-space "pre-line" :max-width "80ch"}}
         (tr body)]
