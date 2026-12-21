@@ -127,6 +127,23 @@ break, announced in advance.
    `--keep-smtp` keeps the old settings instead; the import wants one or
    the other.
 
+   On Valtori's network (the move from JYU, 2027), with JYU's relay out of
+   reach:
+
+   ```bash
+   sudo bash infra/host/migrate-import.sh /data/transfer/<bundle>.tar \
+     --smtp-host mail.vyv.fi --smtp-from lipas@lvv.fi
+   ```
+
+   `mail.vyv.fi` is Valtori's internal relay (port 25, STARTTLS, no
+   login). It accepts any sender, but in a test from the test host on
+   2026-12-21 only the `lvv.fi` senders reached Gmail: `lvv.fi`'s SPF
+   includes Valtori's relays (`_spf.vy-verkko.fi`), while `lipas.fi`,
+   `liikuntapaikat.fi` and `lipasinfo.fi` have no SPF. To send as
+   `@lipas.fi`, give `lipas.fi` an SPF record such as
+   `v=spf1 include:_spf.vy-verkko.fi ~all` (`~all` while its mail still
+   goes to JYU's servers), ideally with DKIM from Valtori, and test again.
+
 5. **Steps 7–9** of the runbook above. In GitHub, remove the old host's
    runner before registering the new one with the same label: a label on
    two runners sends deploys to either.
@@ -155,7 +172,8 @@ Before the DNS change:
 - Test the new host under the real names from outside:
   `curl --resolve lipas.fi:443:<public-address> https://lipas.fi/api/health`
 - Test mail: request a login link to an outside address (Gmail, say) and
-  log in with it. A relay that accepts mail can still lose it later.
+  log in with it. A relay that accepts mail can still lose it later. On
+  Valtori's network it should come from `lipas@lvv.fi`.
 - DNS: every name in `letsencrypt.sh` must point to the new address. Names
   that are CNAMEs to the old server have to change too. Lower the TTL a few
   days ahead.
