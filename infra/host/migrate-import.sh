@@ -2,14 +2,25 @@
 # Restore a bundle from migrate-export.sh on a NEW host, after
 # prepare-host.sh and install-docker.sh.
 #
-#   sudo bash infra/host/migrate-import.sh BUNDLE.tar [--replace]
+#   sudo bash infra/host/migrate-import.sh BUNDLE.tar MAIL [--replace]
 #
 # Puts .env.sh and nginx/htpasswd (and the certificate, if the bundle has
-# one) in place, restores the database, the Elasticsearch indices, Kibana's
-# saved objects and GeoServer's data_dir, checks them against the counts
-# taken at export, and starts the base services. The backend, the worker and
+# one) in place, with the mail settings MAIL says, restores the database,
+# the Elasticsearch indices, Kibana's saved objects and GeoServer's
+# data_dir, checks them against the counts taken at export, and starts the
+# base services. The backend, the worker and
 # the proxy are left to the first deploy, which also runs the migrations and
 # rebuilds the search and LOI indices.
+#
+# MAIL, one of:
+#   --smtp-host HOST[:PORT] --smtp-from ADDRESS
+#               the new network's mail relay (port 25 unless given) and the
+#               sender, in place of the old host's SMTP_* settings in
+#               .env.sh. SMTP_USER and SMTP_PASS are emptied: this is for a
+#               relay that takes mail from the host without a login. Mail
+#               reaches Gmail and the like only from a domain whose SPF
+#               lists the relay.
+#   --keep-smtp keep the old host's mail settings
 #
 #   --replace   overwrite what an earlier import left: the database is
 #               dropped, the indices deleted, data_dir and the config files
@@ -25,9 +36,21 @@ EXPECTED_RESTORE_ERRORS='schema "topology" already exists|function "st_force_[23
 
 BUNDLE=
 REPLACE=false
+KEEP_SMTP=false
+NEW_SMTP_HOST= NEW_SMTP_PORT=25 NEW_SMTP_FROM=
 while (($#)); do
   case $1 in
     --replace) REPLACE=true ;;
+    --keep-smtp) KEEP_SMTP=true ;;
+    --smtp-host|--smtp-from)
+      (($# >= 2)) || { echo "$1 needs a value" >&2; exit 2; }
+      if [[ $1 == --smtp-host ]]; then
+        NEW_SMTP_HOST=${2%%:*}
+        [[ $2 != *:* ]] || NEW_SMTP_PORT=${2#*:}
+      else
+        NEW_SMTP_FROM=$2
+      fi
+      shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown argument: $1" >&2; exit 2 ;;
     *) [[ -z $BUNDLE ]] || { echo "one bundle at a time" >&2; exit 2; }; BUNDLE=$1 ;;
@@ -48,7 +71,19 @@ set_aside() {
 }
 
 [[ $EUID -eq 0 ]] || die "run with sudo"
-[[ -n $BUNDLE && -f $BUNDLE ]] || die "usage: migrate-import.sh BUNDLE.tar [--replace]"
+usage="usage: migrate-import.sh BUNDLE.tar {--smtp-host HOST[:PORT] --smtp-from ADDRESS | --keep-smtp} [--replace]"
+[[ -n $BUNDLE && -f $BUNDLE ]] || die "$usage"
+if $KEEP_SMTP; then
+  [[ -z $NEW_SMTP_HOST$NEW_SMTP_FROM ]] || die "--keep-smtp or --smtp-host/--smtp-from, not both"
+else
+  [[ -n $NEW_SMTP_HOST && -n $NEW_SMTP_FROM ]] ||
+    die "say where mail goes: --smtp-host and --smtp-from, or --keep-smtp for the old host's settings
+$usage"
+  # Written into .env.sh unquoted, and sourced: plain names only.
+  [[ $NEW_SMTP_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "--smtp-host: not a host name: $NEW_SMTP_HOST"
+  [[ $NEW_SMTP_PORT =~ ^[0-9]+$ ]] || die "--smtp-host: not a port: $NEW_SMTP_PORT"
+  [[ $NEW_SMTP_FROM =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || die "--smtp-from: not an address: $NEW_SMTP_FROM"
+fi
 [[ -f $LIPAS_DIR/docker-compose.yml ]] || die "no LIPAS checkout in $LIPAS_DIR (see README.md)"
 systemctl is-active --quiet docker || die "Docker isn't running (install-docker.sh)"
 started=$(date +%s)
@@ -67,12 +102,49 @@ grep -qx 'live=true' "$work/MANIFEST" &&
 
 step "Config"
 cd "$LIPAS_DIR"
-if [[ -f .env.sh ]] && cmp -s .env.sh "$work/config/.env.sh"; then
+# Set NAME=VALUE in an env file: replace its line, or add one.
+set_env() {
+  local file=$1 name=$2 value=$3
+  awk -v n="$name" -v v="$value" '
+    BEGIN { re = "^[[:space:]]*(export[[:space:]]+)?" n "=" }
+    $0 ~ re { if (!done) print "export " n "=" v; done = 1; next }
+    { print }
+    END { if (!done) print "export " n "=" v }' "$file" > "$file.tmp"
+  mv -- "$file.tmp" "$file"
+}
+# A NAME's value in an env file, unquoted. Not for secrets: it gets printed.
+env_value() { sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$2=//p" "$1" | tail -1 | tr -d "\"'"; }
+mail_settings() {
+  local port
+  port=$(env_value "$1" SMTP_PORT)
+  echo "$(env_value "$1" SMTP_HOST), port ${port:-25}, from $(env_value "$1" SMTP_FROM)"
+}
+env_new="$work/config/.env.sh.new"
+cp -- "$work/config/.env.sh" "$env_new"
+if ! $KEEP_SMTP; then
+  set_env "$env_new" SMTP_HOST "$NEW_SMTP_HOST"
+  set_env "$env_new" SMTP_PORT "$NEW_SMTP_PORT"
+  set_env "$env_new" SMTP_FROM "$NEW_SMTP_FROM"
+  set_env "$env_new" SMTP_USER ""
+  set_env "$env_new" SMTP_PASS ""
+fi
+if [[ -f .env.sh ]] && cmp -s .env.sh "$env_new"; then
   echo ".env.sh: already this one"
 else
   set_aside .env.sh
-  install -m 600 -o root -g root "$work/config/.env.sh" .env.sh
+  install -m 600 -o root -g root "$env_new" .env.sh
   echo ".env.sh installed"
+fi
+if $KEEP_SMTP; then
+  echo "mail: $(mail_settings "$env_new") (the old host's)"
+else
+  echo "mail: $(mail_settings "$env_new"), no login (was: $(mail_settings "$work/config/.env.sh"))"
+fi
+smtp_host=$(env_value "$env_new" SMTP_HOST) smtp_port=$(env_value "$env_new" SMTP_PORT)
+if timeout 10 bash -c "exec 3<>/dev/tcp/$smtp_host/${smtp_port:-25}" 2>/dev/null; then
+  echo "the mail server answers"
+else
+  echo "NOTE: $smtp_host:${smtp_port:-25} doesn't answer from here: login links and invitations won't go out"
 fi
 if [[ -f $work/config/nginx/htpasswd ]]; then
   if ! cmp -s nginx/htpasswd "$work/config/nginx/htpasswd" 2>/dev/null; then
