@@ -41,11 +41,14 @@
             (println "Creating index" index-name "with mappings:")
             (pprint mappings)
             (search/create-index! client index-name mappings))
-          ;; An existing site index may predate fields added to its strict
+          ;; An existing site or LOI index may predate fields added to its
           ;; mapping since: add them so saves work before the next reindex.
-          (when (= :sports-site group)
+          (when-let [put-fields! (case group
+                                   :sports-site search/put-added-fields!
+                                   :lois search/put-lois-fields!
+                                   nil)]
             (try
-              (search/put-added-fields! client index-name)
+              (put-fields! client index-name)
               (catch Exception e
                 (log/warn e "Could not add new fields to the mapping of" index-name)))))))
 

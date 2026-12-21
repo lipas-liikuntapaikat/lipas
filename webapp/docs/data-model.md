@@ -487,6 +487,9 @@ Category → Type → Properties
  :use-structure-during-fire-warning true}
 ```
 
+LOIs have no municipality field. The search index derives one from the
+geometry (`lipas.backend.municipalities`, see [search.md](search.md#loi-enrichment)).
+
 ### LOI Schema
 
 The LOI schema is also a multi-schema, dispatching on `:loi-type`:

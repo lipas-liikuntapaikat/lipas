@@ -74,11 +74,6 @@
           type     (:loi-type edit-data)]
       (get-in cats [category :types (keyword type) :geom-type] "Point"))))
 
-(rf/reg-sub ::search-results
-  :<- [::loi]
-  (fn [loi _]
-    (:search-results loi)))
-
 (rf/reg-sub ::popup-localized
   :<- [::loi-categories]
   :<- [:lipas.ui.subs/translator]
