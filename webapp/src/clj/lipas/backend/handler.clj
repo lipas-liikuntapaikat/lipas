@@ -1110,7 +1110,7 @@
         ["/actions/register"
          {:post
           {:no-doc true
-           ;; Self-registration step 2: creates the account and mails lipasinfo.
+           ;; Self-registration step 2: creates the account and mails Lipas support.
            ;; Gated by the email-verification token from step 1; the email is
            ;; read from the token, and only the coerced `:parameters` are used —
            ;; never the raw body — so nothing the client adds (permissions,
@@ -1841,7 +1841,7 @@
           {:no-doc true
            :require-privilege :ai-assistant/use
            ;; Was `assistant/escalation-rate-limit` (5 per 24 h per user).
-           ;; Mails lipasinfo through the job queue, so the budget bounds an
+           ;; Mails Lipas support through the job queue, so the budget bounds an
            ;; ops-inbox flood rather than a model bill.
            :rate-limit {:key :user :window-ms rate-limit/day-ms :max 5}
            :parameters {:body [:map

@@ -142,7 +142,7 @@
           :variant "outlined"}]
         [:> Typography {:variant "caption" :color "text.secondary"}
          (str "Kysymyksesi ja keskustelun tiivistelmä lähetetään LIPAS-tuelle "
-              "(lipasinfo@jyu.fi). Saat vastauksen osoitteeseen " email ".")]]
+              "(lipas@lvv.fi). Saat vastauksen osoitteeseen " email ".")]]
        [:> CardActions
         [:> Button {:size "small"
                     :variant "contained"

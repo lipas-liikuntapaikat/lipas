@@ -46,7 +46,7 @@ Liikuntapaikkatietojen vieminen Palvelutietovarantoon (PTV) vaatii valmistelua o
 1. **Vastuut:** Nimeä henkilöt, jotka hoitavat integraatiota (PTV-käyttäjät). He tarkistavat kuvaukset ja vievät muutokset PTV:hen. Sovi myös, kuka huolehtii liikuntapaikkatietojen ajantasaisuudesta Lipaksessa.
 2. **Liikuntapaikkatiedot:** Tarkista, että liikuntapaikkojen nimet, osoitteet, sijainnit, yhteystiedot ja omistajat ovat Lipaksessa ajan tasalla. Nämä tiedot siirtyvät PTV:hen sellaisinaan.
 3. **Vietävät liikuntapaikat:** Päätä, viedäänkö kaikki liikuntapaikat vai vain tietyt tyyppiluokat, esimerkiksi uimahallit ja kuntosalit. PTV:hen voidaan viedä kunnan ja kuntaenemmistöisten yritysten omistamat liikuntapaikat.
-4. **Kielet:** Päätä, julkaistaanko tiedot suomen lisäksi ruotsiksi tai englanniksi. Lipaksen tuki ottaa kielet käyttöön organisaatiollenne (lipasinfo@jyu.fi). Katso ohje *Kieliversiot: ruotsi ja englanti*.
+4. **Kielet:** Päätä, julkaistaanko tiedot suomen lisäksi ruotsiksi tai englanniksi. Lipaksen tuki ottaa kielet käyttöön organisaatiollenne (lipas@lvv.fi). Katso ohje *Kieliversiot: ruotsi ja englanti*.
 5. **PTV:ssä jo olevat tiedot:** Selvitä, onko kunnalla PTV:ssä jo liikuntapalveluja tai -paikkoja. Ne liitetään Lipakseen sen sijaan, että tehtäisiin uudet (ks. *Liittäminen PTV:ssä jo oleviin palveluihin ja palvelupaikkoihin*).
 6. **Käytännöt:** Kirjaa vastuut työnkuviin, jotta integraation ylläpito ei ole yksittäisten henkilöiden varassa.
 
@@ -58,9 +58,9 @@ Jotta LIPAS-tietoja voidaan siirtää PTV:hen, kunnan on haettava IN-rajapinnan 
 
 1. Tunnistaudu vahvasti Suomi.fi-palveluhallintaan ja klikkaa Palvelutietovaranto-kohdassa "Hae käyttölupaa". 
 2. Täytä hakemukseen organisaation tiedot. 
-3. Ilmoita tekniseksi yhteyshenkilöksi Jyväskylän yliopiston tiedot: tapani.j.laakso@jyu.fi ja lipasinfo@jyu.fi. 
-4. Ilmoita alihankkijaksi Jyväskylän yliopisto (Y-tunnus 0245894-7) ja mainitse, että käytätte yliopiston API-avainta API@jyu.fi. 
-5. Kun lupa on myönnetty (käsittelyaika 1-2 viikkoa), PTV-tuki kytkee organisaation API-avaimeen ja toimittaa organisaatiotunnisteen (ID) Jyväskylän yliopistolle.
+3. Ilmoita tekniseksi yhteyshenkilöksi Lupa- ja valvontaviraston tiedot: tapani.j.laakso@jyu.fi ja lipas@lvv.fi. 
+4. Ilmoita alihankkijaksi Lupa- ja valvontavirasto (Y-tunnus [TODO: LVV:n Y-tunnus]) ja mainitse, että käytätte viraston API-avainta [TODO: LVV:n API-avainosoite]. 
+5. Kun lupa on myönnetty (käsittelyaika 1-2 viikkoa), PTV-tuki kytkee organisaation API-avaimeen ja toimittaa organisaatiotunnisteen (ID) Lupa- ja valvontavirastolle.
 
 <!-- page id=85910b9e-f3fe-4813-9679-826c86d45127 slug=ptv-kayttooikeudet-ja-ptv-tyokalun-avaaminen aliases=lipas-jarjestelman-ptv-kayttooikeuksien-hankkiminen -->
 ## PTV-käyttöoikeudet ja PTV-työkalun avaaminen
@@ -71,7 +71,7 @@ PTV-integraatiota voivat käyttää Lipaksessa käyttäjät, joilla on **PTV-kä
 **Oikeuksien hankkiminen**
 
 1. Jos sinulla ei ole vielä Lipas-tunnusta, rekisteröidy osoitteessa lipas.fi/rekisteroidy ja mainitse lomakkeella, että tarvitset PTV-oikeudet.
-2. Jos sinulla on jo tunnus, pyydä PTV-oikeuksia sähköpostitse osoitteesta lipasinfo@jyu.fi. Kerro, minkä kunnan liikuntapaikkoja oikeudet koskevat.
+2. Jos sinulla on jo tunnus, pyydä PTV-oikeuksia sähköpostitse osoitteesta lipas@lvv.fi. Kerro, minkä kunnan liikuntapaikkoja oikeudet koskevat.
 3. Kun oikeudet on myönnetty, kirjaudu ulos ja takaisin sisään, jotta ne tulevat voimaan.
 
 **PTV-työkalun avaaminen**
@@ -307,7 +307,7 @@ Kun liikuntapaikkaa vain katsellaan, muutokset näkyvät, mutta valintoja ei voi
 
 **Tiedot, joista ei valita**
 
-- *Kieliversio, jota Lipas ei julkaise*: synkronointi poistaa sen PTV:stä. Jos haluat säilyttää kieliversion, pyydä Lipaksen tukea ottamaan kieli käyttöön organisaatiollenne (lipasinfo@jyu.fi). Kun kieli on käytössä, voit ottaa PTV:n tekstit Lipakseen painikkeella **Ota PTV:n tekstit**.
+- *Kieliversio, jota Lipas ei julkaise*: synkronointi poistaa sen PTV:stä. Jos haluat säilyttää kieliversion, pyydä Lipaksen tukea ottamaan kieli käyttöön organisaatiollenne (lipas@lvv.fi). Kun kieli on käytössä, voit ottaa PTV:n tekstit Lipakseen painikkeella **Ota PTV:n tekstit**.
 - *Kunta ja sijainti* tulevat aina Lipaksesta. Jos PTV:n sijainti on oikea, siirrä liikuntapaikkaa Lipaksen kartalla.
 - *Aukioloajat ja postiosoite* säilyvät PTV:ssä, koska Lipaksessa ei ole niille kenttiä. Postiosoite, jota PTV ei hyväksy rajapinnan kautta, poistuu, ja näkymä kertoo siitä. Korjaa se PTV:ssä.
 - *Käyntiosoitteen lisätieto, muunkieliset kadunnimet sekä puhelinnumeron lisätieto ja maksullisuus* säilyvät PTV:ssä, kun osoite ja puhelinnumero ovat samat kuin Lipaksessa. Jos osoite tai numero vaihtuu Lipaksessa, ne poistuvat vanhan mukana.
@@ -400,7 +400,7 @@ PTV:hen viedään aina suomenkieliset tiedot. Ruotsin- ja englanninkieliset teks
 
 **Kielen käyttöönotto**
 
-Lipaksen ylläpito ottaa kielet käyttöön organisaatiokohtaisesti. Pyydä kieltä osoitteesta lipasinfo@jyu.fi. Kun kieli on käytössä, tekstikenttien yläpuolelle tulee sen välilehti: SE on ruotsi ja EN englanti.
+Lipaksen ylläpito ottaa kielet käyttöön organisaatiokohtaisesti. Pyydä kieltä osoitteesta lipas@lvv.fi. Kun kieli on käytössä, tekstikenttien yläpuolelle tulee sen välilehti: SE on ruotsi ja EN englanti.
 
 **Kääntäminen**
 

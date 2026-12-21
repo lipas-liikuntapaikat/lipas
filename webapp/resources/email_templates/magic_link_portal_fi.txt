@@ -2,7 +2,7 @@ Saate päivityslinkin saajille
 
 Hyvä uimahalli/jäähalliasiantuntija!
 
-Uimahalliportaali ja jäähalliportaalit ovat nyt osa Jyväskylän yliopiston ylläpitämää LIPAS-järjestelmää. Opetus- ja kulttuuriministeriön myöntämän rahoituksen avulla VTT:n aiemmin keräämät tiedot uima- ja jäähalleista on siirretty Lipakseen ja portaaleista on tehty uudet versiot.
+Uimahalliportaali ja jäähalliportaalit ovat nyt osa Lupa- ja valvontaviraston ylläpitämää LIPAS-järjestelmää. Opetus- ja kulttuuriministeriön myöntämän rahoituksen avulla VTT:n aiemmin keräämät tiedot uima- ja jäähalleista on siirretty Lipakseen ja portaaleista on tehty uudet versiot.
 
 Alla henkilökohtainen sisäänkirjautumislinkkisi:
 
@@ -34,11 +34,11 @@ Palaute ja kommentit
 
 Toivomme runsaasti palautetta ja kehittämisehdotuksia portaalien toiminnasta. Kerro ajatuksesi sähköpostilla tai puhelimitse! Alla yhteystiedot.
 
-Jyväskylän yliopisto:
+Lupa- ja valvontavirasto:
 
 Tapani Laakso, Lipas-projekti, puh. 0400 247 980
 
-s-posti: lipasinfo@jyu.fi
+s-posti: lipas@lvv.fi
 
 Osoitteet
 

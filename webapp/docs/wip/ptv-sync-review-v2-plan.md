@@ -415,7 +415,7 @@ From top to bottom. The panel is collapsed by default (as built).
     Lipaksessa.
     ▸ Näytä poistuvat tekstit               (each with [Kopioi])
     Jos haluat säilyttää kieliversion, pyydä Lipaksen tukea ottamaan ruotsi
-    käyttöön (lipasinfo@jyu.fi) ennen synkronointia. Voit myös kopioida
+    käyttöön (lipas@lvv.fi) ennen synkronointia. Voit myös kopioida
     tekstit talteen tästä.
 
   ③ Päivittyy PTV:hen Lipaksesta (2) ▸        (collapsed while ② has open rows)

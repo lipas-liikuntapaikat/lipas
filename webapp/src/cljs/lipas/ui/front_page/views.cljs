@@ -41,9 +41,8 @@
 (def links
   {:github "https://github.com/lipas-liikuntapaikat"
    :lipas-api "https://api.lipas.fi"
-   :geoserver "http://lipas.cc.jyu.fi/geoserver"
-   :lipasinfo "https://www.jyu.fi/sport/fi/yhteistyo/lipas-liikuntapaikat.fi"
-   :open-data "https://www.jyu.fi/fi/avoimet-rajapinnat-ja-ladattavat-lipas-aineistot"
+   :geoserver "https://lipas.fi/geoserver"
+   :open-data "/avoin-data.html"
    :youtube "https://www.youtube.com/channel/UC-QFmRIY1qYPXX79m23JC4g"
    :cc4.0 "https://creativecommons.org/licenses/by/4.0/"})
 
@@ -619,11 +618,11 @@
 
            [:> List
 
-            ;; Lipasinfo
-            [:> ListItemButton {:component "a" :href (:lipasinfo links)}
+            ;; Help pages (they replace the old lipasinfo.fi pages)
+            [:> ListItemButton {:on-click #(==> [:lipas.ui.help.events/open-dialog])}
              [:> ListItemIcon
               [:> Icon "library_books"]]
-             [:> ListItemText "lipasinfo.fi"]]
+             [:> ListItemText (tr :help/headline)]]
 
             ;; Youtube
             [:> ListItemButton {:component "a" :href (:youtube links)}
@@ -632,10 +631,10 @@
              [:> ListItemText "Youtube"]]
 
             ;; Email
-            [:> ListItemButton {:component "a" :href "mailto:lipasinfo@jyu.fi"}
+            [:> ListItemButton {:component "a" :href "mailto:lipas@lvv.fi"}
              [:> ListItemIcon
               [:> Icon "email"]]
-             [:> ListItemText "lipasinfo@jyu.fi"]]
+             [:> ListItemText "lipas@lvv.fi"]]
 
             ;; Phone
             [:> ListItemButton {:component "a" :href "tel:+358400247980"}
@@ -680,7 +679,7 @@
              :color "secondary"
              :href
              (utils/->mailto
-               {:email "lipasinfo@jyu.fi"
+               {:email "lipas@lvv.fi"
                 :subject (tr :data-users/email-subject)
                 :body (tr :data-users/email-body)})}
             (tr :data-users/tell-us)]]]]]

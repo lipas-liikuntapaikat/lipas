@@ -23,7 +23,7 @@ hooks are needed. UIx is no longer a project dependency.
 - **Material-UI (MUI)**: Component library for consistent UI design
   - Legacy wrapper: `lipas.ui.mui` namespace contains redundant wrappers
   - Modern approach: Import MUI components directly in namespaces as needed
-- **Custom JYU theme**: Branded dark/light themes with University of Jyväskylä colors
+- **Custom LVV theme**: Branded dark/light themes following the visual identity of Lupa- ja valvontavirasto (LVV); the vars in `lipas.ui.mui` keep their old `jyu-theme-*` names
 - **Reusable Components**: Custom component library in `lipas.ui.components.*`
   - `autocompletes.cljs` - Autocomplete components
   - `buttons.cljs` - Button variants
@@ -318,11 +318,13 @@ Event dispatch → HTTP request → Success/Failure handler → DB update → UI
 ### 1. Material Design Implementation
 
 #### Custom Theme
+LVV's colours and font, defined in `lipas.ui.mui` (the var names still say `jyu`):
 ```clojure
-(def jyu-theme-light
-  {:palette {:primary   {:main "#E51E56"}
-             :secondary {:main "#009FC5"}}
-   :typography {:fontFamily "Open Sans, sans-serif"}})
+(def primary indigo)   ; "#00008e"
+(def secondary green)  ; "#358272"
+(def font-family "'Source Sans 3', Aptos, sans-serif")
+
+(def jyu-theme-light (->mui-theme jyu-styles-light))
 ```
 
 #### Responsive Design

@@ -51,7 +51,7 @@
  :export-skipped "Överföringen stannade där, så {1} idrottsplatser fördes inte över.",
  :export-skipped-one "Överföringen stannade där, så en idrottsplats fördes inte över.",
  :export-resume-hint
- "Fortsätt överföringen när orsaken är åtgärdad. Om PTV inte svarade, försök igen om en stund. Kontakta LIPAS-supporten (lipasinfo@jyu.fi) om problemet kvarstår.",
+ "Fortsätt överföringen när orsaken är åtgärdad. Om PTV inte svarade, försök igen om en stund. Kontakta LIPAS-supporten (lipas@lvv.fi) om problemet kvarstår.",
  :export-resume "Fortsätt överföringen",
  :start-new-export "Börja en ny överföring",
  :go-to-sports-sites-tab "Gå till fliken Idrottsplatser",

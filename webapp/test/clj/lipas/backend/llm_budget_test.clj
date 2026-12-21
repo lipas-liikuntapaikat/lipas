@@ -357,7 +357,7 @@
   ;; route data, because each encodes a decision worth breaking a test over.
   (testing "escalation is still 5 per 24h per user"
     ;; Deliberately NOT raised when the other LLM budgets were. This one does
-    ;; not spend model tokens — it mails lipasinfo through the job queue — so
+    ;; not spend model tokens — it mails Lipas support through the job queue — so
     ;; its budget bounds an ops-inbox flood, and 5 support requests a day from
     ;; one user is already generous for that.
     (is (= {:key :user :window-ms rl/day-ms :max 5}

@@ -13,7 +13,7 @@
     "build-report": "npx shadow-cljs run shadow.cljs.build-report app report.html"
   },
   "keywords": [],
-  "author": "University of Jyväskylä, Valtteri Harmainen",
+  "author": "Lupa- ja valvontavirasto, Valtteri Harmainen",
   "license": "ISC",
   "dependencies": {
     "@emotion/react": "^11.14.0",

@@ -336,7 +336,7 @@
     ;; See ::chat-failure — the UI owns the wording, not the server.
     (let [msg (if (= 429 (:status resp))
                 "Tukipyyntöraja täynnä tälle päivälle."
-                "Tukipyynnön lähetys epäonnistui. Voit lähettää sähköpostia osoitteeseen lipasinfo@jyu.fi.")]
+                "Tukipyynnön lähetys epäonnistui. Voit lähettää sähköpostia osoitteeseen lipas@lvv.fi.")]
       (-> db
           (update-in [:assistant :messages] (fnil conj [])
                      {:role "assistant" :text msg :error? true})

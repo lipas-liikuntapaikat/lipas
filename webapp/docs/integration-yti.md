@@ -251,7 +251,7 @@ The API key is configured as environment variable `YTI_API_KEY`.
 ### Contact
 
 - YTI Support: yhteentoimivuus@dvv.fi
-- LIPAS Team: lipasinfo@jyu.fi
+- LIPAS Team: lipas@lvv.fi
 
 ## LIPAS Source Data
 

@@ -26,7 +26,7 @@
  :description-se "Description in Swedish",
  :description-en "Description in English",
  :lang-disclaimer
- "This is filled in only if the municipality stated, when the integration was taken into use, that service locations should be described in this language. Contact lipasinfo@jyu.fi if you want to change the language selection.",
+ "This is filled in only if the municipality stated, when the integration was taken into use, that service locations should be described in this language. Contact lipas@lvv.fi if you want to change the language selection.",
  :tt-summary
  "The summary is entered by the user of the integration. It may have been produced with the help of AI.",
  :tt-service-description
@@ -37,7 +37,7 @@
  ;; ServiceLocation rows
  :languages "Languages",
  :tt-languages
- "The languages in which the municipality stated it wants to describe services and service locations when the integration was first taken into use. Contact lipasinfo@jyu.fi if you want to change the language selection.",
+ "The languages in which the municipality stated it wants to describe services and service locations when the integration was first taken into use. Contact lipas@lvv.fi if you want to change the language selection.",
  :tt-site-name-fi "The name of the sports facility in LIPAS.",
  :tt-site-name-se "The Swedish name of the sports facility in LIPAS.",
  :tt-site-name-en "The English name of the sports facility in LIPAS.",

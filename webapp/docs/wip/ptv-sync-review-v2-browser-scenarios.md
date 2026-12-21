@@ -563,7 +563,7 @@ Expect:
 - the row "Synkronointi poistaa PTV:stä ruotsinkielisen kieliversion: nimen,
   tiivistelmän ja kuvauksen.", with the texts that go;
 - each text with "Kopioi";
-- the hint to ask Lipas support to enable the language (lipasinfo@jyu.fi);
+- the hint to ask Lipas support to enable the language (lipas@lvv.fi);
 - the bar adds "Lisäksi synkronointi poistaa ruotsinkielisen kieliversion.";
 - no choice needed; the chip stays "Valmis synkronoitavaksi".
 
