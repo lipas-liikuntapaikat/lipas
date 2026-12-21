@@ -14,6 +14,7 @@ checkout. Each one is safe to run again.
 | `prefetch-images.sh` | pull and build every image the stack runs, ahead of a move: each download on the day is downtime |
 | `migrate-export.sh` | on the old host: stop the app, pack the database, the indices that can't be rebuilt, Kibana's dashboards, GeoServer's data and the config into one file |
 | `migrate-import.sh` | on the new host: restore that file, set the new network's mail relay, check it against the export's counts, start the base services |
+| `verify-host.sh` | on a running host: check, without changing anything, that it has everything (services, jobs, containers, indices, the site and APIs, certificate, backups, disk, mail) |
 
 ## A new host, in order
 
@@ -83,6 +84,16 @@ checkout. Each one is safe to run again.
 9. **Real certificate:** `sudo bash infra/host/letsencrypt.sh <env> issue`, then
    `sudo bash infra/host/letsencrypt.sh <env> renew-test`.
 
+10. **Check the whole host:** `sudo bash infra/host/verify-host.sh <env>`.
+    It changes nothing and checks what a host has been found missing:
+    `lipas.service` and the timers, each job's last run, the containers
+    (also half-finished replacements and the runner's Compose version), that
+    every search index has documents, the site, the backend and the legacy
+    API through the proxy, the certificate, the newest backup, disk space
+    and the mail server. It exits 1 on any failure. A new host warns that
+    some jobs haven't run yet; run it again the next day. Without `sudo` it
+    skips the containers, backups and mail.
+
 ## Moving a host
 
 The old host goes down, its data moves, the new host comes up. Users see a
@@ -144,7 +155,7 @@ break, announced in advance.
    `v=spf1 include:_spf.vy-verkko.fi ~all` (`~all` while its mail still
    goes to JYU's servers), ideally with DKIM from Valtori, and test again.
 
-5. **Steps 7–9** of the runbook above. In GitHub, remove the old host's
+5. **Steps 7–10** of the runbook above. In GitHub, remove the old host's
    runner before registering the new one with the same label: a label on
    two runners sends deploys to either.
 
@@ -169,14 +180,24 @@ Before the DNS change:
 
 - [Moving a host](#moving-a-host), with `--with-certs`: the new host serves
   the current certificate under the real names from the first request.
+- `sudo bash infra/host/verify-host.sh prod` on the new host: it checks the
+  real names against the host itself, whatever DNS says. Mail matters most
+  here: logins and notifications go out through the SMTP server in
+  `.env.sh`, so the new host must reach it before users arrive.
 - Test the new host under the real names from outside:
   `curl --resolve lipas.fi:443:<public-address> https://lipas.fi/api/health`
 - Test mail: request a login link to an outside address (Gmail, say) and
   log in with it. A relay that accepts mail can still lose it later. On
   Valtori's network it should come from `lipas@lvv.fi`.
 - DNS: every name in `letsencrypt.sh` must point to the new address. Names
-  that are CNAMEs to the old server have to change too. Lower the TTL a few
-  days ahead.
+  that are CNAMEs to the old server have to change too: `api`,
+  `liikuntapaikat`, `uimahallit` and `jaahallit.lipas.fi` point to
+  `lipas-prod.cc.jyu.fi` (as of 2026-12-21). Lower the TTL a few days
+  ahead, and check that no outside service lets in only the old server's
+  address.
+- Backups: the new host's own dump (`lipas-backup-db.timer`) starts on its
+  first night. Whatever backed up the old host stops with it, so check what
+  the new host's provider backs up, and whether that covers `/data`.
 
 After the DNS change:
 
@@ -190,6 +211,9 @@ dry run before asking for the real certificate. Let's Encrypt allows only 5
 failed validations per name per hour; staging failures don't count. If
 anything fails, the copied certificate keeps serving: fix it and run `issue`
 again. The old server keeps its own certificate.
+
+Then `verify-host.sh prod` once more, and again the next morning, when
+every nightly job and the first backup have run.
 
 ## How it works
 
