@@ -13,7 +13,7 @@ checkout. Each one is safe to run again.
 | `letsencrypt-deploy-hook.sh` | run by certbot after each new certificate: install it for nginx and reload |
 | `prefetch-images.sh` | pull and build every image the stack runs, ahead of a move: each download on the day is downtime |
 | `migrate-export.sh` | on the old host: stop the app, pack the database, the indices that can't be rebuilt, Kibana's dashboards, GeoServer's data and the config into one file |
-| `migrate-import.sh` | on the new host: restore that file, check it against the export's counts, start the base services |
+| `migrate-import.sh` | on the new host: restore that file, set the new network's mail relay, check it against the export's counts, start the base services |
 
 ## A new host, in order
 
@@ -111,10 +111,38 @@ break, announced in advance.
    ```
 
 4. **On the new host:**
-   `sudo bash infra/host/migrate-import.sh /data/transfer/<bundle>.tar`.
+   `sudo bash infra/host/migrate-import.sh /data/transfer/<bundle>.tar --smtp-host <relay>[:<port>] --smtp-from <address>`.
    It verifies the checksums, restores everything, compares every table's
    row count and every index's document count with the export, and starts
    the base services.
+
+   **Mail:** the old host's mail server is often out of reach from the new
+   network. `--smtp-host` and `--smtp-from` replace the `SMTP_*` settings
+   in `.env.sh` (port 25 unless given) and empty `SMTP_USER` and
+   `SMTP_PASS`, for a relay that takes mail from the host without a login.
+   The import prints the old and new settings and whether the mail server
+   answers. Pick a sender whose domain's SPF lists the relay: the relay
+   accepts other senders too, but Gmail may then reject the mail, and the
+   bounce goes to the sender address, where it may go unseen.
+   `--keep-smtp` keeps the old settings instead; the import wants one or
+   the other.
+
+   On Valtori's network (the move from JYU, 2027), with JYU's relay out of
+   reach:
+
+   ```bash
+   sudo bash infra/host/migrate-import.sh /data/transfer/<bundle>.tar \
+     --smtp-host mail.vyv.fi --smtp-from lipas@lvv.fi
+   ```
+
+   `mail.vyv.fi` is Valtori's internal relay (port 25, STARTTLS, no
+   login). It accepts any sender, but in a test from the test host on
+   2026-12-21 only the `lvv.fi` senders reached Gmail: `lvv.fi`'s SPF
+   includes Valtori's relays (`_spf.vy-verkko.fi`), while `lipas.fi`,
+   `liikuntapaikat.fi` and `lipasinfo.fi` have no SPF. To send as
+   `@lipas.fi`, give `lipas.fi` an SPF record such as
+   `v=spf1 include:_spf.vy-verkko.fi ~all` (`~all` while its mail still
+   goes to JYU's servers), ideally with DKIM from Valtori, and test again.
 
 5. **Steps 7–9** of the runbook above. In GitHub, remove the old host's
    runner before registering the new one with the same label: a label on
@@ -143,6 +171,9 @@ Before the DNS change:
   the current certificate under the real names from the first request.
 - Test the new host under the real names from outside:
   `curl --resolve lipas.fi:443:<public-address> https://lipas.fi/api/health`
+- Test mail: request a login link to an outside address (Gmail, say) and
+  log in with it. A relay that accepts mail can still lose it later. On
+  Valtori's network it should come from `lipas@lvv.fi`.
 - DNS: every name in `letsencrypt.sh` must point to the new address. Names
   that are CNAMEs to the old server have to change too. Lower the TTL a few
   days ahead.
