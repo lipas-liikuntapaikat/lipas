@@ -23,31 +23,49 @@
        clj->js
        createTheme))
 
-(def primary "#002957")
-(def primary2 "rgb(0, 41, 87, 0.5)")
-(def primary3 "rgb(0, 41, 87, 0.3)")
-(def secondary "#f1563f")
-(def secondary2 "rgba(241, 86, 63, 0.9)")
-(def secondary3 "rgba(241, 86, 63, 0.5)")
-(def gold "#C29A5B")
+;; Brand tokens from LVV's visual guide (v1.0, 2025); indigo-dark (hover)
+;; and ink are ours. off-white is the guide's green-grey at 30 %.
+(def indigo "#00008e")
+(def indigo-dark "#09005b")
+(def turquoise "#92d1d6")
+(def green "#358272")
+(def salmon "#ff958c")
+(def mid-blue "#465bd2")
+(def off-white "#f9f9f6")
+(def ink "#2a2a2a")
+(def font-family "'Source Sans 3', Aptos, sans-serif")
+
+(def primary indigo)
+(def primary2 "rgba(0, 0, 142, 0.5)")
+(def primary3 "rgba(0, 0, 142, 0.3)")
+;; Green is the only accent that passes AA both as text on white and behind
+;; white text (4.58:1); salmon/turquoise are surfaces only.
+(def secondary green)
+(def secondary2 "rgba(53, 130, 114, 0.9)")
+(def secondary3 "rgba(53, 130, 114, 0.5)")
+;; Map selection/highlight: salmon fill, indigo stroke (7:1 between them).
+(def highlight salmon)
+(def highlight2 "rgba(255, 149, 140, 0.9)")
+(def gold mid-blue)
+;; gray1 stays a neutral grey: charts use it as the "unknown" data colour.
 (def gray1 "rgba(199, 201, 200, 1.0)")
-(def gray2 "rgba(199, 201, 200, 0.5)")
-(def gray3 "rgba(199, 201, 200, 0.3)")
+(def gray2 off-white)
+(def gray3 off-white)
 
 (def headline-aleo
-  {:font-family "Aleo, serif"
-   :font-weight 700
-   :letter-spacing "+0.025em"
-   :text-transform "uppercase"})
+  {:font-family font-family
+   :font-weight 700})
 
 (def headline-common
-  {:font-family "Lato, serif"
-   :font-weight 700
-   :text-transform "uppercase"})
+  {:font-family font-family
+   :font-weight 700})
 
 (def jyu-styles-dark
-  {:typography
-   {:font-family "Lato, sans-serif"
+  {;; Square corners everywhere; the only rounding is LVV's
+   ;; "drop" (one square corner), used for floating buttons below.
+   :shape {:border-radius 0}
+   :typography
+   {:font-family font-family
 
     :h1 headline-common
     :h2 headline-common
@@ -58,18 +76,19 @@
 
     :body1
     {:font-weight 400
-     :line-height 1.4
-     :letter-spacing "-0,025em"}
+     :line-height 1.5}
     :body2
-    {:font-weight 700
-     :line-height 1.4
-     :letter-spacing "-0,025em"}
+    {:font-weight 600
+     :line-height 1.5}
     :button
-    {:font-weight 700}}
+    {:font-weight 600
+     :text-transform "none"}}
    :palette
    {:mode "dark"
-    :primary {:main primary}
-    :secondary {:main secondary}
+    :primary {:main primary :dark indigo-dark}
+    ;; On indigo chrome the accent is turquoise with indigo text (8.7:1),
+    ;; like the primary button on LVV's site.
+    :secondary {:main turquoise :contrastText indigo}
     :gray1 {:main gray1}
     :text {:disabled "rgba(255,255,255,0.88)"}}
    :components
@@ -84,7 +103,16 @@
                                              :lineHeight 1.43
                                              :letterSpacing "0.01071rem"
                                              ;; Use light mode background color for <body>
-                                             :backgroundColor "#fafafa"}}}
+                                             :backgroundColor off-white}}}
+    :MuiButton {:styleOverrides {:root {:borderRadius 0}}}
+    ;; Floating buttons take the drop shape: round, bottom-right corner
+    ;; square. Default ones are white with an indigo icon.
+    :MuiFab {:styleOverrides {:circular {:borderRadius "50% 50% 0 50%"}
+                              :extended {:borderRadius "24px 24px 0 24px"}}
+             :variants [{:props {:color "default"}
+                         :style {:backgroundColor "#fff"
+                                 :color primary
+                                 (keyword "&:hover") {:backgroundColor off-white}}}]}
     :MuiAppBar {:styleOverrides {:root {;; Disable gradient
                                         :backgroundImage "none"}}}
     :MuiLink {:defaultProps {:underline "hover"}}
@@ -96,12 +124,15 @@
     jyu-styles-dark
     {:palette
      {:mode "light"
-      :text {:disabled "rgba(0,0,0,0.88)"}}
+      :secondary {:main secondary :contrastText "#fff"}
+      :text {:primary ink :disabled "rgba(0,0,0,0.88)"}}
      :typography
-     {:body1 {:color primary}
-      :body2 {:color primary}}
+     {:body1 {:color ink}
+      :body2 {:color ink}
+      :h1 {:color primary} :h2 {:color primary} :h3 {:color primary}
+      :h4 {:color primary} :h5 {:color primary} :h6 {:color primary}}
      :components
-     {:MuiCardHeader {:styleOverrides {:title {:color secondary}}}}}))
+     {:MuiCardHeader {:styleOverrides {:title {:color primary}}}}}))
 
 (def jyu-theme-dark (->mui-theme jyu-styles-dark))
 (def jyu-theme-light (->mui-theme jyu-styles-light))

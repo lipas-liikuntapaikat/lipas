@@ -54,8 +54,28 @@
    {:img "img/partners/suh.png"}
    {:img "img/partners/syke.png" :full-height? true}
    {:img "img/partners/ukty.png"}
-   {:img "img/partners/lvv.png"}
+   ;; LVV owns the header, so it leaves the partner strip and JYU joins it.
+   ;; Stand-in until the official JYU logo file arrives.
+   {:jyu? true}
    {:img "img/partners/helsinki.png"}])
+
+(def jyu-names
+  {:fi "Jyväskylän yliopisto"
+   :se "Jyväskylä universitet"
+   :en "University of Jyväskylä"})
+
+(defn jyu-partner-logo [locale]
+  [:div {:role "img"
+         :aria-label (jyu-names locale)
+         :style {:margin "1em" :display "flex" :align-items "center"
+                 :gap "0.6em" :height "64px"}}
+   [:svg {:view-box "0 0 132.54 301.95" :style {:height "64px"}
+          :aria-hidden true}
+    (assoc-in (svg/jyu-logo) [1 :fill] "#002957")]
+   [:span {:style {:font-family mui/font-family :font-weight 700
+                   :font-size "1.25em" :line-height 1.1 :color "#002957"
+                   :max-width "7em"}}
+    (jyu-names locale)]])
 
 (def known-users
   [{:label "OKM" :href "https://minedu.fi/liikunta"}
@@ -102,15 +122,17 @@
    {:label "Trimble" :href "https://upa.trimble.com/fi-fi/tuotteet/julkishallinto"}
    {:label "Polkuopas" :href "https://polkuopas.fi"}])
 
-(defn ->logo [{:keys [img full-height?]}]
+(defn ->logo [locale {:keys [img full-height? jyu?]}]
   [:> Grid {:item true :xs 12 :sm "auto" :md "auto" :lg "auto" :xl "auto"}
-   [:img
-    {:style
-     (merge
-       {:margin "1em" :max-width "200px" :max-height "100px"}
-       (when full-height? ;; For IE11.
-         {:height "100%"}))
-     :src img}]])
+   (if jyu?
+     [jyu-partner-logo locale]
+     [:img
+      {:style
+       (merge
+         {:margin "1em" :max-width "200px" :max-height "100px"}
+         (when full-height? ;; For IE11.
+           {:height "100%"}))
+       :src img}])])
 
 (defn ->link [{:keys [label href color] :or {color "primary"}}]
   [:> Grid {:item true :xs 12 :md 6 :lg 3 :style {:text-align "center"}}
@@ -159,7 +181,8 @@
     {:square true
      :style
      (merge
-       {:background-color "rgb(250, 250, 250)"
+       {:background-color "#fff" ; white card, turquoise rule
+        :border-top (str "4px solid " mui/turquoise)
         :font-size "1.25em"
         :opacity 0.95
         :margin "8px"}
@@ -198,7 +221,8 @@
    [:> Paper {:square true
               :style
               (merge
-                {:background-color "rgb(250, 250, 250)"
+                {:background-color "#fff" ; white card, turquoise rule
+                 :border-top (str "4px solid " mui/turquoise)
                  :font-size "1.25em"
                  :height "360px"
                  :opacity 0.95
@@ -218,8 +242,8 @@
        [:> Grid {:item true :xs 11}
         [:> Typography
          (merge {:variant "h4"
-                 :color "secondary"
-                 :style {:font-weight 600
+                 :color "primary"
+                 :style {:font-weight 700
                          :font-size "2rem"
                          :text-decoration "none"}}
                 (when link
@@ -495,7 +519,7 @@
          {:padding "8px"
           :background-position "right center"
           :background-color mui/gray3
-          :background-image "url('/img/background_full.png')"
+          :background-image "url('/img/brand/background_full.png')" ; hue-shifted copy
           :background-size "contain"
           :background-repeat "no-repeat"}}
 
@@ -673,7 +697,7 @@
                 :bg-color mui/gray2}
         (into
           [:> Grid {:container true :align-items "center" :spacing 4}]
-          (map ->logo logos))]])))
+          (map (partial ->logo (tr)) logos))]])))
 
 (defn main []
   (let [tr (<== [:lipas.ui.subs/translator])]
