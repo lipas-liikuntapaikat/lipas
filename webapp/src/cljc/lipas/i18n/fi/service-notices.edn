@@ -1,2 +1,10 @@
-{:maintenance-title "LIPAS-järjestelmän tekniset huoltotyöt 1.1.-4.1."
- :maintenance "LIPAS-järjestelmässä tehdään teknisiä huoltotöitä 1.1.-4.1. välisenä aikana.\n\nHuoltotöiden vuoksi LIPAS-järjestelmässä ja sen rajapinnoissa voi esiintyä suunniteltu käyttökatko maanantaina 4.1. Katkon arvioitu kesto on 1-4 tuntia. Käyttökatkon aikana järjestelmä ja sen rajapinnat eivät ole käytettävissä.\n\nTarkemmat tiedot huoltotöiden aikataulusta ja mahdollisesta käyttökatkosta tiedotetaan myöhemmin."}
+{:lvv-transfer-title "LIPAS siirtyy Lupa- ja valvontavirastoon 1.1.2027 – käyttökatko 4.1.2027"
+ :lvv-transfer "LIPAS-järjestelmä siirtyy Jyväskylän yliopistosta Lupa- ja valvontavirastoon 1.1.2027 alkaen. Siirrosta johtuen järjestelmän ja sen rajapintojen toiminnassa on suunniteltuja käyttökatkoja 4.1.2027. Käyttökatkot kestävät 1-4 tuntia.\n\nKäyttökatkoja lukuun ottamatta siirto ei vaikuta LIPAS-järjestelmän toimintaan tai käyttöön."
+ :lvv-transfer-more "Järjestelmän mukana siirtyy kaikki järjestelmään syötetty tietosisältö (esim. liikunta- ja ulkoilupaikkojen tiedot, verkkosivun osoite www.lipas.fi sekä käyttäjätiedot) Lupa- ja valvontavirastoon ja järjestelmän käyttöä voi jatkaa kuten aiemmin. Siirron mukana myös LIPAS-järjestelmän vakituinen henkilöstö siirtyy Jyväskylän yliopistosta Lupa- ja valvontavirastoon liikkeenluovutuksella. Tästä johtuen LIPAS-tiimin yhteystiedot muuttuvat 1.1.2027 alkaen, mutta yhteyshenkilöt ovat edelleen samat kuin aiemmin. LIPAS-PTV-hankkeen toiminta jatkuu normaalisti Jyväskylän yliopiston alaisuudessa hankeajan loppuun saakka. Yhteystiedot hankkeen osalta säilyvät ennallaan.\n\nSiirron tavoitteena on vahvistaa LIPAS-järjestelmän asemaa kansallisena liikunnan ja ulkoilun paikkatietojärjestelmänä ja -aineistona. Lisäksi järjestelmää voidaan kehittää ja ylläpitää aiempaa pitkäjänteisemmin yhdessä tiedontuottajien ja -hyödyntäjien kanssa."
+ :show-more "Näytä lisää"
+ :show-less "Näytä vähemmän"
+ :contacts "Yhteyshenkilöt"
+ :lvv-transfer-contact-jyu-org "Jyväskylän yliopisto"
+ :lvv-transfer-contact-jyu "Laura Aineslahti\nKehittämispäällikkö\nLiikuntatieteellinen tiedekunta\nPL 35, 40014 Jyväskylän yliopisto\n+358 40 750 6415"
+ :lvv-transfer-contact-lvv-org "Lupa- ja valvontavirasto"
+ :lvv-transfer-contact-lvv "Simo Luukkainen\nRyhmäpäällikkö\nTiedontuotannon, tarkastuksen ja osaamisen kehittämisen ryhmä\nsimo.luukkainen(at)lvv.fi\npuh. 0295 255 704"}
