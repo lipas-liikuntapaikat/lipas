@@ -190,9 +190,11 @@ Before the DNS change:
   log in with it. A relay that accepts mail can still lose it later. On
   Valtori's network it should come from `lipas@lvv.fi`.
 - DNS: every name in `letsencrypt.sh` must point to the new address. Names
-  that are CNAMEs to the old server have to change too: `api.lipas.fi` is
-  one. Lower the TTL a few days ahead, and check that no outside service
-  lets in only the old server's address.
+  that are CNAMEs to the old server have to change too: `api`,
+  `liikuntapaikat`, `uimahallit` and `jaahallit.lipas.fi` point to
+  `lipas-prod.cc.jyu.fi` (as of 2026-12-21). Lower the TTL a few days
+  ahead, and check that no outside service lets in only the old server's
+  address.
 - Backups: the new host's own dump (`lipas-backup-db.timer`) starts on its
   first night. Whatever backed up the old host stops with it, so check what
   the new host's provider backs up, and whether that covers `/data`.
