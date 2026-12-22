@@ -265,15 +265,23 @@
   (let [current-route (<== [:lipas.ui.subs/current-route])
         sub-page (get-sub-page current-route tr)
         text-style {:display "inline" :font-family mui/font-family
-                    :font-size "1.2rem" :color "#fff" :text-decoration "none"}]
+                    :font-size "1.2rem" :color "#fff"}
+        ;; Both are links: underline on hover and focus like every other
+        ;; link; on indigo the focus ring is white.
+        link-sx {:text-decoration "none"
+                 "&:hover, &:focus-visible" mui/underline
+                 "&:focus-visible" {:outline "2px solid #fff"
+                                    :outline-offset "2px"}}]
     [:> Typography {:variant "h6" :style {:flex 1 :font-size "1em"}}
      [:> Typography
       {:component "a" :variant "h6" :href "/etusivu"
+       :sx link-sx
        :style (assoc text-style :font-weight 800)}
       (tr :menu/headline)]
      [separator]
      [:> Typography
       {:component "a" :variant "h6" :href (:href sub-page)
+       :sx link-sx
        :style (assoc text-style :font-weight 600)}
       (:text sub-page)]]))
 
