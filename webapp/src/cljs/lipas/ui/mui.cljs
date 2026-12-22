@@ -32,6 +32,9 @@
 (def salmon "#ff958c")
 (def mid-blue "#465bd2")
 (def off-white "#f9f9f6")
+;; The guide's turquoise at 30 %: the hover/focus background of links and
+;; menu items (indigo on it is 13:1).
+(def turquoise-tint "#def1f3")
 (def ink "#2a2a2a")
 (def font-family "'Source Sans 3', Aptos, sans-serif")
 
@@ -51,6 +54,32 @@
 (def gray1 "rgba(199, 201, 200, 1.0)")
 (def gray2 off-white)
 (def gray3 off-white)
+
+;; Hover and keyboard focus look the same on every link-like element, so it
+;; is always clear what is clickable and where the pointer or focus is: the
+;; label is underlined and the background takes the turquoise tint. Keyboard
+;; focus also gets the focus ring.
+(def underline
+  {:text-decoration "underline"
+   :text-decoration-thickness "1px"
+   :text-underline-offset "3px"})
+
+(def focus-ring
+  {:outline (str "3px solid " mid-blue)
+   :outline-offset "-3px"})
+
+(defn hover-sx
+  "sx for a clickable item: tint + underlined label on hover and keyboard
+  focus. `label` is the CSS selector of the text to underline, relative to
+  the item; nil underlines the item's own text."
+  [label]
+  {"&:hover, &.Mui-focusVisible"
+   (merge {:background-color turquoise-tint}
+          (if label {label underline} underline))
+   "&.Mui-focusVisible" focus-ring})
+
+;; List items with a ListItemText label: menus and link lists.
+(def item-hover-sx (hover-sx "& .MuiListItemText-primary"))
 
 (def headline-aleo
   {:font-family font-family

@@ -172,18 +172,39 @@
        {:container true}]
       contents)]])
 
+(def card-sx
+  "Shared by the front page cards: link lists get the common hover/focus
+  style, indigo icons and full-strength text."
+  {"& .MuiListItemButton-root" mui/item-hover-sx
+   "& .MuiListItemIcon-root" {:color mui/primary}
+   "& .MuiListItemText-primary" {:font-weight 600}
+   "& .MuiListItemText-secondary" {:color mui/ink}})
+
+(def heading-link-sx
+  {:text-decoration "none"
+   "&:hover, &:focus-visible" mui/underline})
+
+(def arrow-sx
+  {"&:hover, &.Mui-focusVisible" {:background-color mui/turquoise-tint
+                                  :color mui/primary}
+   "&.Mui-focusVisible" mui/focus-ring})
+
+(def text-link-sx
+  "The \"> Go to ...\" buttons at the bottom of the cards."
+  (mui/hover-sx nil))
+
 (defn grid-card
   [{:keys [title style link link-text xs md lg xl]
     :or {xs 12 md 6 lg 6 xl 6}} & children]
   [:> Grid {:item true :xs xs :md md :lg lg :xl xl}
    [:> Card
     {:square true
+     :sx card-sx
      :style
      (merge
        {:background-color "#fff" ; white card, turquoise rule
         :border-top (str "4px solid " mui/turquoise)
         :font-size "1.25em"
-        :opacity 0.95
         :margin "8px"}
        style)}
 
@@ -195,14 +216,15 @@
                   (r/as-element
                     [:> IconButton
                      {:href link
-                      :color "secondary"}
+                      :color "secondary"
+                      :sx arrow-sx}
                      [:> Icon "arrow_forward_ios"]]))}
        (when link
          {:titleTypographyProps
           {:component "a"
            :href link
-           :style {:font-weight 600
-                   :text-decoration "none"}}}))]
+           :sx heading-link-sx
+           :style {:font-weight 600}}}))]
 
     ;; Content
     (into [:> CardContent] children)
@@ -210,7 +232,8 @@
     ;; Actions
     (when link-text
       [:> CardActions
-       [:> Button {:variant :text :color "secondary" :href link}
+       [:> Button {:variant :text :color "secondary" :href link
+                   :sx text-link-sx}
         (str "> " link-text)]])]])
 
 (defn grid-card-2
@@ -218,13 +241,13 @@
     :or {xs 12 md 6 lg 6 xl 6}} & children]
   [:> Grid {:item true :xs xs :md md :lg lg :xl xl}
    [:> Paper {:square true
+              :sx card-sx
               :style
               (merge
                 {:background-color "#fff" ; white card, turquoise rule
                  :border-top (str "4px solid " mui/turquoise)
                  :font-size "1.25em"
                  :height "360px"
-                 :opacity 0.95
                  :margin "8px"
                  :padding "16px 10px 0 16px"}
                 style)}
@@ -243,15 +266,16 @@
          (merge {:variant "h4"
                  :color "primary"
                  :style {:font-weight 700
-                         :font-size "2rem"
-                         :text-decoration "none"}}
+                         :font-size "2rem"}
+                 :sx {:text-decoration "none"}}
                 (when link
                   {:component "a"
-                   :href link}))
+                   :href link
+                   :sx heading-link-sx}))
          title]]
        [:> Grid {:item true :xs 1}
         (when link
-          [:> IconButton {:href link :color "secondary"}
+          [:> IconButton {:href link :color "secondary" :sx arrow-sx}
            [:> Icon "arrow_forward_ios"]])]]]
 
      ;; Content
@@ -270,7 +294,8 @@
            {:variant "text"
             :style {:margin-bottom "-8px"}
             :color "secondary"
-            :href link}
+            :href link
+            :sx text-link-sx}
            (str "> " link-text)]]]])]]])
 
 (defn fb-plugin []

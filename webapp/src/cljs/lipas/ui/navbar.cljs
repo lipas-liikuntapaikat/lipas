@@ -50,11 +50,22 @@
     [:> Avatar {:style {:font-size "0.65em" :color "#fff"}}
      initials]))
 
+(def bar-button-sx
+  "Icon buttons on the indigo bars: white icons; on hover and keyboard focus
+  the button turns into a tinted square with an indigo icon."
+  {:color "#fff"
+   :border-radius 0
+   "&:hover, &.Mui-focusVisible" {:background-color mui/turquoise-tint
+                                  :color mui/primary}
+   "&.Mui-focusVisible" mui/focus-ring})
+
 (defn account-menu-button
   [{:keys [tr logged-in?]}]
   [:> IconButton
    {:on-click #(==> [:lipas.ui.events/show-account-menu (.-currentTarget %)])
     :id "account-btn"
+    :sx {"&:hover, &.Mui-focusVisible" {:background-color mui/turquoise-tint}
+         "&.Mui-focusVisible" mui/focus-ring}
     :aria-label (tr :actions/show-account-menu)}
    (if logged-in?
      [avatar]
@@ -75,7 +86,8 @@
                :PaperProps {:square true
                             :sx {:border-top (str "4px solid " mui/turquoise)
                                  :min-width "240px"
-                                 "& .MuiListItemIcon-root" {:color mui/primary}}}}
+                                 "& .MuiListItemIcon-root" {:color mui/primary}
+                                 "& .MuiMenuItem-root" mui/item-hover-sx}}}
 
      ;; Login
       (when (not logged-in?)
@@ -160,15 +172,19 @@
     [:> IconButton
      {:style {:font-size "1em"}
       :aria-pressed active?
-      :on-click #(==> [:lipas.ui.events/set-translator locale])}
+      :on-click #(==> [:lipas.ui.events/set-translator locale])
+      :sx (merge {:border-radius 0 :color mui/primary}
+                 (mui/hover-sx "& .MuiTypography-root"))}
      [:> Typography
       {:variant "body2"
-       ;; Mark the language in use
-       :sx (when active?
-             {:font-weight 800
-              :text-decoration "underline"
-              :text-decoration-thickness "2px"
-              :text-underline-offset "4px"})}
+       ;; The language in use is bold with an indigo bar under it; hover
+       ;; and focus only underline thinly, so they never look "selected".
+       :sx (merge {:color "inherit"
+                   :border-bottom "3px solid transparent"
+                   :padding-bottom "1px"}
+                  (when active?
+                    {:font-weight 800
+                     :border-bottom-color mui/primary}))}
       (-> locale name str/upper-case)]]))
 
 (defn lang-selector [props]
@@ -215,9 +231,10 @@
       :on-key-down close-menu-on-escape
       :on-click #(==> [(if open?
                          :lipas.ui.events/close-drawer
-                         :lipas.ui.events/open-drawer)])}
+                         :lipas.ui.events/open-drawer)])
+      :sx bar-button-sx}
      [:> Icon
-      {:color "secondary"
+      {:color "inherit"
        :style {:font-weight :bold}} (if open? "close" "menu")]]))
 
 ;; LVV's header, laid out as on LVV's own site. A white row carries the full-colour logo
@@ -272,11 +289,11 @@
   [:> ListItemButton
    {:on-click on-click
     :aria-current (when active? "page")
-    :sx {:py 1.25 :px 1.5
-         :border-bottom (str "1px solid " mui/turquoise)
-         :border-left (str "4px solid " (if active? mui/primary "transparent"))
-         :color mui/primary
-         "&:hover" {:background-color "#fff"}}}
+    :sx (merge {:py 1.25 :px 1.5
+                :border-bottom (str "1px solid " mui/turquoise)
+                :border-left (str "4px solid " (if active? mui/primary "transparent"))
+                :color mui/primary}
+               mui/item-hover-sx)}
    [:> ListItemIcon {:sx {:color mui/primary :min-width "40px"}}
     [:> Icon icon]]
    [:> ListItemText
@@ -386,8 +403,9 @@
                    :sx {:min-height "48px !important" :px 2
                         :background-color mui/primary :color "#fff"}}
        [header-text {:tr tr}]
-       [:> IconButton {:on-click close-drawer :aria-label (tr :actions/close)}
-        [:> Icon {:color "secondary"} "close"]]]]
+       [:> IconButton {:on-click close-drawer :aria-label (tr :actions/close)
+                       :sx bar-button-sx}
+        [:> Icon {:color "inherit"} "close"]]]]
 
      [menu-links {:tr tr :logged-in? logged-in?}]]))
 
@@ -404,7 +422,8 @@
        [owner-logo {:locale locale}]
        [:div {:style {:flex 1}}]
        [lang-selector {:sx {:display {:xs "none" :md "block"}}}]
-       [account-menu-button {:tr tr :logged-in? logged-in?}]]]
+       [:> Box {:sx {"& #account-btn" {:color mui/primary}}}
+        [account-menu-button {:tr tr :logged-in? logged-in?}]]]]
 
      ;; Service bar: LIPAS | page, main menu
      [mui/mui-theme-provider {:theme mui/jyu-theme-dark}
@@ -427,7 +446,7 @@
       :sx {:min-height "48px !important" :px 1
            :background-color mui/primary
            :border-bottom-left-radius "24px"
-           "& .MuiIconButton-root" {:color "#fff" :padding "8px"}}}
+           "& .MuiIconButton-root" (assoc bar-button-sx :padding "8px")}}
      [help/view]
      [feedback/feedback-btn]
      [account-menu-button {:tr tr :logged-in? logged-in?}]
