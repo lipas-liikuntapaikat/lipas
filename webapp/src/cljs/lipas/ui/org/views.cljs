@@ -1213,6 +1213,9 @@
              (when can-grant?
                [:> Button {:variant "outlined" :color "secondary" :size "small"
                            :sx {:ml "auto"}
+                           ;; on a direct page load ::init-view runs again once
+                           ;; the orgs arrive, and that would close the dialog
+                           :disabled (nil? @(rf/subscribe [::subs/editing-org]))
                            :on-click #(rf/dispatch [::events/open-grant-dialog org-id])}
                 [:> Icon {:sx {:mr 1}} "add"]
                 (tr :lipas.org/grant-open)])]
