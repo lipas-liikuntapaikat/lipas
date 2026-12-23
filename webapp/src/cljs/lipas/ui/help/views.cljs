@@ -57,6 +57,7 @@
             [lipas.ui.help.events :as events]
             [lipas.ui.help.subs :as subs]
             [lipas.ui.lazy :as lazy]
+            [lipas.ui.mui :as mui]
             [lipas.ui.user.subs :as user-subs]
             [lipas.ui.utils :as utils :refer [==>]]
             [re-frame.core :as rf]
@@ -451,6 +452,11 @@
 
 ;;; ——— Content area ———————————————————————————————————————————————————
 
+(def ^:private nav-list-sx
+  ;; The side menu's items take the common hover/focus style.
+  {:pb 2
+   "& .MuiListItemButton-root" mui/item-hover-sx})
+
 (def ^:private full-width-block-types
   ;; Interactive/wide blocks that shouldn't be squeezed into a column
   #{:type-code-explorer :data-model-excel-download})
@@ -514,11 +520,13 @@
      [:> Grid {:item true :xs 12 :md 6 :lg 4}
       [:> Card {:sx #js{:height "100%"}}
        [:> CardActionArea {:onClick #(on-select slug)
-                           :sx #js{:height "100%"
-                                   :display "flex"
-                                   :flexDirection "column"
-                                   :alignItems "stretch"
-                                   :justifyContent "flex-start"}}
+                           :sx (merge {:height "100%"
+                                       :display "flex"
+                                       :flexDirection "column"
+                                       :alignItems "stretch"
+                                       :justifyContent "flex-start"}
+                                      ;; Each card is a link: underline its title.
+                                      (mui/hover-sx "& h2"))}
         [:> CardContent
          [:> Typography {:variant "h6"
                          :component "h2"
@@ -581,7 +589,7 @@
   (let [selected-section-slug @(rf/subscribe [::subs/selected-section-slug])
         selected-page-slug @(rf/subscribe [::subs/selected-page-slug])
         expanded @(rf/subscribe [::subs/expanded-sections])]
-    [:> List {:disablePadding true :sx #js{:pb 2}}
+    [:> List {:disablePadding true :sx nav-list-sx}
      (for [{:keys [slug title pages]} tree]
        (let [expanded? (contains? expanded slug)]
          ^{:key slug}
@@ -629,7 +637,7 @@
     (if (empty? results)
       [:> Typography {:variant "body2" :color "text.secondary" :sx #js{:p 2}}
        (tr :search/results-count 0)]
-      [:> List {:disablePadding true :sx #js{:pb 2}}
+      [:> List {:disablePadding true :sx nav-list-sx}
        (for [{:keys [section-slug section-title pages]} results]
          ^{:key section-slug}
          [:<>

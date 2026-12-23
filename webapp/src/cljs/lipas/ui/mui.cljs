@@ -81,6 +81,25 @@
 ;; List items with a ListItemText label: menus and link lists.
 (def item-hover-sx (hover-sx "& .MuiListItemText-primary"))
 
+(def icon-hover-sx
+  "sx for an icon-only button on a light background: it has no text to
+  underline, so hover and focus draw a bar under the icon instead, on the
+  tint, with the icon in indigo."
+  {:border-radius 0
+   :position "relative"
+   "&::after" {:content "\"\""
+               :position "absolute"
+               :left "20%"
+               :right "20%"
+               :bottom "4px"
+               :height "2px"
+               :background-color "currentColor"
+               :opacity 0}
+   "&:hover, &.Mui-focusVisible" {:background-color turquoise-tint
+                                  :color primary}
+   "&:hover::after, &.Mui-focusVisible::after" {:opacity 1}
+   "&.Mui-focusVisible" focus-ring})
+
 (def headline-aleo
   {:font-family font-family
    :font-weight 700})

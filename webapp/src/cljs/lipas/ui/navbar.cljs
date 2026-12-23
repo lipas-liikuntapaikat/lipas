@@ -430,7 +430,7 @@
        [owner-logo {:locale locale}]
        [:div {:style {:flex 1}}]
        [lang-selector {:sx {:display {:xs "none" :md "block"}}}]
-       [:> Box {:sx {"& #account-btn" {:color mui/primary}}}
+       [:> Box {:sx {"& #account-btn" (merge mui/icon-hover-sx {:color mui/primary})}}
         [account-menu-button {:tr tr :logged-in? logged-in?}]]]]
 
      ;; Service bar: LIPAS | page, main menu

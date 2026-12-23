@@ -184,10 +184,7 @@
   {:text-decoration "none"
    "&:hover, &:focus-visible" mui/underline})
 
-(def arrow-sx
-  {"&:hover, &.Mui-focusVisible" {:background-color mui/turquoise-tint
-                                  :color mui/primary}
-   "&.Mui-focusVisible" mui/focus-ring})
+(def arrow-sx mui/icon-hover-sx)
 
 (def text-link-sx
   "The \"> Go to ...\" buttons at the bottom of the cards."
@@ -368,6 +365,7 @@
        ;; Signup btn
        [:> Button
         {:color "secondary"
+         :sx text-link-sx
          :on-click (fn []
                      ;; Prefill from logged in user, if any. Must not be done
                      ;; during render or every keystroke gets overwritten.
