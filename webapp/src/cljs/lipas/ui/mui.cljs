@@ -146,7 +146,15 @@
                                     "&.Mui-focusVisible" focus-ring}}}
    :MuiToggleButton {:styleOverrides {:root {hover-focus {:background-color turquoise-tint}
                                              "&.Mui-focusVisible" focus-ring}}}
-   :MuiLink {:styleOverrides {:root {"&:focus-visible" focus-ring}}}})
+   :MuiLink {:styleOverrides {:root {"&:focus-visible" focus-ring}}}
+   ;; Indigo title bars (full-screen dialogs): the light theme's indigo
+   ;; headings would vanish there, so text takes the bar's white; icon
+   ;; buttons behave as on the dark theme's bars.
+   :MuiAppBar {:styleOverrides
+               {:colorPrimary {"& .MuiTypography-root" {:color "inherit"}
+                               "& .MuiIconButton-root::after" {:display "none"}
+                               "& .MuiIconButton-root:hover, & .MuiIconButton-root.Mui-focusVisible"
+                               {:color primary}}}}})
 
 (def ^:private dark-hover-overrides
   "On the indigo bars icon buttons turn into a tinted square with an indigo
