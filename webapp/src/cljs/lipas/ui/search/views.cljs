@@ -22,6 +22,7 @@
             [lipas.ui.components.selects :as selects]
             [lipas.ui.components.tables :as tables]
             [lipas.ui.components.text-fields :as text-fields]
+            [lipas.ui.mui :as mui]
             [lipas.ui.reports.views :as reports]
             [lipas.ui.search.events :as events]
             [lipas.ui.search.subs :as subs]
@@ -503,7 +504,8 @@
      [:> Stack
       {:flexGrow 1
        :direction "column"
-       :sx {:position "relative"}}
+       :sx {:position "relative"
+            "& .MuiListItemButton-root" mui/item-hover-sx}}
       ;; Keep the results list in React tree even when loading new results.
       ;; Unmounting and mounting the virtualized-list would force e.g.
       ;; new measurement, which causes extra rendering flashing.
@@ -575,6 +577,13 @@
           :on-click #(==> [::events/save-current-search @name'])}
          (tr :actions/save)]]])))
 
+(def ^:private search-view-sx
+  "The common hover/focus style for the search panel's controls: pagination
+  arrows, the filter panel headers and the text buttons (Hae, clear filters)."
+  {"& .MuiTablePagination-actions .MuiIconButton-root" mui/icon-hover-sx
+   "& .MuiAccordionSummary-root" (mui/hover-sx "& .MuiTypography-root")
+   "& .MuiButton-text" (mui/hover-sx nil)})
+
 (defn search-view [{:keys [tr on-result-click]}]
   (let [total (<== [::subs/search-results-total-count])
         result-view (<== [::subs/search-results-view])
@@ -586,7 +595,8 @@
 
     [:> Stack
      {:flexGrow 1
-      :direction "column"}
+      :direction "column"
+      :sx search-view-sx}
 
      (when (= result-view :table)
        [save-dialog])
@@ -682,14 +692,16 @@
 
         [:> Stack {:direction "row"}
          [:> Tooltip {:title (tr :search/list-view)}
-          [:> IconButton {:on-click #(==> [::events/set-results-view :list])}
+          [:> IconButton {:on-click #(==> [::events/set-results-view :list])
+                          :sx mui/icon-hover-sx}
            [:> Icon {:color (if (= :list result-view)
                               "secondary"
                               "inherit")}
             "view_stream"]]]
 
          [:> Tooltip {:title (tr :search/table-view)}
-          [:> IconButton {:on-click #(==> [::events/set-results-view :table])}
+          [:> IconButton {:on-click #(==> [::events/set-results-view :table])
+                          :sx mui/icon-hover-sx}
            [:> Icon {:color (if-not (= :list result-view)
                               "secondary"
                               "inherit")}

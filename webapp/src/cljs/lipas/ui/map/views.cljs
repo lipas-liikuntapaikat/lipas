@@ -2111,7 +2111,10 @@
        {:container true
         :align-items "center"
         :spacing 1
-        :style {:padding-bottom "0.5em"}}
+        :style {:padding-bottom "0.5em"}
+        ;; The round buttons over the map: tint on hover, ring on focus.
+        :sx {"& .MuiFab-default" {"&:hover, &.Mui-focusVisible" {:background-color mui/turquoise-tint}
+                                  "&.Mui-focusVisible" mui/focus-ring}}}
 
        ;; Create sports site btn
        (when show-create-button?
@@ -2275,8 +2278,8 @@
          [:> IconButton
           {:on-click #(==> [::events/toggle-drawer])
            :aria-label (tr :actions/close)
-           :sx {:mr 0.5}}
-          [:> Icon {:color "secondary"} "expand_less"]]
+           :sx (assoc nav/bar-button-sx :mr 0.5 :color mui/turquoise)}
+          [:> Icon "expand_less"]]
          [nav/header-text {:tr tr}]]]
 
        ;; Content
