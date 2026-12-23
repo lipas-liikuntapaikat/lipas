@@ -102,7 +102,7 @@ Access to the hierarchical type classification system used for categorizing spor
               :contact
               {:name "Support, feature requests and bug reports"
                :url "https://github.com/lipas-liikuntapaikat/lipas/issues"
-               :email "lipasinfo@jyu.fi"}
+               :email "lipas@lvv.fi"}
 
               :license
               {:name "Creative Commons Attribution 4.0 International"

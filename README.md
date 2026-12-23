@@ -2,7 +2,7 @@
 
 **LIPAS** (Liikuntapaikat.fi) is Finland's national database of sports and recreational facilities. The system provides comprehensive, up-to-date geographic information about sports venues, outdoor recreation areas, and related infrastructure across Finland.
 
-[lipas.fi](https://www.lipas.fi) · [API](https://api.lipas.fi) · [GeoServer](http://lipas.cc.jyu.fi/geoserver)
+[lipas.fi](https://www.lipas.fi) · [API](https://api.lipas.fi) · [GeoServer](https://lipas.fi/geoserver)
 
 ## Open Data
 
@@ -20,7 +20,7 @@ All data is available through multiple access methods with no registration requi
 
 LIPAS data is licensed under **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)** (Creative Commons Attribution 4.0 International). You are free to use, copy, distribute, and modify the data for any purpose, including commercial use, provided you give appropriate attribution:
 
-> Sports facilities: Lipas.fi, University of Jyväskylä, [sampling date]
+> Sports facilities: Lipas.fi, Finnish Supervisory Agency, [sampling date]
 
 ## Data Access
 
@@ -45,7 +45,7 @@ Standard OGC web services for GIS applications.
 - **WFS**: Vector data for analysis and integration
 - **WMS**: Map tiles for visualization
 
-Available at [lipas.cc.jyu.fi/geoserver](http://lipas.cc.jyu.fi/geoserver)
+Available at [lipas.fi/geoserver](https://lipas.fi/geoserver)
 
 ### Web Application
 
@@ -89,9 +89,9 @@ Contributions are welcome. Please open an issue to discuss proposed changes befo
 
 ## Contact
 
-LIPAS is developed and maintained by the **University of Jyväskylä**, Faculty of Sport and Health Sciences.
+LIPAS is developed and maintained by the **Finnish Supervisory Agency** (Lupa- ja valvontavirasto, LVV).
 
-- Website: [jyu.fi/lipas](https://www.jyu.fi/fi/lipas-liikunnan-paikkatietojarjestelma)
+- Website: [lipas.fi](https://lipas.fi)
 - Issues: [GitHub Issues](https://github.com/lipas-liikuntapaikat/lipas/issues)
 
 ## License

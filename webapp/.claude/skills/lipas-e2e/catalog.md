@@ -54,7 +54,7 @@ Full table: `lipas.data.types/all` (cljc).
 | Code | City | Notes |
 |---|---|---|
 | 91   | Helsinki | Largest, many sites |
-| 179  | Jyväskylä | LIPAS host city |
+| 179  | Jyväskylä | Home of JYU, LIPAS's former maintainer |
 | 425  | Liminka | PTV test org |
 | 678  | Raahe | PTV test org |
 | 889  | Utajärvi | PTV test org |

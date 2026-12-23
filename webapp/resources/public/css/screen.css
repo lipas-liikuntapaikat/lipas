@@ -31,6 +31,44 @@ html, body, #app {
   bottom: 5.75em;
 }
 
+/* OpenLayers controls in LVV's colours. Square, indigo on white; hover and focus take the turquoise tint like the app's other icon buttons. */
+#map {
+  --ol-background-color: #fff;
+  --ol-accent-background-color: #f9f9f6;
+  --ol-subtle-background-color: rgba(0, 0, 142, 0.08);
+  --ol-partial-background-color: rgba(255, 255, 255, 0.9);
+  --ol-foreground-color: #00008e;
+  --ol-subtle-foreground-color: #00008e;
+  --ol-brand-color: #00008e;
+}
+#map .ol-zoom {
+  background: none;
+  border-radius: 0;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+#map .ol-zoom button {
+  margin: 0;
+  border-radius: 0;
+  background-color: #fff;
+  color: #00008e;
+}
+#map .ol-zoom button + button {
+  border-top: 1px solid #92d1d6;
+}
+#map .ol-zoom button:hover,
+#map .ol-zoom button:focus {
+  outline: none;
+  background-color: #def1f3;
+  color: #00008e;
+}
+#map .ol-zoom button:focus-visible {
+  outline: 3px solid #465bd2;
+  outline-offset: 2px;
+}
+#map .ol-scale-line {
+  border-radius: 0;
+}
+
 @font-face {
     font-family: 'Aleo';
     src: url(../fonts/976f09b10bf7cf919474bbc0b81fcb61.eot);

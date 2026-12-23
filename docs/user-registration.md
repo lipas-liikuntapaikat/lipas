@@ -29,7 +29,7 @@ sequenceDiagram
     participant BE as Backend
     participant DB as Postgres<br/>account
     participant SMTP as SMTP
-    actor Ops as lipasinfo@jyu.fi
+    actor Ops as lipas@lvv.fi
 
     U->>FE: email
     FE->>BE: POST /actions/request-registration<br/>{email, register-url, lang}
@@ -98,7 +98,7 @@ sequenceDiagram
     participant SMTP as SMTP
     actor U as Account owner
 
-    Note over A: Reads the lipasinfo notification;<br/>the users table shows "Email verified"
+    Note over A: Reads the notification at lipas@lvv.fi;<br/>the users table shows "Email verified"
     A->>FE: pick roles (city-manager, type-manager, …)
     FE->>BE: POST /actions/update-user-permissions<br/>{id, permissions, login-url}
     BE->>DB: UPDATE permissions

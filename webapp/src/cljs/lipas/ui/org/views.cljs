@@ -161,9 +161,9 @@
         [:span
          (tr :lipas.org.ptv/integration-not-enabled-1)
          (tr :lipas.org.ptv/please-contact)
-         [:a {:href "mailto:lipasinfo@jyu.fi"
+         [:a {:href "mailto:lipas@lvv.fi"
               :style {:color "inherit" :text-decoration "underline"}}
-          "lipasinfo@jyu.fi"]
+          "lipas@lvv.fi"]
          (tr :lipas.org.ptv/integration-not-enabled-2)])]
 
      ;; Show configuration to everyone, but only LIPAS admins can edit
