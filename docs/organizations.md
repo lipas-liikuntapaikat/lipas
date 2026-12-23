@@ -98,9 +98,10 @@ Facilities can now be connected to organizations in two ways:
 
 - **Ownership** — a facility can be owned by one organization. Members of the
   owning organization with an editing role can edit it.
-- **Shared editing (edit grants)** — the owning organization can grant another
-  organization the right to edit a facility, enabling cross-organization
-  collaboration without transferring ownership.
+- **Shared editing (edit grants)** — an organization can be given the right to
+  edit a facility it doesn't own. The owning organization shares its own
+  facilities; a LIPAS administrator can grant access to facilities that have no
+  owning organization (see below).
 
 This makes two everyday questions easy to answer:
 
@@ -114,7 +115,26 @@ This makes two everyday questions easy to answer:
 Ownership and shared-editing changes are security-sensitive, so they are guarded
 carefully: only a LIPAS administrator can change who owns an existing facility,
 and only the owning organization's administrator (or a LIPAS administrator) can
-change who it is shared with.
+change who it is shared with. The one exception sheds authority instead of
+gaining it: an organization's administrator can always give up access the
+organization has been granted ("Luovu muokkausoikeudesta" in Kohteet).
+
+### Maintaining facilities the organization doesn't own
+
+Some organizations look after facilities that belong to others, such as an
+association maintaining the outdoor routes of several municipalities. They should
+get edit access, not ownership: claiming a facility locks its owner label to the
+claiming organization's type, so the real owner disappears from the data.
+
+In the organization's Kohteet tab a LIPAS administrator uses "Lisää
+muokkausoikeuksia" to search facilities (municipality, owner, type, activity,
+status), select them and grant access. The owner label is not touched, and the
+owner doesn't need an organization in LIPAS. The search is a one-off: it is not
+saved as the organization's ownership rule. Facilities that already have an
+owning organization are left out, because sharing those is the owner's decision.
+
+If the real owner later claims the facility, the granted access stays. If the
+owner then releases it, all its edit grants are removed.
 
 ## Claiming ownership of facilities
 

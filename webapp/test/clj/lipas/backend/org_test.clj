@@ -2634,3 +2634,124 @@
   (clojure.test/run-test-var #'create-org-invalid-data-test)
   (clojure.test/run-test-var #'create-org-success-test)
   (clojure.test/run-test-var #'update-org-ptv-config-test))
+
+;;; --- Edit grants in bulk (lipas.backend.org-grants) ---
+
+(defn- post-action
+  [user path body]
+  (let [resp (test-app (-> (mock/request :post (str "/api/actions/" path))
+                           (mock/json-body body)
+                           (test-utils/token-header (jwt/create-token user))))]
+    (assoc resp :json (test-utils/safe-parse-json resp))))
+
+(defn- set-site!
+  "Append a revision to the site with `attrs` merged in."
+  [admin lipas-id attrs]
+  (core/upsert-sports-site!* (test-db) admin
+                             (merge (core/get-sports-site (test-db) lipas-id)
+                                    {:event-date (utils/timestamp)}
+                                    attrs)))
+
+(defn- grants-of [lipas-id]
+  (set (map str (:edit-grants (core/get-sports-site (test-db) lipas-id)))))
+
+(deftest grant-org-edit-access-test
+  (let [admin    (test-utils/gen-admin-user :db-component (test-db))
+        org-id   (catalog-org! editor+ptv-catalog)
+        other-id (:id (first (create-test-orgs)))
+        editor   (editor-of-org! org-id)
+        [free owned granted] (mapv #(rule-matching-site! admin %) [9996001 9996002 9996003])
+        _        (set-site! admin owned {:owner-org-id (str other-id)})
+        _        (set-site! admin granted {:edit-grants [(str org-id)]})
+        lipas-ids [free owned granted]]
+
+    (testing "before the grant the org's editor can't save the site"
+      (is (= 403 (:status (post-site editor (core/get-sports-site (test-db) free))))))
+
+    (testing "only a LIPAS admin may preview or grant"
+      (let [oa (test-utils/gen-org-admin-user org-id :db-component (test-db))]
+        (is (= 403 (:status (post-action oa "preview-org-edit-grants"
+                                         {:org-id org-id :site-filter {:city-codes [91]}}))))
+        (is (= 403 (:status (post-action oa "grant-org-edit-access"
+                                         {:org-id org-id :lipas-ids [free]}))))
+        (is (empty? (grants-of free)))))
+
+    (testing "the preview lists only grantable sites and counts the rest"
+      (let [{:keys [status json]} (post-action admin "preview-org-edit-grants"
+                                               {:org-id org-id
+                                                :site-filter {:city-codes [91] :owners ["city"]}})
+            by-id (into {} (map (juxt :lipas-id identity)) (:sites json))]
+        (is (= 200 status))
+        (is (contains? by-id free))
+        (is (= {:owner "city" :city-code 91} (select-keys (by-id free) [:owner :city-code])))
+        (is (not (contains? by-id owned)) "has an owner org, whose admin does the sharing")
+        (is (not (contains? by-id granted)) "already granted")
+        (is (= 1 (:owned-count json)))
+        (is (= 1 (:granted-count json)))))
+
+    (testing "statuses narrow the preview but don't make a filter on their own"
+      (let [ids (fn [site-filter]
+                  (->> (post-action admin "preview-org-edit-grants"
+                                    {:org-id org-id :site-filter site-filter})
+                       :json :sites (map :lipas-id) set))]
+        (is (contains? (ids {:city-codes [91] :statuses ["active"]}) free))
+        (is (not (contains? (ids {:city-codes [91] :statuses ["incorrect-data"]}) free)))
+        (is (empty? (ids {:statuses ["active"]})))
+        (is (empty? (ids {})))))
+
+    (testing "granting touches only the site without an owner org and a grant"
+      (let [{:keys [status json]} (post-action admin "grant-org-edit-access"
+                                               {:org-id org-id :lipas-ids lipas-ids})
+            site (core/get-sports-site (test-db) free)]
+        (is (= 200 status))
+        (is (= {:sites-granted 1 :sites-skipped 2} json))
+        (is (= #{(str org-id)} (grants-of free)))
+        (is (nil? (:owner-org-id site)) "still no owner org")
+        (is (= "city" (:owner site)) "the owner label stays")
+        (is (empty? (grants-of owned)))
+        (is (= (str org-id) (str (:acting-org-id (last (revisions free))))))))
+
+    (testing "the org sees the site as shared and its editor can save it"
+      (let [rows (:json (post-action admin "get-org-sites-for-bulk" {:org-id org-id}))
+            row  (first (filter #(= free (:lipas-id %)) rows))]
+        (is (some? row))
+        (is (false? (:owned? row))))
+      (is (= 201 (:status (post-site editor (core/get-sports-site (test-db) free))))))
+
+    (testing "unknown org is a 404"
+      (is (= 404 (:status (post-action admin "grant-org-edit-access"
+                                       {:org-id (random-uuid) :lipas-ids [free]})))))))
+
+(deftest waive-org-edit-access-test
+  (let [admin    (test-utils/gen-admin-user :db-component (test-db))
+        org-id   (catalog-org! editor+ptv-catalog)
+        other-id (:id (first (create-test-orgs)))
+        oa       (test-utils/gen-org-admin-user org-id :db-component (test-db))
+        member   (test-utils/gen-org-user org-id :db-component (test-db))
+        other-oa (test-utils/gen-org-admin-user other-id :db-component (test-db))
+        [unowned shared unrelated] (mapv #(rule-matching-site! admin %) [9996101 9996102 9996103])
+        both     [(str org-id) (str other-id)]
+        _        (set-site! admin unowned {:edit-grants both})
+        _        (set-site! admin shared {:owner-org-id (str other-id) :edit-grants [(str org-id)]})
+        lipas-ids [unowned shared unrelated]
+        waive    (fn [user] (post-action user "waive-org-edit-access"
+                                         {:org-id org-id :lipas-ids lipas-ids}))]
+    (testing "requires :org/manage on the org giving the access up"
+      (is (= 403 (:status (waive member))))
+      (is (= 403 (:status (waive other-oa))))
+      (is (= (set both) (grants-of unowned))))
+
+    (testing "the org's admin gives up its own access, whoever granted it"
+      (let [n-before              (count (revisions unrelated))
+            {:keys [status json]} (waive oa)]
+        (is (= 200 status))
+        (is (= {:sites-waived 2 :sites-skipped 1} json))
+        (is (= #{(str other-id)} (grants-of unowned)) "the other org's grant stays")
+        (is (empty? (grants-of shared)))
+        (is (= (str other-id) (str (:owner-org-id (core/get-sports-site (test-db) shared))))
+            "ownership is untouched")
+        (is (= n-before (count (revisions unrelated))) "a skipped site gets no revision")))
+
+    (testing "the sites leave the org's list"
+      (is (empty? (filter (comp (set lipas-ids) :lipas-id)
+                          (:json (post-action oa "get-org-sites-for-bulk" {:org-id org-id}))))))))

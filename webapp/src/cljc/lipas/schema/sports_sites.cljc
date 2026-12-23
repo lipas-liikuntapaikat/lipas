@@ -149,12 +149,13 @@
               [:location location-schema]
              ;; --- org-management ownership fields (opt-in; nil/absent for
              ;; legacy sites). owner = the org that owns the site; edit-grants =
-             ;; other orgs granted edit by the owner (cross-org collaboration). ---
+             ;; other orgs granted edit by the owner, or by a LIPAS admin when the
+             ;; site has no owner org. ---
               [:owner-org-id {:optional true
                               :description "Id of the organization that owns this site"}
                [:maybe #'common/uuid]]
               [:edit-grants {:optional true
-                             :description "Org ids granted edit access by the owner"}
+                             :description "Ids of organizations that may edit the site without owning it"}
                [:vector #'common/uuid]]]
              extras-entries)))))
 

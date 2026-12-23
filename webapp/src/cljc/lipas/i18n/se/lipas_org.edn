@@ -112,6 +112,23 @@
  :releasing "Avstår från ägarskapet… det här kan ta en stund"
  :release-success "Avstod från ägarskapet för {1} objekt"
 
+ ;; edit access without ownership: an org gives it up / a LIPAS admin grants it
+ :waive-edit-access "Avstå från redigeringsrätten"
+ :waive-title "Bekräfta avstående från redigeringsrätt"
+ :waive-help "Organisationen kan inte längre redigera dessa objekt och de försvinner från organisationens objektlista. Rättigheter som getts direkt till personer kvarstår. Objektens ägare och övriga uppgifter ändras inte. Endast objektets ägarorganisation eller LIPAS-administrationen kan återställa rätten."
+ :waive-affects "Objekt vars redigeringsrätt avstås"
+ :waive-success "Avstod från redigeringsrätten till {1} objekt"
+ :grant-open "Lägg till redigeringsrätter"
+ :grant-title "Bevilja redigeringsrätt"
+ :grant-help "Organisationen kan redigera de valda objekten, men objektens ägare ändras inte. Använd detta när organisationen underhåller objekt som den inte äger."
+ :grant-search "Sök objekt"
+ :grant-search-hint "Välj minst kommun, ägare, typ eller aktivitet."
+ :grant-n-found "Objekt som rätten kan beviljas till: {1}"
+ :grant-owned-excluded "Utelämnade {1}: objektet har en ägarorganisation som själv delar redigeringsrätten."
+ :grant-already-granted "Utelämnade {1}: organisationen har redan redigeringsrätt."
+ :grant-success "Redigeringsrätt beviljad till {1} objekt"
+ :grant-instead-help "Om organisationen bara underhåller objekt och inte äger dem, bevilja den enbart redigeringsrätt. Ägaruppgiften bevaras."
+
  ;; setup checklist (LIPAS-admin one-time org setup)
  :setup-title "Ta i bruk organisationen"
  :setup-step-type "Typ & ägarregel"
@@ -191,7 +208,7 @@
  :role-owner "Ägare"
  :role-owner-tooltip "Personer som hör till denna organisation får redigeringsrätt via organisationen."
  :role-shared "Delad"
- :role-shared-tooltip "Ägarorganisationen har delat redigeringsrätten med denna organisation."
+ :role-shared-tooltip "Organisationen har fått redigeringsrätt till objektet utan att äga det."
  :role-catalog "Rollmall"
  :role-catalog-tooltip "Organisationens medlemmar kan få redigeringsrätt via organisationens rollmallar."
  :role-activity "Aktivitet"
