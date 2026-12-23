@@ -86,8 +86,7 @@
                :PaperProps {:square true
                             :sx {:border-top (str "4px solid " mui/turquoise)
                                  :min-width "240px"
-                                 "& .MuiListItemIcon-root" {:color mui/primary}
-                                 "& .MuiMenuItem-root" mui/item-hover-sx}}}
+                                 "& .MuiListItemIcon-root" {:color mui/primary}}}}
 
      ;; Login
       (when (not logged-in?)
@@ -173,7 +172,9 @@
      {:style {:font-size "1em"}
       :aria-pressed active?
       :on-click #(==> [:lipas.ui.events/set-translator locale])
-      :sx (merge {:border-radius 0 :color mui/primary}
+      :sx (merge {:border-radius 0 :color mui/primary
+                  ;; It has text to underline; no bar from the theme.
+                  "&::after" {:display "none"}}
                  (mui/hover-sx "& .MuiTypography-root"))}
      [:> Typography
       {:variant "body2"

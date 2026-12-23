@@ -173,10 +173,9 @@
       contents)]])
 
 (def card-sx
-  "Shared by the front page cards: link lists get the common hover/focus
-  style, indigo icons and full-strength text."
-  {"& .MuiListItemButton-root" mui/item-hover-sx
-   "& .MuiListItemIcon-root" {:color mui/primary}
+  "Shared by the front page cards: indigo icons and full-strength text in
+  the link lists."
+  {"& .MuiListItemIcon-root" {:color mui/primary}
    "& .MuiListItemText-primary" {:font-weight 600}
    "& .MuiListItemText-secondary" {:color mui/ink}})
 
@@ -185,10 +184,6 @@
    "&:hover, &:focus-visible" mui/underline})
 
 (def arrow-sx mui/icon-hover-sx)
-
-(def text-link-sx
-  "The \"> Go to ...\" buttons at the bottom of the cards."
-  (mui/hover-sx nil))
 
 (defn grid-card
   [{:keys [title style link link-text xs md lg xl]
@@ -229,8 +224,7 @@
     ;; Actions
     (when link-text
       [:> CardActions
-       [:> Button {:variant :text :color "secondary" :href link
-                   :sx text-link-sx}
+       [:> Button {:variant :text :color "secondary" :href link}
         (str "> " link-text)]])]])
 
 (defn grid-card-2
@@ -291,8 +285,7 @@
            {:variant "text"
             :style {:margin-bottom "-8px"}
             :color "secondary"
-            :href link
-            :sx text-link-sx}
+            :href link}
            (str "> " link-text)]]]])]]])
 
 (defn fb-plugin []
@@ -365,7 +358,6 @@
        ;; Signup btn
        [:> Button
         {:color "secondary"
-         :sx text-link-sx
          :on-click (fn []
                      ;; Prefill from logged in user, if any. Must not be done
                      ;; during render or every keystroke gets overwritten.

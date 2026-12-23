@@ -31,7 +31,7 @@ html, body, #app {
   bottom: 5.75em;
 }
 
-/* OpenLayers controls in LVV's colours. Square, indigo on white; hover and focus fill indigo. */
+/* OpenLayers controls in LVV's colours. Square, indigo on white; hover and focus take the turquoise tint like the app's other icon buttons. */
 #map {
   --ol-background-color: #fff;
   --ol-accent-background-color: #f9f9f6;
@@ -58,8 +58,8 @@ html, body, #app {
 #map .ol-zoom button:hover,
 #map .ol-zoom button:focus {
   outline: none;
-  background-color: #00008e;
-  color: #fff;
+  background-color: #def1f3;
+  color: #00008e;
 }
 #map .ol-zoom button:focus-visible {
   outline: 3px solid #465bd2;

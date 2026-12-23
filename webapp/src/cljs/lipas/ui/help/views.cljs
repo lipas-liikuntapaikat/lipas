@@ -452,11 +452,6 @@
 
 ;;; ——— Content area ———————————————————————————————————————————————————
 
-(def ^:private nav-list-sx
-  ;; The side menu's items take the common hover/focus style.
-  {:pb 2
-   "& .MuiListItemButton-root" mui/item-hover-sx})
-
 (def ^:private full-width-block-types
   ;; Interactive/wide blocks that shouldn't be squeezed into a column
   #{:type-code-explorer :data-model-excel-download})
@@ -589,7 +584,7 @@
   (let [selected-section-slug @(rf/subscribe [::subs/selected-section-slug])
         selected-page-slug @(rf/subscribe [::subs/selected-page-slug])
         expanded @(rf/subscribe [::subs/expanded-sections])]
-    [:> List {:disablePadding true :sx nav-list-sx}
+    [:> List {:disablePadding true :sx #js{:pb 2}}
      (for [{:keys [slug title pages]} tree]
        (let [expanded? (contains? expanded slug)]
          ^{:key slug}
@@ -637,7 +632,7 @@
     (if (empty? results)
       [:> Typography {:variant "body2" :color "text.secondary" :sx #js{:p 2}}
        (tr :search/results-count 0)]
-      [:> List {:disablePadding true :sx nav-list-sx}
+      [:> List {:disablePadding true :sx #js{:pb 2}}
        (for [{:keys [section-slug section-title pages]} results]
          ^{:key section-slug}
          [:<>
