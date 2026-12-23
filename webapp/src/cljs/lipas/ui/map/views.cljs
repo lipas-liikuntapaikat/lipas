@@ -225,6 +225,7 @@
         :value (:layer basemap)
         :label-fn second
         :value-fn first
+        :menu-sx {"& .MuiMenuItem-root" (mui/hover-sx nil)}
         :on-change #(==> [::events/select-basemap %])}]]
      [:> Grid {:item true}
       [:> Typography {:variant "caption"}
@@ -270,6 +271,7 @@
            :anchorEl @anchor-el
            :anchorOrigin {:vertical "top" :horizontal "left"}
            :transformOrigin {:vertical "bottom" :horizontal "left"}
+           :PaperProps {:sx {"& .MuiMenuItem-root" mui/item-hover-sx}}
            :on-close #(reset! anchor-el nil)}]
 
          (for [[k {:keys [label label2 icon]}] overlays
@@ -2307,6 +2309,7 @@
               :align-items "center"
               :box-shadow 2
               "& .MuiPaper-root" {:box-shadow "none"}
+              "& .MuiIconButton-root" mui/icon-hover-sx
               "& .MuiIconButton-root:not(.MuiIconButton-colorSecondary)" {:color mui/primary}
               "& .MuiIcon-root:not(.MuiIcon-colorSecondary)" {:color mui/primary}}
          :wrap "nowrap"}
