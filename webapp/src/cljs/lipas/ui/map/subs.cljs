@@ -67,25 +67,36 @@
   (fn [m _]
     (:zoom m)))
 
+(rf/reg-sub ::focus
+  :<- [::map]
+  (fn [m _]
+    (:focus m)))
+
 (rf/reg-sub ::popup
   :<- [::map]
   (fn [m _]
     (:popup m)))
 
+(defn- drawer-width [result-view detail mode-name media-width]
+  (cond
+    (#{"xs"} media-width)         "100%"
+    (and (#{"sm"} media-width)
+         (= :table result-view))  "100%"
+    (and (= :table result-view)
+         (nil? detail))           "100%"
+    (and (not (#{"xs" "sm"} media-width))
+         (= :analysis mode-name)) "700px"
+    :else                         "530px"))
+
 (rf/reg-sub ::drawer-width
   :<- [:lipas.ui.search.subs/search-results-view]
   :<- [::selected-sports-site]
+  :<- [:lipas.ui.loi.subs/selected-loi]
   :<- [::mode-name]
-  (fn [[result-view selected-site mode-name] [_ media-width]]
-    (cond
-      (#{"xs"} media-width)         "100%"
-      (and (#{"sm"} media-width)
-           (= :table result-view))  "100%"
-      (and (= :table result-view)
-           (empty? selected-site))  "100%"
-      (and (not (#{"xs" "sm"} media-width))
-           (= :analysis mode-name)) "700px"
-      :else                         "530px")))
+  :<- [:lipas.ui.subs/screen-size]
+  (fn [[result-view selected-site selected-loi mode-name screen-size] [_ media-width]]
+    (drawer-width result-view (or (not-empty selected-site) selected-loi)
+                  mode-name (or media-width screen-size))))
 
 (rf/reg-sub ::selected-sports-site-tab
   :<- [::map]
@@ -183,7 +194,9 @@
                          "%"  0
                          "px" (js/parseInt drawer-width))
           margin       20]
-      (if (and (#{"xs sm"} screen-size) (not drawer-open?))
+      ;; A closed drawer still counts on larger screens, so that things
+      ;; don't end up under it when it's opened again
+      (if (and (#{"xs" "sm"} screen-size) (not drawer-open?))
         [margin margin margin margin]
         [margin margin margin (+ margin drawer-width)]))))
 

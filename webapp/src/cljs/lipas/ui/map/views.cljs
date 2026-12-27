@@ -2208,7 +2208,8 @@
        :search [search/search-view
                 {:tr tr
                  :on-result-click (fn [{:keys [lipas-id]}]
-                                    (==> [::events/show-sports-site lipas-id]))}])
+                                    (==> [::events/show-sports-site lipas-id
+                                          {:from-results? true}]))}])
 
      ;; Floating bottom toolbar
      (when show-tools?
