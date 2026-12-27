@@ -484,8 +484,13 @@
 (defn ->mailto [{:keys [email subject body]}]
   (str "mailto:" email "?" (url/map->query {:subject subject :body body})))
 
-(defn now+ [ms]
-  (.toISOString (js/Date. (-> (js/Date.) .getTime (+ ms)))))
+(defn days-from-today
+  "The user's local date `n` days from today, as \"yyyy-mm-dd\"."
+  [n]
+  (let [d   (js/Date.)
+        _   (.setDate d (+ (.getDate d) n))
+        pad #(.padStart (str %) 2 "0")]
+    (str (.getFullYear d) "-" (pad (inc (.getMonth d))) "-" (pad (.getDate d)))))
 
 (defn round-safe
   ([x]
