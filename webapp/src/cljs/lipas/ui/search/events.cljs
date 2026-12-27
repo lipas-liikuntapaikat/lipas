@@ -1,8 +1,8 @@
 (ns lipas.ui.search.events
   (:require [ajax.core :as ajax]
             [clojure.string :as str]
-            [lipas.results-views :as results-views]
             [lipas.search-query :as search-query]
+            [lipas.search-views :as search-views]
             [lipas.ui.search.db :as db]
             [lipas.ui.utils :as utils]
             [lipas.utils :as cutils]
@@ -69,7 +69,7 @@
       (let [^js results (js/JSON.parse resp)
             total (or (some-> results .-hits .-total .-value) 0)
             {:keys [page page-size]} (get-in db [:search :pagination])
-            last-page (results-views/last-page total page-size)]
+            last-page (search-views/last-page total page-size)]
         (if (> page last-page)
           ;; The search has fewer results than before
           {:db (assoc-in db [:search :pagination :page] last-page)
@@ -93,7 +93,7 @@
 
 (defn- collect-search-data [db]
   (let [analysis? (analysis-mode? db)
-        area (results-views/search-area db)]
+        area (search-views/search-area db)]
     (-> db
         :search
         (select-keys [:string :filters :sort :pagination])
@@ -113,7 +113,7 @@
 (rf/reg-event-fx ::submit-search
   (fn [{:keys [db]} [_ fit-view?]]
     (let [params (collect-search-data db)
-          terse? (= :map (results-views/shown db))]
+          terse? (= :map (search-views/shown db))]
       {:dispatch [::search-fast params fit-view? terse?]})))
 
 (rf/reg-event-fx ::search-with-keyword
@@ -124,7 +124,7 @@
 
 (rf/reg-event-fx ::filters-updated
   (fn [{:keys [db]} [_ fit-view?]]
-    {:db (results-views/to-first-page db)
+    {:db (search-views/to-first-page db)
      :fx [[:dispatch [::submit-search fit-view?]]]}))
 
 (rf/reg-event-fx ::set-status-filter
@@ -227,11 +227,11 @@
 (rf/reg-event-fx ::set-results-view
   (fn [{:keys [db]} [_ view]]
     (let [new-db (-> db
-                     results-views/forget-return
+                     search-views/forget-return
                      (assoc-in [:search :results-view] view)
-                     results-views/switch)]
+                     search-views/switch)]
       {:db new-db
-       :fx [(when (not= (results-views/shown db) (results-views/shown new-db))
+       :fx [(when (not= (search-views/shown db) (search-views/shown new-db))
               [:dispatch [::submit-search]])]})))
 
 (rf/reg-event-db ::remember-table-scroll

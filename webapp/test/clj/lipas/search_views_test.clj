@@ -1,9 +1,9 @@
-(ns lipas.results-views-test
+(ns lipas.search-views-test
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.test.check.clojure-test :refer [defspec]]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop]
-            [lipas.results-views :as sut]))
+            [lipas.search-views :as sut]))
 
 (def page-sizes [25 50 100 250 500 1000])
 

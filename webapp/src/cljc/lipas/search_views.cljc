@@ -1,4 +1,4 @@
-(ns lipas.results-views
+(ns lipas.search-views
   "Search results are shown either as a table over the whole map, or on
   the map with a list beside it. Both show the same search, but each has
   paging and sorting of its own: a table is read a page at a time in the

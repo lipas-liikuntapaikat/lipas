@@ -7,7 +7,7 @@
             [lipas.data.ptv-review :as ptv-sync]
             [lipas.gpx :as gpx]
             [lipas.polygon-checks :as polygon-checks]
-            [lipas.results-views :as results-views]
+            [lipas.search-views :as search-views]
             [lipas.ui.map.hooks :as hooks]
             [lipas.ui.map.utils :as map-utils]
             [lipas.ui.ptv.review-data :as ptv-review]
@@ -55,9 +55,9 @@
   "Effects for a `new-db` in which the results may be on another view, the
   table or the map, than in `db`."
   [db new-db]
-  (let [new-db (results-views/switch new-db)]
+  (let [new-db (search-views/switch new-db)]
     {:db new-db
-     :fx [(when (not= (results-views/shown db) (results-views/shown new-db))
+     :fx [(when (not= (search-views/shown db) (search-views/shown new-db))
             [:dispatch [:lipas.ui.search.events/submit-search]])]}))
 
 (defn- small-screen? [db]
@@ -432,7 +432,7 @@
 
       ;; Closing a site or LOI would cover the map with the table, which a
       ;; click on the map isn't meant to do. They're closed with the button.
-      (and (results-views/table-chosen? db) (results-views/detail-open? db))
+      (and (search-views/table-chosen? db) (search-views/detail-open? db))
       {::keep-selected event}
 
       :else
