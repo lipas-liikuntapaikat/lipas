@@ -323,7 +323,9 @@
     (.on vector-hover "select"
          (fn [^js e]
            (let [coords (some-> e .-mapBrowserEvent .-coordinate)
-                 selected (.-selected e)]
+                 ;; Everything under the pointer: e.selected has only what
+                 ;; came there since the last event
+                 hovered (.getArray (.getFeatures vector-hover))]
 
              ;; Uncommenting this would enable selecting all geoms
              ;; attached to Lipas-ID on hover. However this causes
@@ -340,9 +342,9 @@
 
              (.setPosition popup-overlay coords)
              (==> [::events/show-popup
-                   (when (not-empty selected)
+                   (when (not-empty hovered)
                      ;; The popup names the first one: what a click opens
-                     {:data (-> selected
+                     {:data (-> hovered
                                 map-utils/smallest-area-first
                                 into-array
                                 map-utils/->geoJSON-clj)})]))))

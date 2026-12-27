@@ -113,10 +113,16 @@
     (-> map-ctx
         #_(map-utils/enable-edits-hover!))))
 
+(def ^:private same-spot-px
+  "Clicks this close to each other, in pixels, are on the same spot."
+  5)
+
 (defn start-drawing-hole!
   [{:keys [^js lmap layers] :as map-ctx} on-modifyend]
   (let [^js layer (-> layers :overlays :edits)
-        draw-hole (DrawHole. #js {:layers #js [layer]})
+        draw-hole (DrawHole. #js {:layers #js [layer]
+                                   ;; as in start-drawing!
+                                  :snapTolerance same-spot-px})
         source (.getSource layer)]
     (.addInteraction lmap draw-hole)
     (.on draw-hole "drawend"
@@ -192,10 +198,6 @@
 (def ^:private finishable-points
   "Distinct points a feature needs before a double-click may finish it."
   {"Polygon" 3 "LineString" 2})
-
-(def ^:private same-spot-px
-  "Clicks this close to each other, in pixels, are on the same spot."
-  5)
 
 (defn- on-spot? [^js lmap ^js px coord]
   (let [^js p (.getPixelFromCoordinate lmap (clj->js coord))]

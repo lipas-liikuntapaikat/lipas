@@ -570,11 +570,29 @@
       ->fcoll
       ->clj))
 
+(defn- polygon-vertices [f]
+  (when (= "Polygon" (-> f :geometry :type))
+    (sequence cat (-> f :geometry :coordinates))))
+
+(defn- drop-touches
+  "`kinks` without the points where a polygon's edge only touches a corner,
+  e.g. a hole's corner on the outer edge. Nothing crosses there."
+  [kinks fcoll]
+  (if (empty? (:features kinks))
+    kinks
+    (let [vertices (into [] (mapcat polygon-vertices) (:features fcoll))
+          ;; about 1 cm
+          near? (fn [a b] (< (Math/abs (- a b)) 1e-7))
+          touch? (fn [kink]
+                   (let [[x y] (-> kink :geometry :coordinates)]
+                     (some (fn [[vx vy]] (and (near? x vx) (near? y vy))) vertices)))]
+      (update kinks :features #(into [] (remove touch?) %)))))
+
 (defn find-problems [fcoll]
   (let [geom-type (-> fcoll :features first :geometry :type)]
     (when (#{"LineString" "Polygon"} geom-type)
       {:geom-type geom-type
-       :kinks (find-kinks fcoll)
+       :kinks (drop-touches (find-kinks fcoll) fcoll)
        ;;:intersections (find-intersections fcoll)
        })))
 
