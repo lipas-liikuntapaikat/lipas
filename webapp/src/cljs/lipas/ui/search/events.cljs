@@ -48,13 +48,19 @@
         :format (ajax/json-request-format)
         :response-format (ajax/raw-response-format)
         :on-success [::search-success-fast request-id]
-        :on-failure [::search-failure]}
+        :on-failure [::search-failure-fast request-id]}
        :db (-> db
                (assoc-in [:search :request-id] request-id)
                (assoc-in [:search :in-progress?] true)
              ;; Kept until some response is shown: a newer search may
              ;; replace this one before it's done
                (update-in [:search :fit-view?] #(or fit-view? %)))})))
+
+(rf/reg-event-fx ::search-failure-fast
+  (fn [{:keys [db]} [_ request-id error]]
+    ;; A newer search is still on its way or done
+    (when (= request-id (get-in db [:search :request-id]))
+      {:dispatch [::search-failure error]})))
 
 (rf/reg-event-fx ::search-success-fast
   (fn [{:keys [db]} [_ request-id resp]]
@@ -132,13 +138,16 @@
     {:db (if append?
            (update-in db [:search :filters :statuses] into statuses)
            (assoc-in db [:search :filters :statuses] statuses))
-     ;; The sites are in the same places as before: the map can stay
-     :dispatch [::filters-updated]}))
+     ;; The sites are in the same places as before: the map can stay.
+     ;; LOIs follow the filter too, but are searched only as the map moves.
+     :dispatch-n [[::filters-updated]
+                  [:lipas.ui.loi.events/search]]}))
 
 (rf/reg-event-fx ::remove-status-filter
   (fn [{:keys [db]} [_ status]]
     {:db (update-in db [:search :filters :statuses] (comp disj set) status)
-     :dispatch [::filters-updated]}))
+     :dispatch-n [[::filters-updated]
+                  [:lipas.ui.loi.events/search]]}))
 
 (rf/reg-event-fx ::set-type-filter
   (fn [{:keys [db]} [_ type-codes append?]]

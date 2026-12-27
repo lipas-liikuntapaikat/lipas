@@ -60,6 +60,11 @@
      :fx [(when (not= (search-views/shown db) (search-views/shown new-db))
             [:dispatch [:lipas.ui.search.events/submit-search]])]}))
 
+(rf/reg-event-fx ::update-results-view
+  ;; After something else than the events here has changed the state
+  (fn [{:keys [db]} _]
+    (switch-results-view db db)))
+
 (defn- small-screen? [db]
   (contains? #{"xs" "sm"} (:screen-size db)))
 
@@ -437,7 +442,8 @@
 
       :else
       {:fx
-       [[:dispatch [::show-sports-site nil]]
+;; After a click on the map, the map is what the user wants to see
+       [[:dispatch [::show-sports-site nil {:from-results? false}]]
         [:dispatch [::show-loi nil]]]})))
 
 (rf/reg-fx ::keep-selected
@@ -451,6 +457,7 @@
   (fn [_ [_ loi-id]]
     {:fx
      [[:dispatch [:lipas.ui.loi.events/select-loi loi-id]]
+      [:dispatch [::update-results-view]]
       (if loi-id
         [:dispatch [:lipas.ui.events/navigate :lipas.ui.routes.map/loi-view {:loi-id loi-id}]]
         [:dispatch [:lipas.ui.events/navigate :lipas.ui.routes.map/map]])]}))
@@ -462,6 +469,7 @@
           drawer-open? (or (some? loi-id) (not (small-screen? db)))]
       {:db (assoc-in db [:map :drawer-open?] drawer-open?)
        :fx [[:dispatch [:lipas.ui.loi.events/select-loi loi-id]]
+            [:dispatch [::update-results-view]]
             (when loi [:dispatch [::zoom-to-loi loi width]])]})))
 
 (rf/reg-event-fx ::show-sports-site
