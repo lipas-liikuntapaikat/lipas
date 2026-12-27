@@ -1,6 +1,7 @@
 {:actions "Toiminnot",
  :add "Lisää",
  :back "Takaisin",
+ :back-to-top "Takaisin alkuun",
  :browse-to-map "Siirry kartalle",
  :browse-to-portal "Siirry portaaliin",
  :cancel "Peruuta",
