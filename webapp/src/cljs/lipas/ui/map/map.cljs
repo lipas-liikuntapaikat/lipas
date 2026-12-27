@@ -298,9 +298,25 @@
                              :multi false
                              :condition events-condition/pointerMove})
 
-        select (SelectInteraction. #js {:layers #js [(-> layers :overlays :vectors)
-                                                     (-> layers :overlays :lois)]
-                                        :style styles/feature-style-selected})
+        ;; The feature a click selects. :condition gets the event but not
+        ;; the features, :filter the features but not the event.
+        clicked (atom nil)
+        select-layers [(-> layers :overlays :vectors)
+                       (-> layers :overlays :lois)]
+        select (SelectInteraction.
+                 #js {:layers (into-array select-layers)
+                      :condition (fn [^js e]
+                                   (let [click? (events-condition/singleClick e)]
+                                     (when click?
+                                       (reset! clicked
+                                               (-> (.getFeaturesAtPixel
+                                                     (.-map e) (.-pixel e)
+                                                     #js {:layerFilter #(some? (some #{%} select-layers))})
+                                                   map-utils/smallest-area-first
+                                                   first)))
+                                     click?))
+                      :filter (fn [f _layer] (identical? f @clicked))
+                      :style styles/feature-style-selected})
 
         lmap (ol/Map. opts)]
 
@@ -325,7 +341,11 @@
              (.setPosition popup-overlay coords)
              (==> [::events/show-popup
                    (when (not-empty selected)
-                     {:data (-> selected map-utils/->geoJSON-clj)})]))))
+                     ;; The popup names the first one: what a click opens
+                     {:data (-> selected
+                                map-utils/smallest-area-first
+                                into-array
+                                map-utils/->geoJSON-clj)})]))))
 
     (.on loi-hover "select"
          (fn [^js e]

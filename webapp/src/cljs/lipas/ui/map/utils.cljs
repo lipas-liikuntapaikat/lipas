@@ -571,10 +571,24 @@
       ->clj))
 
 (defn find-problems [fcoll]
-  (when (#{"LineString"} (-> fcoll :features first :geometry :type))
-    {:kinks (find-kinks fcoll)
-     ;;:intersections (find-intersections fcoll)
-     }))
+  (let [geom-type (-> fcoll :features first :geometry :type)]
+    (when (#{"LineString" "Polygon"} geom-type)
+      {:geom-type geom-type
+       :kinks (find-kinks fcoll)
+       ;;:intersections (find-intersections fcoll)
+       })))
+
+(defn- feature-area [^js f]
+  (let [^js geom (.getGeometry f)]
+    (when (#{"Polygon" "MultiPolygon"} (.getType geom))
+      (.getArea geom))))
+
+(defn smallest-area-first
+  "`features`, listed from the topmost down, with the ones the user most
+  likely points at first: points and lines, then areas from the smallest up.
+  A big area drawn on top would otherwise hide the small ones inside it."
+  [features]
+  (sort-by #(or (feature-area %) 0) features))
 
 (defn fix-features [ol-features]
   ol-features)

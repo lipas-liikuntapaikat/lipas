@@ -165,7 +165,7 @@
                                                                  (assoc res k b))
                                                                {}
                                                                %))]
-                                      (on-select (keys m))))}]
+                                      (on-select (keep (fn [[k v]] (when v k)) m))))}]
                      "")])]
 
                (for [[key {:keys [label hidden?]}] headers]
