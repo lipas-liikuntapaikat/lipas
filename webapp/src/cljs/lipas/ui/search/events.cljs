@@ -124,6 +124,12 @@
            (assoc-in db [:search :filters :type-codes] type-codes))
      :dispatch [::filters-updated :fit-view]}))
 
+(rf/reg-event-fx ::toggle-geometry-type-filter
+  (fn [{:keys [db]} [_ geometry-type on?]]
+    {:db (update-in db [:search :filters :geometry-types]
+                    #((if on? conj disj) (set %) geometry-type))
+     :dispatch [::filters-updated :fit-view]}))
+
 (rf/reg-event-fx ::set-city-filter
   (fn [{:keys [db]} [_ city-codes append?]]
     {:db (if append?

@@ -243,6 +243,7 @@
   [{:keys [tr size]}]
   (let [statuses (<== [::subs/statuses-filter])
         type-codes (<== [::subs/types-filter])
+        geometry-types (<== [::subs/geometry-types-filter])
         city-codes (<== [::subs/cities-filter])
         admins (<== [::subs/admins-filter])
         owners (<== [::subs/owners-filter])
@@ -276,7 +277,15 @@
       [selects/type-category-selector
        {:tr tr
         :value type-codes
-        :on-change #(==> [::events/set-type-filter %])}]]
+        :on-change #(==> [::events/set-type-filter %])}]
+
+      ;; Points, routes, areas
+      (into [:<>]
+            (for [geometry-type ["Point" "LineString" "Polygon"]]
+              [checkboxes/checkbox
+               {:value (contains? geometry-types geometry-type)
+                :label (tr (keyword :type geometry-type))
+                :on-change #(==> [::events/toggle-geometry-type-filter geometry-type %])}]))]
 
      ;; Regions filter (cities, avis, provinces)
      [filter-layout {:size size}

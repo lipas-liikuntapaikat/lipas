@@ -54,6 +54,10 @@
   (fn [db _]
     (-> db :search :filters :type-codes set)))
 
+(rf/reg-sub ::geometry-types-filter
+  (fn [db _]
+    (-> db :search :filters :geometry-types set)))
+
 (rf/reg-sub ::cities-filter
   (fn [db _]
     (-> db :search :filters :city-codes set)))

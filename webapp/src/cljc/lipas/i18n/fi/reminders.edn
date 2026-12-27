@@ -5,6 +5,7 @@
  :in-a-year "Vuoden kuluttua",
  :message "Viesti",
  :placeholder "Muista tarkistaa liikuntapaikka \"{1}\" {2}",
+ :remind-after-closing "Lisää muistutus tarkistaa, onko paikka taas käytössä",
  :select-date "Valitse päivämäärä",
  :title "Lisää muistutus",
  :tomorrow "Huomenna"}

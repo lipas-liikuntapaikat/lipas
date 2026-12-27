@@ -406,6 +406,9 @@
            :label (tr :type/name)
            :value-fn :type-code
            :label-fn (comp locale :name)
+           ;; "Stairs" finds the types whose description mentions them
+           :search-text-fn (fn [{:keys [description tags]}]
+                             (str/join " " (cons (locale description) (locale tags))))
            :on-change #(reset! selected-type %)}]]
 
         ;; Apu ankka button
