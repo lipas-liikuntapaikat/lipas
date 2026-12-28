@@ -951,14 +951,14 @@
 
 (defn single-route
   [{:keys [read-only? route-props lipas-id type-code route activity-k
-           locale _label _description _set-field set-field edit-itrs?]}]
+           locale _label _description _set-field edit-itrs?]}]
   ;; Ensure route has an :id - required by schema since commit 63af05df
   (r/with-let [route-form-state (r/atom (if (:id route)
                                           route
                                           (assoc route :id (str (random-uuid)))))
                _ (add-watch route-form-state :lol
                             (fn [_key _atom _old-state new-state]
-                              (set-field [new-state])))]
+                              (==> [::events/edit-only-route lipas-id activity-k new-state])))]
 
     (let [tr           (<== [:lipas.ui.subs/translator])
           field-sorter (<== [::subs/field-sorter activity-k])
@@ -976,7 +976,7 @@
         :state        route-form-state
         :compute-itrs-technical
         (fn []
-          (let [fids     (set (:fids @route-form-state))
+          (let [fids     (set (:fids route))
                 features (:features geoms)
                 values   (->> features
                               (filter #(contains? fids (:id %)))
