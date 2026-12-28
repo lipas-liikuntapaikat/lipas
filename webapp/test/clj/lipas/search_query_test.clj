@@ -188,5 +188,28 @@
       (is (= {:areas [3 2] :routes [5]} (largest {:filters {:statuses #{"active"}}}))))
     (testing "whole country when zoomed far out"
       (is (= [3 4 2] (:areas (largest {:zoom 2})))))
+    (testing "fewer when zoomed in, as they come with full geometries"
+      (let [size #(get-in (search-query/->es-search-body (assoc base-params :zoom %) nil true)
+                          [:aggs :in-view :aggs :routes :aggs :top :top_hits :size])]
+        (is (= [25 25 5 5] (map size [3 8 9 14])))))
+    (testing "no extra sites without a usable view, and the search still works"
+      (doseq [bbox [nil
+                    {:top-left nil :bottom-right nil}
+                    {:top-left [23.0 61.0] :bottom-right [27.0 63.0]}
+                    {:top-left [27.0 63.0] :bottom-right [23.0 61.0]}]]
+        (is (= {} (largest {:bbox bbox})))
+        (testing "unless the whole country is in view"
+          (is (= [3 4 2] (:areas (largest {:bbox bbox :zoom 2})))))))
+    (testing "an index without the sizes gives nothing, not an error"
+      (let [{:keys [client]} (:lipas/search @test-system)
+            idx "largest_sites_probe_test"
+            body (search-query/->es-search-body base-params nil true)]
+        (try
+          (search/create-index! client idx
+                                (update-in (:sports-site search/mappings) [:mappings :properties]
+                                           #(apply dissoc % (keys search/added-sports-site-fields))))
+          (is (= 200 (:status (search/search client idx body))))
+          (finally
+            (try (search/delete-index! client idx) (catch Exception _ nil))))))
     (testing "only for the map"
       (is (nil? (:aggs (search-query/->es-search-body base-params nil false)))))))

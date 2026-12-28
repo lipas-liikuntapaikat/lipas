@@ -667,7 +667,7 @@
         (map-utils/clear-population!)
         (cond->
           lipas-id (map-utils/select-sports-site! lipas-id)
-          fit? (map-utils/fit-to-extent! (-> vectors-layer .getSource .getExtent)))
+          fit? (map-utils/fit-to-extent! (results-extent vectors-layer)))
         (map-utils/enable-population-hover!)
         (show-population! reachability)
         (show-schools! reachability)

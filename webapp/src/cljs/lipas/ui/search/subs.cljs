@@ -185,10 +185,10 @@
   :<- [:lipas.ui.subs/translator]
   :<- [:lipas.ui.sports-sites.subs/active-types]
   :<- [:lipas.ui.sports-sites.subs/cities-by-city-code]
-  (fn [[results tr types cities] _]
+  (fn [[^js results tr types cities] _]
     (let [locale (tr)
           data {:types types :cities cities :locale locale}]
-      (->> (-> results (js->clj :keywordize-keys true) :hits :hits)
+      (->> (-> (some-> results .-hits .-hits) (js->clj :keywordize-keys true))
            (map (partial ->list-entry data))
            (sort-by :score utils/reverse-cmp)
            vec))))

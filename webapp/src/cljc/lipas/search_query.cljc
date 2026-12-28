@@ -145,20 +145,32 @@
       :coordinates [top-left bottom-right]}
      :relation "intersects"}}})
 
-(def largest-per-kind
+(defn- largest-per-kind
   "How many of the largest areas, and of the longest routes, the map gets in
-  addition to the sites nearest to its center."
-  25)
+  addition to the sites nearest to its center. Zoomed in the sites come with
+  their full geometries, tens of kilobytes for a route across the country."
+  [zoom]
+  (if (> full-geoms-threshold zoom) 25 5))
+
+(defn- box?
+  "The corners are missing until the map has reported its view, and at the
+  far edges of the map they can be the wrong way around in WGS84."
+  [{[left top] :top-left [right bottom] :bottom-right}]
+  (and left top right bottom (< left right) (< bottom top)))
 
 (defn- ->largest-aggs
   "The largest areas and the longest routes that are at least partly in
-  `bbox`. The map shows only the sites nearest to its center, and a national
-  park or a long route over half the view may not be one of them."
-  [bbox source]
+  `bbox`, or anywhere without one. The map shows only the sites nearest to
+  its center, and a national park or a long route over half the view may not
+  be one of them."
+  [bbox zoom source]
   (letfn [(largest [field]
             {:filter {:range {field {:gt 0}}}
-             :aggs {:top {:top_hits {:size largest-per-kind
-                                     :sort [{field {:order "desc"}}
+             :aggs {:top {:top_hits {:size (largest-per-kind zoom)
+                                     ;; An index without the field gives
+                                     ;; nothing instead of an error
+                                     :sort [{field {:order "desc"
+                                                    :unmapped_type "long"}}
                                             {:lipas-id {:order "asc"}}]
                                      :_source source}}}})]
     {:in-view
@@ -307,8 +319,9 @@
 
        (cond-> params
          ;; terse? = the map is on screen
-         terse? (assoc :aggs (->largest-aggs (when (> zoom 3) bbox)
-                                             (:_source params)))
+         (and terse? (or (not (> zoom 3)) (box? bbox)))
+         (assoc :aggs (->largest-aggs (when (> zoom 3) bbox) zoom (:_source params)))
+
          bbox? (add-filter (->geo-intersects-filter bbox))
          statuses (add-filter {:terms {:status statuses}})
          type-codes (add-filter {:terms {:type.type-code type-codes}})
