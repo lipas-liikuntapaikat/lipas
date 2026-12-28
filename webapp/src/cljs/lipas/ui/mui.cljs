@@ -190,9 +190,15 @@
     :body1
     {:font-weight 400
      :line-height 1.5}
+    ;; Regular like body1. It was bold (JYU, 2018) for the front page's
+    ;; bullet lists; since MUI v4 tables, alerts and list descriptions use
+    ;; body2 too, so places that want emphasis set 600 themselves.
     :body2
-    {:font-weight 600
+    {:font-weight 400
      :line-height 1.5}
+    ;; LVV's emphasis weight; it was lighter (500) than the body2 under it.
+    :subtitle2
+    {:font-weight 600}
     :button
     {:font-weight 600
      :text-transform "none"}}

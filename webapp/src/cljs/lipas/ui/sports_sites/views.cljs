@@ -770,7 +770,7 @@
          [:<>
 
          ;; Pools
-          [:> Typography {:variant "body2"}
+          [:> Typography {:variant "body2" :sx {:font-weight 600}}
            (tr :lipas.swimming-pool.pools/headline)]
           [pools-field
            {:tr tr
@@ -778,7 +778,7 @@
             :read-only? read-only?}]
 
          ;; Slides
-          [:> Typography {:variant "body2"}
+          [:> Typography {:variant "body2" :sx {:font-weight 600}}
            (tr :lipas.swimming-pool.slides/headline)]
           [slides-field
            {:tr tr

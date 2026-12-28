@@ -81,7 +81,7 @@
      (for [type (sort-by :type-code types)]
        [:> Accordion {:key (:type-code type) :TransitionProps #js{:unmountOnExit true}}
         [:> AccordionSummary {:expandIcon (r/as-element [:> ExpandMoreIcon])}
-         [:> Typography {:variant "body2"}
+         [:> Typography {:variant "body2" :sx {:font-weight 600}}
           (str (:type-code type) " - " (get-in type [:name locale]))]]
 
         [:> AccordionDetails

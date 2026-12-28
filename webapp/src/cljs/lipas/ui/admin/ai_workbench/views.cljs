@@ -382,7 +382,7 @@
    ;; top-p slider (0–1)
    [:> Stack {:spacing 0}
     [:> Stack {:direction "row" :align-items "center" :spacing 1}
-     [:> Typography {:variant "body2"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600}}
       (str "Focus (top_p): " (.toFixed (or (:top-p params) 0.5) 2))]
      [help-icon "Controls word variety. Low = predictable text, high = more varied word choices."]]
     [:> Slider
@@ -396,7 +396,7 @@
    ;; presence-penalty slider
    [:> Stack {:spacing 0}
     [:> Stack {:direction "row" :align-items "center" :spacing 1}
-     [:> Typography {:variant "body2"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600}}
       (str "Repetition (presence_penalty): " (.toFixed (or (:presence-penalty params) -2) 1))]
      [help-icon "Negative = stay on topic, positive = avoid repetition and explore new topics."]]
     [:> Slider
@@ -419,7 +419,7 @@
                                  (rf/dispatch [::events/set-param :temperature
                                                (if checked 1.0 nil)]))}])
        :label   (r/as-element
-                  [:> Typography {:variant "body2"}
+                  [:> Typography {:variant "body2" :sx {:font-weight 600}}
                    (str "Randomness (temperature)"
                         (when (some? (:temperature params))
                           (str ": " (.toFixed (:temperature params) 2))))])}]
@@ -441,7 +441,7 @@
    ;; top-p slider (narrow range 0.85–0.95)
    [:> Stack {:spacing 0}
     [:> Stack {:direction "row" :align-items "center" :spacing 1}
-     [:> Typography {:variant "body2"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600}}
       (str "Focus (top_p): " (.toFixed (or (:top-p params) 0.90) 2))]
      [help-icon "Controls word variety. Recommended range 0.85\u20130.95 for Gemini."]]
     [:> Slider
@@ -455,7 +455,7 @@
    ;; thinking level toggle
    [:> Stack {:spacing 0 :sx #js {:mt 1}}
     [:> Stack {:direction "row" :align-items "center" :spacing 1}
-     [:> Typography {:variant "body2"} "Thinking level"]
+     [:> Typography {:variant "body2" :sx {:font-weight 600}} "Thinking level"]
      [help-icon "Controls how much reasoning the model does before answering. Higher = better quality but slower."]]
     [:> ToggleButtonGroup
      {:value     (or (:thinking-level params) "minimal")
@@ -505,7 +505,7 @@
                 ^{:key value}
                 [:> MenuItem {:value value}
                  [:> Stack {:spacing 0}
-                  [:> Typography {:variant "body2"} label]
+                  [:> Typography {:variant "body2" :sx {:font-weight 600}} label]
                   [:> Typography {:variant "caption" :color "text.secondary"} desc]]])]
 
              ;; Provider-specific controls
