@@ -98,6 +98,11 @@
    :search-meta.sort.address (collation-field "fi")
    :search-meta.sort.postal-office (collation-field "fi")})
 
+(def ^:private size-fields
+  "See lipas.backend.gis/total-size"
+  {:search-meta.location.size.area-m2 {:type "long"}
+   :search-meta.location.size.length-m {:type "long"}})
+
 ;; Helper functions for generating explicit ES mappings from prop-types
 
 (defn- prop-type->es-mapping
@@ -177,9 +182,7 @@
         {:search-meta.location.wgs84-point {:type "geo_point"}
          :search-meta.location.wgs84-center {:type "geo_point"}
          :search-meta.location.wgs84-end {:type "geo_point"}
-         :search-meta.location.geometries {:type "geo_shape"}
-         :search-meta.location.size.area-m2 {:type "long"}
-         :search-meta.location.size.length-m {:type "long"}}
+         :search-meta.location.geometries {:type "geo_shape"}}
 
         ;; Search-meta enrichment fields (multilingual and computed)
         ;; Name fields the UI offers as sort columns get an icu_collation_keyword
@@ -294,6 +297,7 @@
         ;; Combine all mappings
         all-properties (merge core-fields
                               geo-fields
+                              size-fields
                               search-meta-sort-fields
                               search-meta-fields
                               property-mappings
@@ -470,7 +474,8 @@
   existing mapping: startup puts these onto existing indices
   (`put-added-fields!`). Keep them identical to `generate-explicit-mapping`."
   (merge {:decommission-year {:type "integer"}}
-         search-meta-sort-fields))
+         search-meta-sort-fields
+         size-fields))
 
 (defn put-added-fields!
   "Adds `added-sports-site-fields` to the mapping of existing `index`."
