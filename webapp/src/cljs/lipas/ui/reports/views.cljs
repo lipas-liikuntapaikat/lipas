@@ -138,7 +138,7 @@
 
         ;; Quick selects
         [:> Grid {:item true :xs 12}
-         [:> Typography {:variant "body2" :style {:margin-top "1em"}}
+         [:> Typography {:variant "body2" :style {:font-weight 600 :margin-top "1em"}}
           (tr :reports/shortcuts)]]
 
         (into

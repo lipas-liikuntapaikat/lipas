@@ -213,7 +213,7 @@
         ;; Tooltip header
           (when-not hide-header?
             [:> Typography
-             {:variant "body2" :align "center" :style {:margin-bottom "0.25em"}}
+             {:variant "body2" :align "center" :style {:font-weight 600 :margin-bottom "0.25em"}}
              label])
 
         ;; Content table

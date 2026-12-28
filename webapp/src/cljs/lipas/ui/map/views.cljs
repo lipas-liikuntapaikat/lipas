@@ -443,7 +443,7 @@
      {:style
       {:padding "0.5em"
        :width (when (< 100 (count name')) "150px")}}
-     [:> Typography {:variant "body2"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600}}
       name']
      (when-not (#{"active"} status)
        [:> Typography {:variant "body2" :color "error"}
@@ -458,7 +458,7 @@
      {:style
       {:padding "0.5em"
        :width (when (< 100 (count loi-type)) "150px")}}
-     [:> Typography {:variant "body2"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600}}
       (:loi-type texts)]
      [:> Typography {:variant "caption"}
       (:loi-category texts)]]))
@@ -500,7 +500,7 @@
     [:> Paper
      {:style
       {:padding "0.5em"}}
-     [:> Typography {:variant "body2"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600}}
       (:name data)]
      [:> Typography {:variant "caption"}
       (:type data)]]))

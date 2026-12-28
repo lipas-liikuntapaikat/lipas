@@ -677,7 +677,7 @@
 
         ;; Results ocunt
         [:> Typography
-         {:variant "body2" :style {:font-size "0.9rem" :margin-left "0.5em"}}
+         {:variant "body2" :style {:font-weight 600 :font-size "0.9rem" :margin-left "0.5em"}}
          (tr :search/results-count total)]
 
         ;; Clear filters button

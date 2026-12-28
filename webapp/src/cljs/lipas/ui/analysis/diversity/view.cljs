@@ -92,7 +92,7 @@
                                 :default-expanded false}
        [:<>
         [:> Grid {:item true :xs 12}
-         [:> Typography {:variant "body2"}
+         [:> Typography {:variant "body2" :sx {:font-weight 600}}
           (str (tr :map.import/headline) " (polygon)")]]
         [:> Grid {:item true}
          [:input

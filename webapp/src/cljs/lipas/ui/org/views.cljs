@@ -1252,7 +1252,7 @@
             (when (and selectable? (seq selected))
               [:> Box {:sx {:display "flex" :gap 1 :mb 2 :align-items "center"
                             :p 1 :bgcolor "action.hover" :border-radius 1}}
-               [:> Typography {:variant "body2"}
+               [:> Typography {:variant "body2" :sx {:font-weight 600}}
                 (tr :lipas.bulk-operations/n-sites-selected (count selected))]
                [:> Box {:sx {:flex 1}}]
                (when (and can-release? (seq selected-owned))

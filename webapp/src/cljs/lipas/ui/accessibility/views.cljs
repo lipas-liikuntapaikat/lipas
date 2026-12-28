@@ -21,7 +21,7 @@
        [:<>]
        (for [[group sentences] statements]
          [:> Grid {:item true :xs 12}
-          [:> Typography {:variant "body2"}
+          [:> Typography {:variant "body2" :sx {:font-weight 600}}
            group]
           (into [:ul]
                 (for [s sentences]

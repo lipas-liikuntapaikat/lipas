@@ -63,14 +63,14 @@
 
        ;; Region selector
        [:> Grid {:item true :xs 12}
-        [:> Typography {:variant "body2"} (tr :actions/select-cities)]
+        [:> Typography {:variant "body2" :sx {:font-weight 600}} (tr :actions/select-cities)]
         [selects/region-selector
          {:value     regions
           :on-change #(==> [::events/select-cities %])}]]
 
        ;; Type selector
        [:> Grid {:item true :xs 12}
-        [:> Typography {:variant "body2"} (tr :actions/select-types)]
+        [:> Typography {:variant "body2" :sx {:font-weight 600}} (tr :actions/select-types)]
         [selects/type-category-selector
          {:tr        tr
           :value     types

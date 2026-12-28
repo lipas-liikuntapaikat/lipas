@@ -394,7 +394,7 @@
          [:> Paper
           {:style
            {:padding "1em" :background-color "#f5e642"}}
-          [:> Typography {:variant "body2" :paragraph true}
+          [:> Typography {:variant "body2" :sx {:font-weight 600} :paragraph true}
            "Info"]
           [:> Typography {:variant "body1" :paragraph true}
            (tr :analysis/description)]
