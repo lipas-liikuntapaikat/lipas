@@ -3,10 +3,6 @@
             [lipas.utils :as utils]
             [re-frame.core :as rf]))
 
-(rf/reg-event-fx ::init-edit-view
-  (fn [_ _]
-    {}))
-
 (rf/reg-event-fx ::add-route
   (fn [{:keys [db]} [_ lipas-id]]
     {:db (-> db
@@ -32,9 +28,12 @@
 ;; opened, as parts can be added, joined and removed on the map meanwhile.
 (rf/reg-event-fx ::edit-only-route
   (fn [{:keys [db]} [_ lipas-id activity-k route]]
-    (let [features (get-in db [:sports-sites lipas-id :editing :location :geometries :features])]
-      {:dispatch [:lipas.ui.sports-sites.events/edit-field lipas-id [:activities activity-k :routes]
-                  [(assoc route :fids (into #{} (map :id) features))]]})))
+    (let [edit     (get-in db [:sports-sites lipas-id :editing])
+          features (get-in edit [:location :geometries :features])]
+      ;; Never in place of several routes
+      (when-not (next (get-in edit [:activities activity-k :routes]))
+        {:dispatch [:lipas.ui.sports-sites.events/edit-field lipas-id [:activities activity-k :routes]
+                    [(assoc route :fids (into #{} (map :id) features))]]}))))
 
 (rf/reg-event-fx ::finish-route-details
   (fn [{:keys [db]} [_ {:keys [fids route id lipas-id activity-k]}]]
