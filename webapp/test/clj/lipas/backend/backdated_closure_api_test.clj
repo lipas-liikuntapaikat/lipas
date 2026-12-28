@@ -120,7 +120,7 @@
                                [:mappings :properties]
                                #(apply dissoc % (keys search/added-sports-site-fields)))
         ;; A site as it's saved, with everything `enrich` adds
-        doc (-> (tu/make-point-site 990001)
+        doc (-> (tu/make-route-site 990001)
                 (assoc :status closed :decommission-year 2018 :www "www.a.fi")
                 core/enrich)]
     (try

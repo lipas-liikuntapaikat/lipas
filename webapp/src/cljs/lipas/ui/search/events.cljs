@@ -256,27 +256,18 @@
   (fn [db [_ v]]
     (assoc-in db [:search :selected-results-table-columns] v)))
 
-(defn resolve-sort-change
-  "If sort-fn has changed, reset sort order to ascending"
-  [db sort]
-  (if (= (-> db :search :sort :sort-fn) (sort :sort-fn))
-    sort
-    {:asc? true :sort-fn (sort :sort-fn)}))
-
 (rf/reg-event-fx ::change-sort-order
   (fn [{:keys [db]} [_ sort]]
-    (let [new-sort (resolve-sort-change db sort)]
-      {:db (update-in db [:search :sort] merge new-sort)
-       :dispatch [::submit-search]})))
+    {:db (update-in db [:search :sort] search-query/change-sort sort)
+     :dispatch [::submit-search]}))
 
-;; This can be combined with other sort options
 (rf/reg-event-fx ::toggle-sorting-by-distance
   (fn [{:keys [db]} _]
-    (let [path [:search :sort]]
-      {:db (update-in db path #(if (= (:sort-fn %) :score)
-                                 (merge % {:sort-fn :name :asc? true})
-                                 (merge % {:sort-fn :score :asc? false})))
-       :dispatch [::submit-search]})))
+    {:db (assoc-in db [:search :sort]
+                   (if (= :score (get-in db [:search :sort :sort-fn]))
+                     {:sort-fn :name :asc? true}
+                     {:sort-fn :score :asc? false}))
+     :dispatch [::submit-search]}))
 
 (rf/reg-event-fx ::change-result-page
   (fn [{:keys [db]} [_ page]]
