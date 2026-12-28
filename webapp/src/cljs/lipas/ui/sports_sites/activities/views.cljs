@@ -33,6 +33,7 @@
             [lipas.ui.sports-sites.subs :as sports-sites-subs]
             [lipas.ui.sports-sites.views :as sports-sites-views]
             [lipas.ui.utils :refer [<== ==>] :as utils]
+            [lipas.utils :as cutils]
             [re-frame.core :as rf]
             [reagent.core :as r]))
 
@@ -165,9 +166,7 @@
 (defn contacts
   [{:keys [read-only? locale label description set-field
            value contact-props]}]
-  (r/with-let [state (r/atom (->> value
-                                  (map #(assoc % :id (gensym)))
-                                  (utils/index-by :id)))
+  (r/with-let [state (r/atom (cutils/index-in-order value))
                dialog-init-state {:open? false
                                   :data  nil
                                   :mode  :edit}
@@ -358,9 +357,7 @@
 
 (defn textlist
   [{:keys [read-only? locale label description set-field value]}]
-  (r/with-let [state (r/atom (->> value
-                                  (map #(assoc % :id (gensym)))
-                                  (utils/index-by :id)))
+  (r/with-let [state (r/atom (cutils/index-in-order value))
                dialog-init-state {:open? false
                                   :data  nil
                                   :mode  :edit}
@@ -399,14 +396,6 @@
           :hide-header-row? true
           :read-only?       read-only?
           :items            (->> @state vals)
-          :on-dnd-end       (fn [items]
-                              (reset! state
-                                      (->> items
-                                           (map #(assoc % :id (gensym)))
-                                           (utils/index-by :id)))
-                              (set-field (->> @state
-                                              vals
-                                              (mapv #(dissoc % :id)))))
           :on-add           (fn []
                               (reset! dialog-state {:open? true
                                                     :mode  :add
@@ -421,7 +410,8 @@
                                               vals
                                               (mapv #(dissoc % :id)))))
           :on-user-sort     (fn [items]
-                              (set-field (mapv #(dissoc % :id) items)))
+                              (reset! state (cutils/index-in-order (map #(get @state (:id %)) items)))
+                              (set-field (mapv #(dissoc % :id) (vals @state))))
           :add-tooltip      (tr :actions/add)
           :edit-tooltip     (tr :actions/edit)
           :delete-tooltip   (tr :actions/delete)
@@ -690,9 +680,7 @@
 
 (defn images
   [{:keys [value on-change locale label helper-text read-only? lipas-id image-props]}]
-  (r/with-let [state (r/atom (->> value
-                                  (map #(assoc % :id (gensym)))
-                                  (utils/index-by :id)))
+  (r/with-let [state (r/atom (cutils/index-in-order value))
                dialog-init-state {:open? false
                                   :data  nil
                                   :mode  :edit}
@@ -773,8 +761,8 @@
                                  (swap! popper-state assoc :open? false))
 
           :on-user-sort (fn [items]
-                          (on-change (->> items
-                                          (mapv #(dissoc % :id)))))
+                          (reset! state (cutils/index-in-order (map #(get @state (:id %)) items)))
+                          (on-change (mapv #(dissoc % :id) (vals @state))))
           :add-tooltip         (tr :actions/add)
           :edit-tooltip        (tr :actions/edit)
           :delete-tooltip      (tr :actions/delete)
@@ -822,9 +810,7 @@
 
 (defn videos
   [{:keys [value on-change locale label helper-text read-only?]}]
-  (r/with-let [state (r/atom (->> value
-                                  (map #(assoc % :id (gensym)))
-                                  (utils/index-by :id)))
+  (r/with-let [state (r/atom (cutils/index-in-order value))
                dialog-init-state {:open? false
                                   :data  nil
                                   :mode  :edit}
@@ -881,8 +867,8 @@
                                              (mapv #(dissoc % :id)))))
 
           :on-user-sort (fn [items]
-                          (on-change (->> items
-                                          (mapv #(dissoc % :id)))))
+                          (reset! state (cutils/index-in-order (map #(get @state (:id %)) items)))
+                          (on-change (mapv #(dissoc % :id) (vals @state))))
 
           :add-tooltip     (tr :actions/add)
           :edit-tooltip    (tr :actions/edit)

@@ -4,19 +4,31 @@
             ["@mui/material/GridLegacy$default" :as Grid]
             ["@mui/material/InputLabel$default" :as InputLabel]
             ["@mui/material/Link$default" :as Link]
+            ["@mui/material/TextField$default" :as TextField]
             [lipas.ui.components.text-fields :as text-fields]
             [lipas.ui.utils :as utils]))
 
 (defn ->display-tf [{:keys [label value mui-props]} multiline? rows]
-  (let [value (utils/display-value value :empty "-" :links? false)]
-    [text-fields/text-field
-     (merge {:label      label
-             :multiline  multiline?
-             :rows       rows
-             :value      value
-             :disabled   true
-             :read-only? true}
-            mui-props)]))
+  (let [text (utils/display-value value :empty "-" :links? false)]
+    (if (and (coll? value) (seq value))
+      ;; Several values rarely fit on one line. MUI's own multiline input
+      ;; (unlike the one in text-field) is as high as its text.
+      [:> TextField
+       (merge {:label           label
+               :multiline       true
+               :value           text
+               :disabled        true
+               :variant         "standard"
+               :InputLabelProps {:shrink true}}
+              mui-props)]
+      [text-fields/text-field
+       (merge {:label      label
+               :multiline  multiline?
+               :rows       rows
+               :value      text
+               :disabled   true
+               :read-only? true}
+              mui-props)])))
 
 (defn ->link
   "Layout is similar to text-field but contains a link."

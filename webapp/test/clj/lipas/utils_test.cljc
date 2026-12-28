@@ -371,3 +371,16 @@
 
 (comment
   (clojure.test/run-tests *ns*))
+
+(deftest index-in-order-test
+  (let [values (mapv #(hash-map :n %) (range 200))
+        state (utils/index-in-order values)
+        order #(mapv :n (vals %))]
+    (is (= (range 200) (order state)))
+    (is (every? (fn [[id m]] (= id (:id m))) state))
+    (testing "a changed row stays in its place"
+      (is (= (range 200) (order (assoc-in state [(key (nth (seq state) 50)) :x] 1)))))
+    (testing "a new row comes last"
+      (is (= 200 (last (order (assoc state (gensym) {:n 200}))))))
+    (testing "rows can be put in a new order"
+      (is (= (reverse (range 200)) (order (utils/index-in-order (reverse (vals state)))))))))

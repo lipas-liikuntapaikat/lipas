@@ -15,6 +15,7 @@
  :done "Done"
  :download "Download",
  :download-excel "Download",
+ :drag-to-reorder "Drag to change the order",
  :duplicate "Duplicate",
  :edit "Edit",
  :fill-data "Fill",

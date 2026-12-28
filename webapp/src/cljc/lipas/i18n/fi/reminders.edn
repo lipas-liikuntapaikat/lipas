@@ -1,5 +1,6 @@
 {:after-one-month "Kuukauden kuluttua",
  :after-six-months "Puolen vuoden kuluttua",
+ :date-in-past "Muistutuksen ajankohdan täytyy olla tulevaisuudessa",
  :description "Viesti lähetetään sähköpostiisi valittuna ajankohtana",
  :in-a-week "Viikon kuluttua",
  :in-a-year "Vuoden kuluttua",
