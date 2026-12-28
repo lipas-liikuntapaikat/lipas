@@ -44,8 +44,8 @@
   [m locale]
   (let [separator (if (= :en locale) "." ",")]
     (cond
-      (< m 99.95) (str (fixed m 1 separator) " m")
-      (< m 999.5) (str (fixed m 0 separator) " m")
-      (< m 9995) (str (fixed (/ m 1000) 2 separator) " km")
-      (< m 99950) (str (fixed (/ m 1000) 1 separator) " km")
-      :else (str (fixed (/ m 1000) 0 separator) " km"))))
+      (< m 99.95) (str (fixed m 1 separator) "\u00a0m")
+      (< m 999.5) (str (fixed m 0 separator) "\u00a0m")
+      (< m 9995) (str (fixed (/ m 1000) 2 separator) "\u00a0km")
+      (< m 99950) (str (fixed (/ m 1000) 1 separator) "\u00a0km")
+      :else (str (fixed (/ m 1000) 0 separator) "\u00a0km"))))

@@ -42,6 +42,7 @@
             ["@mui/material/Toolbar$default" :as Toolbar]
             ["@mui/material/Tooltip$default" :as Tooltip]
             ["@mui/material/Typography$default" :as Typography]
+            ["mdi-material-ui/CallMerge$default" :as CallMerge]
             ["mdi-material-ui/ContentCut$default" :as ContentCut]
             ["mdi-material-ui/ContentDuplicate$default" :as ContentDuplicate]
             ["mdi-material-ui/Eraser$default" :as Eraser]
@@ -67,6 +68,7 @@
             [lipas.ui.loi.views :as loi]
             [lipas.ui.map.events :as events]
             [lipas.ui.map.import :as import]
+            [lipas.ui.map.join-views :as join-views]
             [lipas.ui.map.map :as ol-map]
             [lipas.ui.map.subs :as subs]
             [lipas.ui.mui :as mui]
@@ -786,7 +788,7 @@
                           :lat (second first-point)
                           :on-success [:lipas.ui.map.events/on-reverse-geocoding-success]}]))}]]))
 
-(defn get-map-tool-items [{:keys [tr lipas-id type-code sub-mode activity-value edit-activities? edit-itrs? editing? can-edit-map? geom-type]}]
+(defn get-map-tool-items [{:keys [tr lipas-id type-code sub-mode activity-value edit-activities? edit-itrs? editing? can-edit-map? geom-type part-count]}]
   (->> [;; Import geom
         (when (and editing? can-edit-map? (#{"LineString" "Polygon"} geom-type))
           [:> MenuItem {:on-click #(do
@@ -863,6 +865,19 @@
             [:> ContentCut
              {:color (if (= sub-mode :splitting) "secondary" "inherit")}]]
            [:> ListItemText (tr :map/split-linestring)]])
+
+        ;; Join linestrings
+        (when (and editing? can-edit-map? (#{"LineString"} geom-type))
+          [:> MenuItem
+           {:disabled (< part-count 2)
+            :on-click
+            #(do
+               (==> [::events/close-more-tools-menu])
+               (==> [::events/start-editing lipas-id :joining geom-type]))}
+           [:> ListItemIcon
+            [:> CallMerge
+             {:color (if (= sub-mode :joining) "secondary" "inherit")}]]
+           [:> ListItemText (tr :map.join/title)]])
 
         ;; Travel direction
         (when (and editing?
@@ -1073,7 +1088,9 @@
                                               :edit-itrs? edit-itrs?
                                               :editing? editing?
                                               :can-edit-map? can-edit-map?
-                                              :geom-type geom-type}))
+                                              :geom-type geom-type
+                                              :part-count (-> edit-data :location :geometries
+                                                              :features count)}))
 
         cities @(rf/subscribe [::user-subs/permission-to-cities])
 
@@ -1402,6 +1419,7 @@
                                 (tr :map.tools/deleting-polygon-tooltip)
                                 (tr :map.tools/deleting-tooltip))
                     :splitting (tr :map.tools/splitting-tooltip)
+                    :joining (tr :map.tools/joining-tooltip)
                     :simplifying (tr :map.tools/simplifying)
                     :selecting (tr :map.tools/selecting)
                     :travel-direction (tr :map.tools/travel-direction-tooltip)
@@ -1423,6 +1441,7 @@
                       :importing [:> FileUpload props]
                       :deleting [:> Eraser props]
                       :splitting [:> ContentCut props]
+                      :joining [:> CallMerge props]
                       :simplifying [:> Icon props "auto_fix_high"]
                       :selecting [:> Icon props "handshake"]
                       :travel-direction [:> Icon props "turn_slight_right"]
@@ -1918,6 +1937,22 @@
                       :color "gray1"}
                      [:> ContentCut]]]]])
 
+               ;; Join
+               (when (#{"LineString"} geom-type)
+                 [:> Grid {:item true}
+                  [:> Tooltip {:title (tr :map.join/title)}
+                   [:span
+                    [:> Button
+                     {:on-click #(if (= sub-mode :joining)
+                                   (==> [::events/stop-joining-geom geom-type])
+                                   (==> [::events/start-joining-geom geom-type]))
+                      :disabled (< (-> geom :features count) 2)
+                      :style (when (= sub-mode :joining)
+                               {:outline (str "2px solid " mui/secondary)})
+                      :variant "contained"
+                      :color "gray1"}
+                     [:> CallMerge]]]]])
+
                ;; Simplify
                (when (#{"LineString" "Polygon"} geom-type)
                  [:> Grid {:item true}
@@ -2291,6 +2326,8 @@
 
       ;; Simplify tool container hack for Safari
       [simplify-tool-container]
+
+      [join-views/panel {:drawer-width (when drawer-open? drawer-width)}]
 
       (when-not drawer-open?
         ;; Open Drawer Button

@@ -224,6 +224,7 @@ The editing system supports multiple sub-modes:
 | `:editing` | Modify existing geometry |
 | `:deleting` | Remove segments/features, or a hole of a polygon |
 | `:splitting` | Split LineString at point |
+| `:joining` | Join two LineStrings at their closest ends (`lipas.route-join`): references to the removed one in activity routes are updated, and differing details are asked about |
 | `:drawing-hole` | Cut holes in polygons |
 | `:simplifying` | Reduce vertex count |
 | `:travel-direction` | Set route direction |

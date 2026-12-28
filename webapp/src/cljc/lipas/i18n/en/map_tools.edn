@@ -11,6 +11,7 @@
  :route-part-difficulty-tooltip
  "Route section difficulty tool selected",
  :itrs-segment-tooltip "ITRS classification tool selected",
+ :joining-tooltip "Join tool selected. Click two route parts on the map to join them.",
  :selecting "Select tool selected",
  :simplify "Simplify",
  :simplifying "Simplify tool selected",

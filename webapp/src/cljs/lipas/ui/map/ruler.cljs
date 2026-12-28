@@ -13,41 +13,24 @@
             ["ol/style/Fill$default" :as Fill]
             ["ol/style/Stroke$default" :as Stroke]
             ["ol/style/Style$default" :as Style]
-            ["ol/style/Text$default" :as Text]
             [lipas.distance :as distance]
             [lipas.ui.map.events :as events]
+            [lipas.ui.map.styles :as styles]
             [lipas.ui.map.utils :as map-utils]
             [lipas.ui.utils :refer [==>]]))
-
-(def ^:private color "#1a1a1a")
 
 (def ^:private min-side-px
   "The length of a side shorter than this on the screen isn't shown: the
   labels would cover the line and each other."
   45)
 
-(defn- line-styles [dash]
-  #js [(Style. #js {:stroke (Stroke. #js {:color "rgba(255,255,255,0.9)" :width 6})})
-       (Style. #js {:stroke (Stroke. #js {:color color :width 2.5 :lineDash dash})})])
-
-(def ^:private side-styles (line-styles nil))
-(def ^:private open-side-styles (line-styles #js [8 6]))
+(def ^:private side-styles (styles/measured-line-styles nil))
+(def ^:private open-side-styles (styles/measured-line-styles #js [8 6]))
 
 (def ^:private points-style
   (Style. #js {:image (Circle. #js {:radius 5
                                     :fill (Fill. #js {:color "white"})
-                                    :stroke (Stroke. #js {:color color :width 2.5})})}))
-
-(defn- label-style [text total?]
-  (Style. #js {:zIndex (if total? 2 1)
-               :text (Text. #js {:text text
-                                 :font (if total? "bold 15px sans-serif" "14px sans-serif")
-                                 :offsetY (if total? -24 0)
-                                 :overflow true
-                                 :fill (Fill. #js {:color (if total? "white" color)})
-                                 :backgroundFill (Fill. #js {:color (if total? color "rgba(255,255,255,0.92)")})
-                                 :backgroundStroke (Stroke. #js {:color color :width 1})
-                                 :padding #js [4 6 3 6]})}))
+                                    :stroke (Stroke. #js {:color styles/measure-color :width 2.5})})}))
 
 (defn- wgs84 [coord]
   (js->clj (map-utils/epsg3067->wgs84 coord)))
@@ -73,19 +56,19 @@
         [(->feature (MultiPoint. (into-array points)) points-style)])
       (for [side sides
             :let [line (LineString. (into-array side))
-                  style (label-style (distance/length-label
-                                       (distance/length-m (map wgs84 side)) locale)
-                                     false)]]
+                  style (styles/length-label-style (distance/length-label
+                                                     (distance/length-m (map wgs84 side)) locale)
+                                                   false)]]
         (->feature (Point. (.getCoordinateAt line 0.5))
                    (fn [_ resolution]
                      (when (<= min-side-px (/ (.getLength line) resolution))
                        style))))
       (when (< 1 (count sides))
         [(->feature (Point. end)
-                    (label-style (str total-label " "
-                                      (distance/length-label
-                                        (distance/length-m (map wgs84 all)) locale))
-                                 true))]))))
+                    (styles/length-label-style (str total-label " "
+                                                    (distance/length-label
+                                                      (distance/length-m (map wgs84 all)) locale))
+                                               true))]))))
 
 (defn- on-last-point?
   "Whether the click `e` hits the last of `points`, which ends the

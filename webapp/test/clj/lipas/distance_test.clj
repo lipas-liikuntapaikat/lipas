@@ -36,18 +36,18 @@
 
 (deftest length-label-test
   (are [m label] (= label (sut/length-label m :fi))
-    0 "0,0 m"
-    9.04 "9,0 m"
-    67.96 "68,0 m"
-    99.94 "99,9 m"
-    99.96 "100 m"
-    105.4 "105 m"
-    999.4 "999 m"
-    999.6 "1,00 km"
-    1053 "1,05 km"
-    9994 "9,99 km"
-    9996 "10,0 km"
-    42195 "42,2 km"
-    123456 "123 km")
-  (is (= "1.05 km" (sut/length-label 1053 :en)))
-  (is (= "1,05 km" (sut/length-label 1053 :se))))
+    0 "0,0\u00a0m"
+    9.04 "9,0\u00a0m"
+    67.96 "68,0\u00a0m"
+    99.94 "99,9\u00a0m"
+    99.96 "100\u00a0m"
+    105.4 "105\u00a0m"
+    999.4 "999\u00a0m"
+    999.6 "1,00\u00a0km"
+    1053 "1,05\u00a0km"
+    9994 "9,99\u00a0km"
+    9996 "10,0\u00a0km"
+    42195 "42,2\u00a0km"
+    123456 "123\u00a0km")
+  (is (= "1.05\u00a0km" (sut/length-label 1053 :en)))
+  (is (= "1,05\u00a0km" (sut/length-label 1053 :se))))

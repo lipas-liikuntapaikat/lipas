@@ -7,6 +7,7 @@
             [lipas.data.ptv-review :as ptv-sync]
             [lipas.gpx :as gpx]
             [lipas.polygon-checks :as polygon-checks]
+            [lipas.route-join :as route-join]
             [lipas.ui.map.hooks :as hooks]
             [lipas.ui.map.utils :as map-utils]
             [lipas.ui.ptv.review-data :as ptv-review]
@@ -201,7 +202,8 @@
                                               :lipas-id lipas-id
                                               :geoms geoms
                                               :sub-mode sub-mode
-                                              :geom-type geom-type}))
+                                              :geom-type geom-type
+                                              :join nil}))
        :dispatch-n [[::show-problems (map-utils/find-problems geoms)]
                     [::show-popup nil]]})))
 
@@ -215,7 +217,7 @@
 
 (rf/reg-event-fx ::stop-editing
   (fn [{:keys [db]} [_]]
-    {:db (assoc-in db [:map :mode :name] :default)
+    {:db (update-in db [:map :mode] merge {:name :default :join nil})
      :fx [[:dispatch [::clear-undo-redo]]]}))
 
 (rf/reg-event-db ::start-adding-geom
@@ -272,6 +274,22 @@
                                        :geom-type geom-type
                                        :sub-mode :editing}))))
 
+(rf/reg-event-db ::start-joining-geom
+  (fn [db [_ geom-type]]
+    (-> db
+        ruler-off
+        (update-in [:map :mode] merge {:name :adding
+                                       :geom-type geom-type
+                                       :sub-mode :joining
+                                       :join nil}))))
+
+(rf/reg-event-db ::stop-joining-geom
+  (fn [db [_ geom-type]]
+    (-> db
+        (update-in [:map :mode] merge {:name :adding
+                                       :geom-type geom-type
+                                       :sub-mode :editing}))))
+
 (rf/reg-event-fx ::undo
   (fn [{:keys [db]} [_ lipas-id]]
     (let [path [:map :mode :geoms]
@@ -297,12 +315,58 @@
                (update-in [:map :temp lipas-id :redo-stack] pop)
                (update-in [:map :temp lipas-id :undo-stack] conj curr-geoms))})))
 
+(defn- activities-path
+  "Where the activities of the site being edited are. `edit-id` is its
+  lipas-id, or \"new\" for one being added."
+  [edit-id]
+  (if (= "new" edit-id)
+    [:new-sports-site :data :activities]
+    [:sports-sites edit-id :editing :activities]))
+
+(defn- update-part-references
+  "Updates what refers to the parts of the route being edited with `f`:
+  its activity routes. What was last selected on the map for one of them is
+  forgotten, as the next one to be added would start from it."
+  [db edit-id f]
+  (let [path (activities-path edit-id)]
+    (cond-> (assoc-in db [:map :mode :selected-features] #{})
+      (get-in db path) (update-in path f))))
+
+(defn- sync-joins
+  "Undoing or redoing the joining of two route parts must do the same to
+  what refers to them. A join was undone when the part it removed is back in
+  `geoms`, and redone when that is gone again."
+  [db edit-id geoms]
+  (let [joins-path [:map :temp edit-id :joins]]
+    (reduce-kv
+      (fn [db i {:keys [first-id second-id fids-before undone?]}]
+        (let [back? (some? (route-join/feature geoms second-id))]
+          (if (= back? undone?)
+            db
+            (-> db
+                (assoc-in (conj joins-path i :undone?) back?)
+                (update-part-references
+                  edit-id
+                  (if back?
+                    #(route-join/split-references % fids-before first-id second-id)
+                    #(route-join/join-references % first-id second-id)))))))
+      db
+      (get-in db joins-path []))))
+
+(defn- forget-redo
+  "The undo `history` of an edit after a new change."
+  [history]
+  (-> history
+      (assoc :redo-stack '())
+      (update :joins #(into [] (remove :undone?) %))))
+
 ;; Callback from OpenLayers
 (rf/reg-event-fx ::undo-done
   (fn [{:keys [db]} [_ lipas-id geoms]]
     (let [path [:sports-sites lipas-id :editing :location :geometries]]
-      {:db (cond-> db
+      {:db (cond-> (sync-joins db lipas-id geoms)
              true (update-in [:map :mode] merge {:geoms geoms
+                                                 :join nil
                                                              ;; Restore the previous sub-mode
                                                  :sub-mode (or (-> db :map :mode :prev-sub-mode) :editing)
                                                  :prev-sub-mode nil})
@@ -325,7 +389,7 @@
       {:db (-> db
                (update-in [:map :temp lipas-id :undo-stack] conj old-geoms)
                (assoc-in [:map :mode :geoms] geoms)
-               (assoc-in [:map :temp lipas-id :redo-stack] '())
+               (update-in [:map :temp lipas-id] forget-redo)
                (assoc-in path new-geoms))
        :dispatch-n
        [[::show-problems (map-utils/find-problems new-geoms)]]})))
@@ -336,7 +400,7 @@
           curr-geoms (-> db :map :mode :geoms)]
       {:db (cond-> db
              curr-geoms (update-in [:map :temp "new" :undo-stack] conj curr-geoms)
-             true (assoc-in [:map :temp "new" :redo-stack] '())
+             true (update-in [:map :temp "new"] forget-redo)
              true (update-in [:map :mode] merge {:name :adding
                                                  :geoms geoms
                                                  :sub-mode :editing}))
@@ -349,7 +413,7 @@
           curr-geoms (-> db :map :mode :geoms)]
       {:db (-> db
                (assoc-in [:map :mode :geoms] geoms)
-               (assoc-in [:map :temp "new" :redo-stack] '())
+               (update-in [:map :temp "new"] forget-redo)
                (update-in [:map :temp "new" :undo-stack] conj curr-geoms))
        :dispatch-n [[::show-problems (map-utils/find-problems geoms)]]})))
 
@@ -390,6 +454,60 @@
     (let [geoms (ensure-fids geoms)]
       {:db (assoc-in db [:map :mode :sub-mode] :finished)
        :dispatch-n [[:lipas.ui.sports-sites.events/init-new-site type-code geoms]]})))
+
+;; Joining route parts ;;
+
+(rf/reg-event-db ::select-join-part
+  ;; A click on a part: the first and then the second one to join, or one
+  ;; of those again to leave it out.
+  (fn [db [_ fid]]
+    (let [locale ((:translator db))]
+      (update-in db [:map :mode :join]
+                 (fn [{first-id :first second-id :second}]
+                   (merge {:locale locale}
+                          (condp = fid
+                            first-id {:first second-id}
+                            second-id {:first first-id}
+                            (if first-id
+                              {:first first-id :second fid}
+                              {:first fid}))))))))
+
+(rf/reg-event-db ::choose-join-details
+  ;; Which `part`, :first or :second, the joined part gets these details from
+  (fn [db [_ detail-keys part]]
+    (update-in db [:map :mode :join :choices] merge (zipmap detail-keys (repeat part)))))
+
+(rf/reg-event-db ::cancel-join
+  (fn [db _]
+    (assoc-in db [:map :mode :join] nil)))
+
+(rf/reg-event-fx ::close-join-tool
+  (fn [{:keys [db]} _]
+    (let [{:keys [name lipas-id geom-type]} (-> db :map :mode)]
+      {:dispatch (if (= :adding name)
+                   [::stop-joining-geom geom-type]
+                   [::start-editing lipas-id :editing geom-type])})))
+
+(rf/reg-event-fx ::join-parts
+  (fn [{:keys [db]} _]
+    (let [{:keys [name lipas-id geoms join]} (-> db :map :mode)
+          {first-id :first second-id :second choices :choices} join
+          edit-id (if (= :adding name) "new" lipas-id)
+          joined (route-join/join geoms first-id second-id choices)]
+      {:db (-> db
+               (assoc-in [:map :mode :join] nil)
+               (update-in [:map :temp edit-id] forget-redo)
+               (update-in [:map :temp edit-id :joins] conj
+                          {:first-id first-id
+                           :second-id second-id
+                           :fids-before (route-join/route-fids (get-in db (activities-path edit-id)))
+                           :undone? false})
+               (update-part-references
+                 edit-id
+                 #(route-join/join-references % first-id second-id)))
+       :dispatch (if (= "new" edit-id)
+                   [::update-new-geom joined]
+                   [::update-geometries lipas-id joined])})))
 
 (rf/reg-event-db ::open-more-tools-menu
   (fn [db [_ el]]

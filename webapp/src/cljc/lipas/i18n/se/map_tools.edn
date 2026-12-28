@@ -11,6 +11,7 @@
  :route-part-difficulty-tooltip
  "Verktyg för val av svårighetsgrad för ruttsektion valt",
  :itrs-segment-tooltip "ITRS-klassificeringsverktyg valt",
+ :joining-tooltip "Verktyget för att slå ihop valt. Klicka på två ruttdelar på kartan som du vill slå ihop.",
  :selecting "Valverktyg valt",
  :simplify "Förenkla",
  :simplifying "Förenklingsverktyg valt",

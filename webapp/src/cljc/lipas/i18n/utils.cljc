@@ -44,6 +44,7 @@
    :map.basemap
    :map.demographics
    :map.import
+   :map.join
    :map.overlay
    :map.resolve-address
    :map.ruler

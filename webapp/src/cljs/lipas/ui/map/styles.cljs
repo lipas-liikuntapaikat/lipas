@@ -313,6 +313,60 @@
                          false)))
     styles))
 
+(def measure-color "#1a1a1a")
+
+(defn measured-line-styles
+  "A line whose length is shown. `dash`, if given, as in Stroke's lineDash."
+  [dash]
+  #js [(Style. #js {:stroke (Stroke. #js {:color "rgba(255,255,255,0.9)" :width 6})})
+       (Style. #js {:stroke (Stroke. #js {:color measure-color :width 2.5 :lineDash dash})})])
+
+(defn length-label-style
+  "`total?` for a length that sums up others: set off the line, and dark."
+  [text total?]
+  (Style. #js {:zIndex (if total? 2 1)
+               :text (Text. #js {:text text
+                                 :font (if total? "bold 15px sans-serif" "14px sans-serif")
+                                 :offsetY (if total? -24 0)
+                                 :overflow true
+                                 :fill (Fill. #js {:color (if total? "white" measure-color)})
+                                 :backgroundFill (Fill. #js {:color (if total? measure-color "rgba(255,255,255,0.92)")})
+                                 :backgroundStroke (Stroke. #js {:color measure-color :width 1})
+                                 :padding #js [4 6 3 6]})}))
+
+(def join-colors
+  "Of the first and second part being joined, on the map and in the panel."
+  {:first "#6a1b9a" :second "#c2410c"})
+
+(defn join-part-style-fn
+  "For a line being joined, marked with its `number`: near its `joined-end`,
+  :start or :end, to be in view when that is, or in its middle if that is
+  nil. Arrows show its travel direction, if it has one."
+  [part number joined-end]
+  (let [color (get join-colors part)
+        line (Style. #js {:stroke (Stroke. #js {:color color :width 7})})
+        image (Circle. #js {:radius 13
+                            :fill (Fill. #js {:color color})
+                            :stroke (Stroke. #js {:color "white" :width 2})})
+        text (Text. #js {:text (str number)
+                         :font "bold 15px sans-serif"
+                         :offsetY 1
+                         :fill (Fill. #js {:color "white"})})]
+    (fn [^js feature resolution]
+      (let [geom (.getGeometry feature)
+            from-end (min 0.5 (/ (* 60 resolution) (max 1 (.getLength geom))))
+            at (case joined-end
+                 :start from-end
+                 :end (- 1 from-end)
+                 nil 0.5)]
+        (.concat #js [line
+                      (Style. #js {:zIndex 3
+                                   :geometry (Point. (.getCoordinateAt geom at))
+                                   :image image
+                                   :text text})]
+                 ;; without the line's own style
+                 (.slice (line-direction-style-fn feature resolution) 1))))))
+
 (defn line-direction-hover-style-fn
   [^js feature resolution]
   (let [styles #js [hover-style]

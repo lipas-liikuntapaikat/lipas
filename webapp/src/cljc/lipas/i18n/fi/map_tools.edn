@@ -10,6 +10,7 @@
  :restore-backup-tooltip "Palauta varmuuskopio",
  :route-part-difficulty-tooltip "Reittiosan vaativuus työkalu valittu",
  :itrs-segment-tooltip "ITRS-luokitustyökalu valittu",
+ :joining-tooltip "Yhdistämistyökalu valittu. Klikkaa kartalta kaksi reittiosaa, jotka haluat yhdistää.",
  :selecting "Valintatyökalu valittu",
  :simplify "Yksinkertaista",
  :simplifying "Yksinkertaistutyökalu valittu",

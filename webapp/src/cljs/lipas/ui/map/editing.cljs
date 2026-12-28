@@ -2,6 +2,7 @@
   (:require ["ol-ext/interaction/DrawHole$default" :as DrawHole]
             ["ol/Feature$default" :as Feature]
             ["ol/events/condition" :as events-condition]
+            ["ol/extent" :as extent]
             ["ol/geom/Polygon$default" :as Polygon]
             ["ol/interaction/Draw$default" :as Draw]
             ["ol/interaction/Interaction$default" :as Interaction]
@@ -9,7 +10,9 @@
             ["ol/interaction/Select$default" :as Select]
             ["ol/interaction/Snap$default" :as Snap]
             ["ol/proj" :as proj]
+            [lipas.distance :as distance]
             [lipas.polygon-checks :as polygon-checks]
+            [lipas.route-join :as route-join]
             [lipas.ui.map.events :as events]
             [lipas.ui.map.styles :as styles]
             [lipas.ui.map.utils :as map-utils]
@@ -408,6 +411,94 @@
 
     map-ctx))
 
+;; Joining two parts of a route ;;
+
+(defn- join-overlay-features
+  "What joining the selected parts would make: the parts in their own
+  colours, and the straight line needed between them."
+  [geoms {first-id :first :keys [choices locale]}
+   {:keys [first-coords second-coords first-to-second? details joint gap-m] :as preview}]
+  (let [props #(:properties (route-join/feature geoms %))
+        direction (some #(when (= :travel-direction (:key %)) %) details)
+        chosen (some-> direction (route-join/chosen choices))
+        ->line (fn [coords travel-direction style]
+                 (doto (map-utils/->ol-feature
+                         (clj->js {:type "Feature"
+                                   :geometry {:type "LineString" :coordinates coords}
+                                   :properties {:travel-direction travel-direction}}))
+                   (.setStyle style)))
+        ->part (fn [part number coords joined-end]
+                 (->line coords
+                         (if direction
+                           (get direction (or chosen part))
+                           (:travel-direction (props first-id)))
+                         (styles/join-part-style-fn part number joined-end)))]
+    (if preview
+      (cond-> [(->part :first 1 first-coords (if first-to-second? :end :start))
+               (->part :second 2 second-coords (if first-to-second? :start :end))]
+        (pos? gap-m)
+        (conj (->line joint nil (.concat (styles/measured-line-styles #js [8 6])
+                                         #js [(styles/length-label-style
+                                                (distance/length-label gap-m locale) true)]))))
+      (when-let [f (route-join/feature geoms first-id)]
+        [(->line (-> f :geometry :coordinates)
+                 (-> f :properties :travel-direction)
+                 (styles/join-part-style-fn :first 1 nil))]))))
+
+(def join-panel-id "join-panel")
+
+(defn- show-joint!
+  "Moves the map to the place where two parts would be joined, unless it is
+  already in view beside the panel (join-views/panel), or below it on a
+  narrow screen."
+  [{:keys [^js lmap] :as map-ctx} {:keys [joint]}]
+  (let [[width height] (.getSize lmap)
+        ^js panel (.getElementById js/document join-panel-id)
+        panel-right (if panel
+                      (- (.-right (.getBoundingClientRect panel))
+                         (.-left (.getBoundingClientRect (.getTargetElement lmap))))
+                      0)
+        [top right bottom left :as padding] (if (< 400 (- width panel-right))
+                                              [80 60 100 (+ 40 panel-right)]
+                                              [(* 0.65 height) 40 100 40])
+        coords (map #(map-utils/wgs84->epsg3067 (clj->js (take 2 %))) joint)
+        in-view? (fn [coord]
+                   (let [[x y] (.getPixelFromCoordinate lmap coord)]
+                     (and (< left x (- width right))
+                          (< top y (- height bottom)))))]
+    (if (every? in-view? coords)
+      map-ctx
+      (map-utils/fit-to-extent! map-ctx
+                                (extent/boundingExtent (into-array coords))
+                                {:padding padding :maxZoom 14}))))
+
+(defn set-joining-mode!
+  "Clicks select the parts to join; the rest is up to join-views/panel."
+  [{:keys [^js lmap layers] :as map-ctx} {:keys [geoms join] :as mode}]
+  (let [^js layer (-> layers :overlays :edits)
+        preview (route-join/preview geoms (:first join) (:second join))
+        parts (juxt :first :second)
+        interaction
+        (map-utils/->overlay-interaction
+          {:features (join-overlay-features geoms join preview)
+           :on-event
+           (fn [^js e _]
+             (when (= "singleclick" (.-type e))
+               (when-let [^js f (first (.getFeaturesAtPixel
+                                         (.-map e) (.-pixel e)
+                                         #js {:hitTolerance 5
+                                              :layerFilter #(identical? layer %)}))]
+                 (==> [::events/select-join-part (.getId f)])))
+             true)})]
+    (.addInteraction lmap interaction)
+    (-> map-ctx
+        (set-view-only-edit-mode! mode)
+        map-utils/enable-edits-hover!
+        (assoc-in [:interactions :join] interaction)
+        (cond->
+          (and preview (not= (parts join) (parts (-> map-ctx :mode :join))))
+          (show-joint! preview)))))
+
 ;; Adding new feature collection ;;
 
 (defn set-adding-mode!
@@ -434,6 +525,7 @@
                         (set-view-only-edit-mode! mode)
                         (start-drawing-hole! on-modify))
       :splitting (enable-splitting! map-ctx geoms on-modify)
+      :joining (set-joining-mode! map-ctx mode)
       :simplifying (simplify-edits! map-ctx mode)
       :undo (or (==> [::events/undo-done "new" undo-geoms]) map-ctx)
       :finished (map-utils/show-feature! map-ctx geoms))))
@@ -446,7 +538,8 @@
                     (map-utils/show-problems! problems))]
 
     (cond-> map-ctx
-      (not= (:sub-mode mode) (:sub-mode old-mode))
+      (or (not= (:sub-mode mode) (:sub-mode old-mode))
+          (= :joining (:sub-mode mode)))
       (set-adding-mode! mode)
 
       (= :simplifying (:sub-mode mode))
@@ -639,6 +732,7 @@
                      (enable-delete! on-modifyend))
        :splitting (-> map-ctx
                       (enable-splitting! geoms on-modifyend))
+       :joining (set-joining-mode! map-ctx mode)
        :undo (undo-edits! map-ctx mode)
        :importing (refresh-edits! map-ctx mode)
        :simplifying (simplify-edits! map-ctx mode)
@@ -677,7 +771,7 @@
           (refresh-edits! mode)
           (set-editing-mode! mode :continue))
 
-      (= :travel-direction (:sub-mode mode))
+      (#{:travel-direction :joining} (:sub-mode mode))
       (set-editing-mode! map-ctx mode)
 
       (= :route-part-difficulty (:sub-mode mode))
