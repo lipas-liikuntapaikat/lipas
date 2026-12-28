@@ -463,6 +463,8 @@
         :discard-label (tr :actions/discard)
         :on-select #(on-result-click %)
         :sort-asc? (:asc? sort-opts)
+        :sort-then (:then sort-opts)
+        :sort-hints [(tr :search/sorted-first) (tr :search/sorted-then)]
         :allow-editing? :permission?
         :allow-saving? (fn [item]
                          (->> item

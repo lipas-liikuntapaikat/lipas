@@ -570,6 +570,17 @@
         elevation (-> (map-utils/show-elevation-marker! elevation)
                       #_(map-utils/highlight-segment! elevation)))))
 
+(defn- results-extent
+  "Extent of the sites in the results list. The large sites the map shows in
+  addition to them are left out: they'd keep the map from zooming in."
+  [^js layer]
+  (reduce (fn [acc ^js f]
+            (if (.get f "extra")
+              acc
+              (extent/extend acc (-> f .getGeometry .getExtent))))
+          (extent/createEmpty)
+          (-> layer .getSource .getFeatures)))
+
 (defn update-default-mode!
   [{:keys [layers] :as map-ctx}
    {:keys [lipas-id fit-nonce address elevation]}]
@@ -582,7 +593,7 @@
         (map-utils/clear-highlights!)
         (cond->
           lipas-id (map-utils/select-sports-site! lipas-id)
-          fit? (map-utils/fit-to-extent! (-> layer .getSource .getExtent))
+          fit? (map-utils/fit-to-extent! (results-extent layer))
           address (map-utils/show-address-marker! address)
           elevation (-> (map-utils/show-elevation-marker! elevation)
                         #_(map-utils/highlight-segment! elevation))))))

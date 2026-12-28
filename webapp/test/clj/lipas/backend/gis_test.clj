@@ -146,6 +146,28 @@
     (testing "produces a valid JTS polygon"
       (is (.isValid ^Geometry (gis/->jts-geom result))))))
 
+(deftest total-size-test
+  (let [feature (fn [type coords] {:type "Feature" :geometry {:type type :coordinates coords}})
+        fcoll (fn [& fs] {:type "FeatureCollection" :features (vec fs)})
+        ;; About 1 km x 1 km near Jyväskylä
+        dy (/ 1000 111400.0)
+        dx (/ dy (Math/cos (Math/toRadians 62.24)))
+        square (fn [x y s] [[x y] [(+ x (* s dx)) y] [(+ x (* s dx)) (+ y (* s dy))] [x (+ y (* s dy))] [x y]])
+        close? (fn [expected actual] (< (abs (- expected actual)) (* 0.01 expected)))
+        sq (feature "Polygon" [(square 25.7 62.24 1)])]
+    (testing "area, without holes"
+      (is (close? 1e6 (:area-m2 (gis/total-size (fcoll sq)))))
+      (is (close? 0.75e6 (:area-m2 (gis/total-size (fcoll (feature "Polygon" [(square 25.7 62.24 1) (square 25.705 62.242 0.5)])))))))
+    (testing "parts are added up"
+      (is (close? 2e6 (:area-m2 (gis/total-size (fcoll sq (feature "Polygon" [(square 26.7 62.24 1)]))))))
+      (is (close? 3000 (:length-m (gis/total-size
+                                    (fcoll (feature "LineString" [[25.7 62.24] [25.7 (+ 62.24 dy)]])
+                                           (feature "LineString" [[25.8 62.24 90.0] [25.8 (+ 62.24 (* 2 dy)) 95.0]])))))))
+    (testing "only what there is to measure"
+      (is (= [:area-m2] (keys (gis/total-size (fcoll sq)))))
+      (is (= {} (gis/total-size (fcoll (feature "Point" [25.7 62.24])))))
+      (is (= {} (gis/total-size nil))))))
+
 (deftest point?-test
   (is (true? (gis/point? test-point)))
   (is (false? (gis/point? test-route)))

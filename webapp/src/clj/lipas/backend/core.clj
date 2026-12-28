@@ -1237,7 +1237,14 @@
                        ;; Ids are aggregated on by the sports stats grouping
                        :province {:id province-id :name (:name province)}
                        :avi-area {:id avi-id :name (:name avi-area)}
-                       :simple-geoms (gis/simplify-safe fcoll)}
+                       :simple-geoms (gis/simplify-safe fcoll)
+                       ;; The map search picks the largest sites in view by
+                       ;; this, see lipas.search-query/->largest-aggs
+                       :size (try (gis/total-size fcoll)
+                                  (catch Exception ex
+                                    (log/warn ex "Failed to calc size for lipas-id"
+                                              (:lipas-id sports-site))
+                                    nil))}
                       :type
                       {:name (-> type-code types :name)
                        :tags (-> type-code types :tags)

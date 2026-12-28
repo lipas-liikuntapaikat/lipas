@@ -163,6 +163,29 @@
   ^Geometry [fcoll]
   (transform-geom (->jts-geom fcoll) srid tm35fin-srid))
 
+(defn total-size
+  "Total area of the polygons (:area-m2) and total length of the lines
+  (:length-m) in a WGS84 FeatureCollection, as whole numbers. A key is
+  missing when there's nothing to measure."
+  [fcoll]
+  (reduce (fn [res {:keys [geometry]}]
+            (let [[k measure] (case (:type geometry)
+                                ("Polygon" "MultiPolygon")
+                                [:area-m2 #(.getArea ^Geometry %)]
+                                ("LineString" "MultiLineString")
+                                [:length-m #(.getLength ^Geometry %)]
+                                nil)
+                  size (when k
+                         (-> (geom-map->jts geometry)
+                             (transform-geom srid tm35fin-srid)
+                             measure
+                             Math/round))]
+              (if (and size (pos? size))
+                (update res k (fnil + 0) size)
+                res)))
+          {}
+          (:features fcoll)))
+
 (defn tm35fin-point
   "JTS point from TM35FIN [easting northing]."
   [[e n]]

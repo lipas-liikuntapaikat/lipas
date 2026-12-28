@@ -6,6 +6,8 @@
  :clear-property-filters "Clear additional filters",
  :contains-text "Contains text",
  :display-closest-first "Display nearest first",
+ :sorted-first "Rows are sorted by this column first",
+ :sorted-then "Rows that are equal are sorted by this column",
  :filters "Filters",
  :list-view "List view",
  :page-size "Page size",

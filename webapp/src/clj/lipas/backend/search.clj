@@ -160,7 +160,9 @@
         {:search-meta.location.wgs84-point {:type "geo_point"}
          :search-meta.location.wgs84-center {:type "geo_point"}
          :search-meta.location.wgs84-end {:type "geo_point"}
-         :search-meta.location.geometries {:type "geo_shape"}}
+         :search-meta.location.geometries {:type "geo_shape"}
+         :search-meta.location.size.area-m2 {:type "long"}
+         :search-meta.location.size.length-m {:type "long"}}
 
         ;; Search-meta enrichment fields (multilingual and computed)
         ;;
