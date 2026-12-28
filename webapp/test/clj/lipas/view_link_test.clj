@@ -130,6 +130,13 @@
                 (let [url (java.net.URI. (str "https://lipas.fi/liikuntapaikat?" (query view admin)))]
                   (nil? (.getFragment url)))))
 
+(defspec link-survives-in-a-text 200
+  ;; Punctuation at the end isn't taken as a part of the link
+  (prop/for-all [view (view-gen admin)]
+                (let [q (query view admin)]
+                  (and (re-find #"\d$" q)
+                       (not (re-find #"[!'()<>\"\s]" q))))))
+
 ;;; The format: links made earlier must stay the same and keep working ;;;
 
 (deftest format-test
@@ -152,13 +159,14 @@
                          :surface-material-info {:type :string :text "tekonurmi, uusi"}}}
               :results-view :table
               :basemap :ortokuva}
-        link (str "lat=62.24147&lon=25.7472&zoom=9&q=uimaranta%20j%C3%A4rvi"
+        link (str "q=uimaranta%20j%C3%A4rvi"
                   "&types=sub-3200,1110&cities=179,992&admins=city-sports,state&owners=city"
                   "&year-min=1990&year-max=2020&map-area=true&statuses=active"
                   "&prop.area-m2=100..2000.5&prop.free-use%3F=true&prop.route-length-km=..5"
                   "&prop.surface-material=grass,sand"
                   "&prop.surface-material-info=tekonurmi,%20uusi"
-                  "&view=table&basemap=ortokuva")]
+                  "&view=table&basemap=ortokuva"
+                  "&lat=62.24147&lon=25.7472&zoom=9")]
     (is (= link (query view visitor)))
     (is (= (-> view
                (assoc-in [:center :lat] 62.24147)
@@ -187,7 +195,7 @@
     (is (= ["lat" "lon" "zoom"] (map first (params untouched admin))))
     (testing "the default statuses are those of the user"
       (is (= [["statuses" "active,out-of-service-temporarily,planned"]]
-             (drop 3 (params untouched visitor)))))))
+             (drop-last 3 (params untouched visitor)))))))
 
 (deftest filters-for-the-sender-only-test
   (is (= "" (query {:filters {:edit-permission? true :some-new-filter #{"x"}}} admin)))
@@ -234,6 +242,18 @@
     (testing "150 municipalities from here and there"
       (is (< (length {:city-codes (take-nth 2 all-cities)}) 700)))))
 
+(deftest codes-no-longer-in-use-test
+  (testing "a link to a merged municipality doesn't show the whole country"
+    (is (= {:city-codes #{4}} (:filters (open "cities=4" visitor)))))
+  (testing "nor one of a retired type all the sites"
+    (is (= {:type-codes #{205}} (:filters (open "types=205" visitor))))))
+
+(deftest years-test
+  (testing "only years that can be read back"
+    (is (= "year-min=1990" (query {:filters {:construction-year-min 1990
+                                             :construction-year-max 20200}}
+                                  visitor)))))
+
 ;;; Broken links ;;;
 
 (deftest garbage-test
@@ -259,6 +279,11 @@
   (testing "zoom stays within the map's"
     (is (= 15 (:zoom (open "lat=62&lon=25&zoom=99" visitor))))
     (is (= 0 (:zoom (open "lat=62&lon=25&zoom=-3" visitor)))))
+  (testing "a name with a slash isn't another parameter"
+    (is (nil? (open "utm/q=foo" visitor))))
+  (testing "a long value isn't slow to read"
+    (is (nil? (deref (future (sut/<-params {:prop.area-m2 (str (apply str (repeat 100000 ".")) "\n")} visitor))
+                     2000 :too-slow))))
   (testing "a parameter given many times"
     (is (= #{1110} (-> (sut/<-params {:types ["1110" "1120"]} visitor) :filters :type-codes))))
   (testing "text"

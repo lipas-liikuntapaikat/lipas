@@ -300,7 +300,8 @@
       (when (and view (not (contains? (get-in db [:map :opened-links]) link)))
         (let [{:keys [center zoom string filters results-view basemap]} view
               search (-> (default-search db)
-                         (merge (select-keys (:search db) [:request-id :results-fast]))
+                         (merge (select-keys (:search db) [:request-id :results-fast
+                                                           :selected-results-table-columns]))
                          (assoc :string string)
                          (update :filters merge filters)
                          (cond->

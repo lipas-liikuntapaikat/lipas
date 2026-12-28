@@ -2,7 +2,7 @@
   "Links that open the map with a chosen location and search, e.g. the
   beaches of Jyväskylä:
 
-    /liikuntapaikat?lat=62.24147&lon=25.74727&zoom=9&types=sub-3200&cities=179
+    /liikuntapaikat?types=sub-3200&cities=179&lat=62.24147&lon=25.74727&zoom=9
 
   The links are put on web sites and sent to people, so ones made today have
   to work for years: parameters may be added, but not renamed or given
@@ -33,7 +33,9 @@
 
   Many values of one parameter are separated by commas. A category or
   province stands for the types or municipalities it has when the link is
-  opened.
+  opened. The code of a type or municipality that's no longer in use is still
+  understood: without it, a link to a municipality merged into another would
+  show the whole country.
 
   A `view` is a map of `:center` ({:lat .. :lon ..}), `:zoom`, `:string`,
   `:filters` (as in the app db's `[:search :filters]`), `:results-view` and
@@ -136,23 +138,25 @@
 (defn- str->keys [known? s]
   (not-empty (into #{} (filter known?) (split s))))
 
-(defn- code-filter [groups by-code]
-  {:->str #(codes->str groups by-code %)
-   :<-str #(str->codes groups by-code %)})
+(defn- code-filter
+  "`known` are the codes that are or have been in use."
+  [groups known]
+  {:->str #(codes->str groups known %)
+   :<-str #(str->codes groups known %)})
 
 (defn- key-filter [by-key]
   {:->str #(keys->str by-key %)
    :<-str #(str->keys by-key %)})
 
 (def ^:private year-filter
-  {:->str number->str
+  {:->str #(when (and (int? %) (<= 0 % 9999)) (str %))
    :<-str #(when (and % (re-matches #"\d{1,4}" %)) (parse-long %))})
 
 (def ^:private simple-filters
   "Filters that don't depend on others or on the user: the parameter, the
   key in `:filters`, and conversions which give nil for nothing valid."
-  [["types" :type-codes (code-filter type-groups types/active)]
-   ["cities" :city-codes (code-filter city-groups cities/by-city-code)]
+  [["types" :type-codes (code-filter type-groups (set (keys types/all)))]
+   ["cities" :city-codes (code-filter city-groups (set (map :city-code cities/all)))]
    ["admins" :admins (key-filter admins/all)]
    ["owners" :owners (key-filter owners/all)]
    ["year-min" :construction-year-min year-filter]
@@ -184,13 +188,13 @@
 
 (defn- str->prop-filter [{:keys [data-type opts]} s]
   (case data-type
-    "numeric"            (let [[_ low high] (re-matches #"(.*?)\.\.(.*)" s)
-                               low (parse-number low)
-                               high (parse-number high)]
-                           (when (or low high)
-                             (cond-> {:type :range}
-                               low  (assoc :min low)
-                               high (assoc :max high))))
+    "numeric"            (when-let [i (str/index-of s "..")]
+                           (let [low (parse-number (subs s 0 i))
+                                 high (parse-number (subs s (+ i 2)))]
+                             (when (or low high)
+                               (cond-> {:type :range}
+                                 low  (assoc :min low)
+                                 high (assoc :max high)))))
     "boolean"            (case s
                            "true"  {:type :boolean :value true}
                            "false" {:type :boolean :value false}
@@ -232,6 +236,8 @@
 
 (defn ->params
   "`view` as pairs of parameter and value, both strings, for `->query`.
+  The place is last: programs that make links of addresses in a text leave
+  out punctuation at the end, such as that of `prop.area-m2=100..`
 
   `opts`:
   `:visible-statuses` the statuses the user may search by
@@ -240,14 +246,14 @@
   (let [{:keys [lat lon]} center]
     (filterv second
              (concat
-               (when (and lat lon)
-                 [["lat" (str (round lat 5))]
-                  ["lon" (str (round lon 5))]
-                  ["zoom" (some-> zoom (round 2) str (str/replace #"\.0$" ""))]])
                [["q" (clean-text string)]]
                (filters->params filters opts)
                [["view" (when (= :table results-view) "table")]
-                ["basemap" (#{"maastokartta" "ortokuva"} (some-> basemap name))]]))))
+                ["basemap" (#{"maastokartta" "ortokuva"} (some-> basemap name))]]
+               (when (and lat lon)
+                 [["lat" (str (round lat 5))]
+                  ["lon" (str (round lon 5))]
+                  ["zoom" (some-> zoom (round 2) str (str/replace #"\.0$" ""))]])))))
 
 (defn <-params
   "The view of `params`, a map of a URL's query parameters, or nil when it
@@ -259,7 +265,8 @@
                      (keep (fn [[k v]]
                              ;; A vector when it's many times in the URL
                              (let [v (if (sequential? v) (first v) v)]
-                               (when (string? v) [(name k) v]))))
+                               ;; Not `name`: k may have a slash
+                               (when (string? v) [(subs (str k) 1) v]))))
                      params)
         ;; Wider than the map, which keeps its center within its own bounds
         lat (parse-between (params "lat") 50 80)
@@ -279,11 +286,17 @@
 
 (defn- url-encode
   "Commas stay as they are: they are allowed in a query, and make long lists
-  shorter and readable."
+  shorter and readable. Parentheses and such are encoded, as they'd get mixed
+  up with those of the text a link is in."
   [s]
   (-> #?(:clj (-> (URLEncoder/encode ^String s "UTF-8")
-                  (str/replace "+" "%20"))
-         :cljs (js/encodeURIComponent s))
+                  (str/replace "+" "%20")
+                  (str/replace "%7E" "~"))
+         :cljs (-> (js/encodeURIComponent s)
+                   (str/replace "!" "%21")
+                   (str/replace "'" "%27")
+                   (str/replace "(" "%28")
+                   (str/replace ")" "%29")))
       (str/replace "%2C" ",")))
 
 (defn ->query [params]
