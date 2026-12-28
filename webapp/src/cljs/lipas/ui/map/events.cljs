@@ -1364,13 +1364,30 @@
                                    :filename "new_sports_site_data.json"}})))
 
 (rf/reg-event-fx ::restore-site-backup*
+  ;; The backup replaces the whole edit, except what PTV has told about the
+  ;; site. Undo doesn't reach past it: that would bring back the geometries
+  ;; alone.
   (fn [{:keys [db]} [_ json lipas-id]]
-    (let [site (-> json
-                   (js->clj :keywordize-keys true)
-                   (assoc :lipas-id lipas-id))
+    (let [edit (get-in db [:sports-sites lipas-id :editing])
+          site (-> (js->clj json :keywordize-keys true)
+                   (dissoc :lipas-id :ptv :reviewed)
+                   (merge (select-keys edit [:lipas-id :ptv :reviewed]))
+                   utils/backup->editable)
           geoms (get-in site [:location :geometries])]
-      {:db (assoc-in db [:sports-sites lipas-id "editing"] site)
-       :fx [[:dispatch [::update-geometries lipas-id geoms]]]})))
+      (if (empty? (:features geoms))
+        {:db (assoc-in db [:map :restore-site-backup-dialog :error] :no-geometries)}
+        {:db (-> db
+                 (assoc-in [:sports-sites lipas-id :editing] site)
+                 (update-in [:map :temp] dissoc lipas-id)
+                 (update-in [:map :mode] merge {:geoms geoms
+                                                :selected-features #{}
+                                                :join nil
+                                                ;; draws them on the map
+                                                :sub-mode :importing}))
+         :fx [;; the open forms have the old values
+              [:dispatch [::select-sports-site-tab 0]]
+              [:dispatch [:lipas.ui.sports-sites.activities.events/clear]]
+              [:dispatch [::close-restore-site-backup-dialog]]]}))))
 
 (rf/reg-event-fx ::restore-site-backup
   (fn [_ [_ files lipas-id]]
@@ -1384,6 +1401,7 @@
   (fn [{:keys [db]} [_ lipas-id]]
     {:db (-> db
              (assoc-in [:map :restore-site-backup-dialog :open?] true)
+             (assoc-in [:map :restore-site-backup-dialog :error] nil)
              (assoc-in [:map :restore-site-backup-dialog :lipas-id] lipas-id))}))
 
 (rf/reg-event-fx ::close-restore-site-backup-dialog

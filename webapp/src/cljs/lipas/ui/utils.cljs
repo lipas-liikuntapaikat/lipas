@@ -328,6 +328,19 @@
       ;; Activities routes
       (update :activities ensure-route-ids)))
 
+(defn backup->editable
+  "The site of a backup, i.e. an edit saved as JSON, ready to be edited. The
+  keys of its indexed maps have become keywords."
+  [backup]
+  (let [->coll (fn [m]
+                 (if (map? m)
+                   (->> m (sort-by (comp parse-long name key)) vals)
+                   m))]
+    (make-editable
+      (reduce (fn [site k] (cond-> site (k site) (update k ->coll)))
+              backup
+              [:pools :saunas :slides :rinks :fields :locker-rooms :audits]))))
+
 ;; TODO used only in legacy energy consumption view
 ;; Should be removed
 (defn valid? [sports-site]

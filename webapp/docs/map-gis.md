@@ -244,8 +244,13 @@ second of `::update-new-geom`). Any other id that disappears counts as deleted.
 
 A sub-route whose last part is deleted is kept with its texts and pictures and
 an empty `:fids`; the list of sub-routes marks it with "ei reittiosia".
-Saving leaves the empty `:fids` out. References that were dangling already in
-the saved data are left as they are.
+Saving leaves the empty `:fids` out. An activity's only route has every part
+of the site, as its form shows, so it gets them all whenever the parts change;
+only one with some of the parts, chosen in the form for several routes, is
+treated like a sub-route. References that were dangling already in
+the saved data are left as they are until the parts of an only route change.
+
+Restoring a backup replaces the whole edit and empties the undo history.
 
 ### Drawing New Geometry
 
