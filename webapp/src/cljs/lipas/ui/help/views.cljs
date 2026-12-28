@@ -57,6 +57,7 @@
             [lipas.ui.help.events :as events]
             [lipas.ui.help.subs :as subs]
             [lipas.ui.lazy :as lazy]
+            [lipas.ui.mui :as mui]
             [lipas.ui.user.subs :as user-subs]
             [lipas.ui.utils :as utils :refer [==>]]
             [re-frame.core :as rf]
@@ -514,11 +515,13 @@
      [:> Grid {:item true :xs 12 :md 6 :lg 4}
       [:> Card {:sx #js{:height "100%"}}
        [:> CardActionArea {:onClick #(on-select slug)
-                           :sx #js{:height "100%"
-                                   :display "flex"
-                                   :flexDirection "column"
-                                   :alignItems "stretch"
-                                   :justifyContent "flex-start"}}
+                           :sx (merge {:height "100%"
+                                       :display "flex"
+                                       :flexDirection "column"
+                                       :alignItems "stretch"
+                                       :justifyContent "flex-start"}
+                                      ;; Each card is a link: underline its title.
+                                      (mui/hover-sx "& h2"))}
         [:> CardContent
          [:> Typography {:variant "h6"
                          :component "h2"

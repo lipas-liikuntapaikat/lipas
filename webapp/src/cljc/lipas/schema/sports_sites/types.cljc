@@ -9,7 +9,7 @@
 
 (def active-type-code
   (m/schema
-    (into [:enum {:description "Sports facility type according to LIPAS classification https://www.jyu.fi/fi/file/lipas-tyyppikoodit-2024"}]
+    (into [:enum {:description "Sports facility type according to LIPAS classification. The up-to-date type list, with an Excel download, is in the Lipas help section: https://lipas.fi/?ohje=tietomalli-liikuntapaikkojen-tyyppiluokittelu-ja-kerattavat-tiedot/tyyppiluokkaselain-ja-ladattava-tietomallikuvaus"}]
           (keys types/active))))
 
 (def active-type-codes

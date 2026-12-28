@@ -225,6 +225,7 @@
         :value (:layer basemap)
         :label-fn second
         :value-fn first
+        :menu-sx {"& .MuiMenuItem-root" (mui/hover-sx nil)}
         :on-change #(==> [::events/select-basemap %])}]]
      [:> Grid {:item true}
       [:> Typography {:variant "caption"}
@@ -270,6 +271,7 @@
            :anchorEl @anchor-el
            :anchorOrigin {:vertical "top" :horizontal "left"}
            :transformOrigin {:vertical "bottom" :horizontal "left"}
+           :PaperProps {:sx {"& .MuiMenuItem-root" mui/item-hover-sx}}
            :on-close #(reset! anchor-el nil)}]
 
          (for [[k {:keys [label label2 icon]}] overlays
@@ -703,7 +705,9 @@
          :anchor-el anchor-el
          :container anchor-el
          :modifiers [{:name "offset"
-                      :options {:offset [0 10]}}]}
+                      :options {:offset [0 10]}}]
+         ;; Popups get the cards' turquoise top rule
+         :sx {"& > .MuiPaper-root" {:border-top (str "4px solid " mui/turquoise)}}}
         [popup-body (assoc popup' :tr tr)]])]))
 
 (defn set-field
@@ -2109,7 +2113,10 @@
        {:container true
         :align-items "center"
         :spacing 1
-        :style {:padding-bottom "0.5em"}}
+        :style {:padding-bottom "0.5em"}
+        ;; The round buttons over the map: tint on hover, ring on focus.
+        :sx {"& .MuiFab-default" {"&:hover, &.Mui-focusVisible" {:background-color mui/turquoise-tint}
+                                  "&.Mui-focusVisible" mui/focus-ring}}}
 
        ;; Create sports site btn
        (when show-create-button?
@@ -2240,14 +2247,19 @@
       [simplify-tool-container]
 
       (when-not drawer-open?
-        ;; Open Drawer Button
-        [layouts/floating-container {:background-color "transparent"}
-         [:> Toolbar {:disable-gutters true :style {:padding "8px 0px 0px 8px"}}
-          [:> Fab
-           {:size (if (utils/mobile? width) "small" "medium")
-            :on-click #(==> [::events/toggle-drawer])
-            :color "secondary"}
-           [:> Icon "search"]]]])
+        ;; Open Drawer Button: an indigo tab in the
+        ;; top-left corner, mirroring the mini-nav block on the right.
+        [layouts/floating-container {:top 0 :left 0 :background-color "transparent"}
+         [:> Button
+          {:on-click #(==> [::events/toggle-drawer])
+           :aria-label (tr :search/search)
+           :start-icon (r/as-element [:> Icon {:sx {:color mui/turquoise}} "search"])
+           :sx {:height "48px" :px 2
+                :border-radius "0 0 24px 0"
+                :background-color mui/primary :color "#fff"
+                :font-family mui/font-family :font-size "1.2rem" :font-weight 800
+                "&:hover" {:background-color mui/indigo-dark}}}
+          (tr :menu/headline)]])
 
       ;; Closable left sidebar drawer
       [:> Drawer
@@ -2256,13 +2268,21 @@
         :SlideProps {:direction "down"}
         :open drawer-open?}
 
-       ;; Close button
-       [:> Button
-        {:on-click #(==> [::events/toggle-drawer])
-         :style {:min-height "36px" :margin-bottom "1em"}
-         :variant "outlined"
-         :color "inherit"}
-        [:> Icon "expand_less"]]
+       ;; Close button. The panel opens with the service
+       ;; bar (LIPAS | page), sticky, with the collapse button on its left so
+       ;; the mini-nav can cover the right end when the panel is full width.
+       [mui/mui-theme-provider {:theme mui/jyu-theme-dark}
+        [:> Toolbar
+         {:disable-gutters true
+          :sx {:min-height "48px !important" :pl 0.5 :pr 2 :mb 2
+               :position "sticky" :top 0 :z-index 2
+               :background-color mui/primary :color "#fff"}}
+         [:> IconButton
+          {:on-click #(==> [::events/toggle-drawer])
+           :aria-label (tr :actions/close)
+           :sx (assoc nav/bar-button-sx :mr 0.5 :color mui/turquoise)}
+          [:> Icon "expand_less"]]
+         [nav/header-text {:tr tr}]]]
 
        ;; Content
        [map-contents-view {:tr tr :logged-in? logged-in? :width width}]]]
@@ -2281,11 +2301,17 @@
        [:> Grid2
         {:container true
          :spacing 1
-         :sx #js {:bgcolor mui/gray2
-                  :padding 1
-                  :justifyContent "center"
-                  :alignItems "center"
-                  :border-radius 4}
+         ;; White, square, indigo icons (green while a
+         ;; tool's panel is open)
+         :sx {:bgcolor "#fff"
+              :padding 1
+              :justify-content "center"
+              :align-items "center"
+              :box-shadow 2
+              "& .MuiPaper-root" {:box-shadow "none"}
+              "& .MuiIconButton-root" mui/icon-hover-sx
+              "& .MuiIconButton-root:not(.MuiIconButton-colorSecondary)" {:color mui/primary}
+              "& .MuiIcon-root:not(.MuiIcon-colorSecondary)" {:color mui/primary}}
          :wrap "nowrap"}
 
         ;; Feedback btn

@@ -278,11 +278,11 @@
          :body    "Hello!\n\nSomeone tried to change a LIPAS account's email address to this address, but the address already has a LIPAS account. Nothing was changed.\n\nIf you didn't ask for this, you can ignore this message.\n\nBest regards,\nLIPAS"}}
    :email-changed-notice
    {:fi {:subject "LIPAS-tunnuksesi sähköpostiosoite on vaihdettu"
-         :body    "Hei!\n\nLIPAS-tunnuksesi sähköpostiosoite on vaihdettu osoitteeseen {{masked-email}}. Tähän osoitteeseen ei enää lähetetä LIPAS-viestejä, eikä sillä voi enää kirjautua sisään.\n\nJos et tehnyt tai pyytänyt muutosta, ota heti yhteyttä: lipasinfo@jyu.fi\n\nTerveisin,\nLIPAS"}
+         :body    "Hei!\n\nLIPAS-tunnuksesi sähköpostiosoite on vaihdettu osoitteeseen {{masked-email}}. Tähän osoitteeseen ei enää lähetetä LIPAS-viestejä, eikä sillä voi enää kirjautua sisään.\n\nJos et tehnyt tai pyytänyt muutosta, ota heti yhteyttä: lipas@lvv.fi\n\nTerveisin,\nLIPAS"}
     :se {:subject "E-postadressen för ditt LIPAS-konto har ändrats"
-         :body    "Hej!\n\nE-postadressen för ditt LIPAS-konto har ändrats till {{masked-email}}. Inga LIPAS-meddelanden skickas längre till den här adressen, och den kan inte längre användas för att logga in.\n\nOm du inte har gjort eller begärt ändringen, kontakta genast lipasinfo@jyu.fi\n\nMed vänliga hälsningar,\nLIPAS"}
+         :body    "Hej!\n\nE-postadressen för ditt LIPAS-konto har ändrats till {{masked-email}}. Inga LIPAS-meddelanden skickas längre till den här adressen, och den kan inte längre användas för att logga in.\n\nOm du inte har gjort eller begärt ändringen, kontakta genast lipas@lvv.fi\n\nMed vänliga hälsningar,\nLIPAS"}
     :en {:subject "Your LIPAS email address was changed"
-         :body    "Hello!\n\nThe email address of your LIPAS account was changed to {{masked-email}}. LIPAS no longer sends messages to this address, and it can no longer be used to log in.\n\nIf you didn't make or request this change, contact lipasinfo@jyu.fi immediately.\n\nBest regards,\nLIPAS"}}})
+         :body    "Hello!\n\nThe email address of your LIPAS account was changed to {{masked-email}}. LIPAS no longer sends messages to this address, and it can no longer be used to log in.\n\nIf you didn't make or request this change, contact lipas@lvv.fi immediately.\n\nBest regards,\nLIPAS"}}})
 
 (defn render-copy
   "{:subject :plain :html} from copy `body` and placeholder `values`
@@ -414,9 +414,9 @@
                                (str navigate "\nhttps://lipas.fi")
                                "Jos sinulla on kysyttävää, ota yhteyttä."
                                "Terveisin,\nLipas-järjestelmä"
-                               (str "Jyväskylän yliopisto:\n"
+                               (str "Lupa- ja valvontavirasto:\n"
                                     "Tapani Laakso, LIPAS-projekti, puh. 0400 247 980\n"
-                                    "s-posti: lipasinfo@jyu.fi")]))
+                                    "s-posti: lipas@lvv.fi")]))
      :html (str "<html><body>"
                 "<p>Hyvä LIPAS-käyttäjä!</p>"
                 "<p>" (escape-html intro) "</p>"
@@ -433,9 +433,9 @@
                 "<a href=\"https://lipas.fi\">https://lipas.fi</a></p>"
                 "<p>Jos sinulla on kysyttävää, ota yhteyttä.</p>"
                 "<p>Terveisin,<br>Lipas-järjestelmä</p>"
-                "<p>Jyväskylän yliopisto:<br>"
+                "<p>Lupa- ja valvontavirasto:<br>"
                 "Tapani Laakso, LIPAS-projekti, puh. 0400 247 980<br>"
-                "s-posti: lipasinfo@jyu.fi</p>"
+                "s-posti: lipas@lvv.fi</p>"
                 "</body></html>")}))
 
 (defn send-ptv-audit-notification-email!
@@ -465,7 +465,7 @@
   (def emailer (SMTPEmailer. (-> config/default-config :emailer)))
   (def emailer2 (SMTPEmailer. (-> config/default-config
                                   :emailer
-                                  (assoc :from "lipasinfo@jyu.fi"))))
+                                  (assoc :from "lipas@lvv.fi"))))
   emailer2
   (send-permissions-updated-email! emailer2 "valtteri.harmainen@jyu.fi"
                                    {:link "www.kissa.fi" :valid-days 1}))
