@@ -1,6 +1,7 @@
 {:actions "Åtgärder",
  :add "Lägg till"
  :back "Tillbaka",
+ :back-to-top "Tillbaka till början",
  :browse-to-map "Flytta dig till kartan",
  :browse-to-portal "Flytta dig till portalen",
  :cancel "Avbryta",
