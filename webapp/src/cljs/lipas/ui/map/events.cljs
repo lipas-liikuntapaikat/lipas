@@ -140,6 +140,22 @@
   (fn [db [_ feature]]
     (assoc-in db [:map :popup] feature)))
 
+;; Ruler ;;
+
+(rf/reg-event-fx ::set-ruler
+  (fn [{:keys [db]} [_ on?]]
+    (let [popup-type (-> db :map :popup :type)]
+      {:db (assoc-in db [:map :ruler-on?] on?)
+       :fx [;; The one under the pointer: it wouldn't go away by itself.
+            ;; The others belong to an editing tool.
+            (when (and on? (not (#{:route-part-difficulty :itrs-segment} popup-type)))
+              [:dispatch [::show-popup nil]])]})))
+
+(defn- ruler-off
+  "For the events that start a map tool: its clicks would go to the ruler."
+  [db]
+  (assoc-in db [:map :ruler-on?] false))
+
 (rf/reg-event-db ::show-elevation-marker
   (fn [db [_ js-obj]]
     (assoc-in db [:map :mode :elevation] js-obj)))
@@ -177,12 +193,15 @@
     (let [site (get-latest-rev db lipas-id)
           geoms (-> site
                     (utils/->feature)
-                    (map-utils/strip-z))]
-      {:db (update-in db [:map :mode] merge {:name :editing
-                                             :lipas-id lipas-id
-                                             :geoms geoms
-                                             :sub-mode sub-mode
-                                             :geom-type geom-type})
+                    (map-utils/strip-z))
+          tool-change? (= :editing (-> db :map :mode :name))]
+      {:db (-> db
+               (cond-> tool-change? ruler-off)
+               (update-in [:map :mode] merge {:name :editing
+                                              :lipas-id lipas-id
+                                              :geoms geoms
+                                              :sub-mode sub-mode
+                                              :geom-type geom-type}))
        :dispatch-n [[::show-problems (map-utils/find-problems geoms)]
                     [::show-popup nil]]})))
 
@@ -202,6 +221,7 @@
 (rf/reg-event-db ::start-adding-geom
   (fn [db [_ geom-type]]
     (-> db
+        ruler-off
         (update-in [:map :mode] merge {:name :adding
                                        :temp {}
                                        :geom-type geom-type
@@ -210,6 +230,7 @@
 (rf/reg-event-db ::start-deleting-geom
   (fn [db [_ geom-type]]
     (-> db
+        ruler-off
         (update-in [:map :mode] merge {:name :adding
                                        :geom-type geom-type
                                        :sub-mode :deleting}))))
@@ -224,6 +245,7 @@
 (rf/reg-event-db ::start-drawing-hole
   (fn [db [_ geom-type]]
     (-> db
+        ruler-off
         (update-in [:map :mode] merge {:name :adding
                                        :geom-type geom-type
                                        :sub-mode :drawing-hole}))))
@@ -238,6 +260,7 @@
 (rf/reg-event-db ::start-splitting-geom
   (fn [db [_ geom-type]]
     (-> db
+        ruler-off
         (update-in [:map :mode] merge {:name :adding
                                        :geom-type geom-type
                                        :sub-mode :splitting}))))
@@ -380,24 +403,25 @@
 
 (rf/reg-event-fx ::map-clicked
   (fn [{:keys [db]} [_ ^js event]]
-    (let [fids (atom #{})
-          lmap (.-map event)
-          opts #js {:layerFilter (fn [layer] (= "edits" (.get layer "name")))
-                    :hitTolerance 5}
-          selecting? (= :selecting (-> db :map :mode :sub-mode))
-          pixel (.-pixel event)]
-      #_(js/console.log event)
-      (when (and pixel selecting?)
-        (.forEachFeatureAtPixel lmap pixel
-                                (fn [^js f]
-                                  (swap! fids conj (.getId f)))
-                                opts))
-      {:fx (into [[:dispatch [::hide-address]]]
-                 (if (seq @fids)
-                   (for [fid @fids]
-                     [:dispatch [::toggle-selected-feature-id fid]])
-                   [(when-not selecting?
-                      [:dispatch [::clear-highlight]])]))})))
+    (when-not (-> db :map :ruler-on?)
+      (let [fids (atom #{})
+            lmap (.-map event)
+            opts #js {:layerFilter (fn [layer] (= "edits" (.get layer "name")))
+                      :hitTolerance 5}
+            selecting? (= :selecting (-> db :map :mode :sub-mode))
+            pixel (.-pixel event)]
+        #_(js/console.log event)
+        (when (and pixel selecting?)
+          (.forEachFeatureAtPixel lmap pixel
+                                  (fn [^js f]
+                                    (swap! fids conj (.getId f)))
+                                  opts))
+        {:fx (into [[:dispatch [::hide-address]]]
+                   (if (seq @fids)
+                     (for [fid @fids]
+                       [:dispatch [::toggle-selected-feature-id fid]])
+                     [(when-not selecting?
+                        [:dispatch [::clear-highlight]])]))}))))
 
 (rf/reg-event-fx ::sports-site-selected
   (fn [{:keys [db]} [_ _ lipas-id]]
@@ -854,7 +878,9 @@
 
 (rf/reg-event-fx ::open-simplify-tool
   (fn [{:keys [db]} _]
-    {:db (assoc-in db [:map :mode :sub-mode] :simplifying)
+    {:db (-> db
+             ruler-off
+             (assoc-in [:map :mode :sub-mode] :simplifying))
      :fx [[:dispatch [::set-simplify-tolerance 0]]
           [:dispatch [::toggle-simplify-dialog]]]}))
 

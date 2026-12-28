@@ -1,6 +1,9 @@
 (ns lipas.ui.map.views
   (:require ["@mui/material/Alert$default" :as Alert]
             ["@mui/material/Badge$default" :as Badge]
+            ;; clj-kondo takes `Box` for cljs.core/Box, as `List` below
+            #_{:clj-kondo/ignore [:unused-namespace]}
+            ["@mui/material/Box$default" :as Box]
             ["@mui/material/Button$default" :as Button]
             ["@mui/material/Checkbox$default" :as Checkbox]
             ["@mui/material/Drawer$default" :as Drawer]
@@ -338,6 +341,26 @@
    [:> IconButton {:on-click #(==> [::events/zoom-to-users-position])}
     [:> Icon {:color "inherit" :font-size "medium"}
      "my_location"]]])
+
+(defn ruler-btn
+  [{:keys [tr]}]
+  (let [on? (<== [::subs/ruler-on?])]
+    [:> Paper {:style {:background-color "rgba(255,255,255,0.9)"}}
+     [:> Tooltip {:title (tr :map.ruler/tooltip)}
+      [:> IconButton {:on-click #(==> [::events/set-ruler (not on?)])
+                      :aria-pressed on?
+                      :color (if on? "secondary" "default")}
+       [:> Icon {:color "inherit" :font-size "medium"}
+        "straighten"]]]]))
+
+(defn ruler-help
+  [{:keys [tr]}]
+  (when (<== [::subs/ruler-on?])
+    [:> Paper {:elevation 3
+               :role "status"
+               :sx #js {:px 1.5 :py 1 :mb 1 :maxWidth "min(340px, calc(100vw - 1em))"}}
+     [:> Typography {:variant "body2"}
+      (tr :map.ruler/help)]]))
 
 (defn filter-by-term [term table-data]
   (let [lower-case-term (str/lower-case term)]
@@ -2250,6 +2273,7 @@
         logged-in? (<== [:lipas.ui.subs/logged-in?])
         drawer-open? (<== [::subs/drawer-open?])
         width (mui/use-width)
+        phone? (= "xs" width)
         drawer-width (<== [::subs/drawer-width width])
         popup-ref (hooks/use-ref nil)]
 
@@ -2296,11 +2320,24 @@
        ;; Content
        [map-contents-view {:tr tr :logged-in? logged-in? :width width}]]]
 
+     ;; On phones the bottom right controls have no room for the ruler
+     (when phone?
+       [layouts/floating-container
+        {:bottom "6.5em"
+         :left "0.5em"
+         :background-color "transparent"}
+        [ruler-help {:tr tr}]
+        [:> Box {:sx #js {:width "fit-content"}}
+         [ruler-btn {:tr tr}]]])
+
      ;; Floating container (bottom right)
      [layouts/floating-container
       {:bottom "0.2em"
        :right "3.5em"
        :background-color "transparent"}
+
+      (when-not phone?
+        [ruler-help {:tr tr}])
 
       [:> Stack
        {:direction "row"
@@ -2326,6 +2363,11 @@
         [:> Grid
          [:> Paper {:style {:background-color "rgba(255,255,255,0.9)"}}
           [user-location-btn {:tr tr}]]]
+
+        ;; Ruler
+        (when-not phone?
+          [:> Grid
+           [ruler-btn {:tr tr}]])
 
         ;; Overlay selector
         [:> Grid

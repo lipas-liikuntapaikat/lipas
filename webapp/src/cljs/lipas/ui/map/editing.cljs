@@ -290,17 +290,12 @@
                      false)
                    true)))))}))
 
-(defn- editable-target? [^js e]
-  (let [^js t (.-target e)]
-    (or (contains? #{"INPUT" "TEXTAREA" "SELECT"} (.-tagName t))
-        (.-isContentEditable t))))
-
 (defn- drawing-keys
   "Backspace removes the last point of the feature being drawn, Esc drops
   the feature."
   [^js draw]
   (fn [^js e]
-    (when-not (editable-target? e)
+    (when-not (map-utils/editable-target? e)
       (case (.-key e)
         "Backspace" (do (.preventDefault e)
                         (.removeLastPoint draw))

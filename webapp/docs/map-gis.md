@@ -331,6 +331,14 @@ Use ol-ext's DrawHole for cutting holes in polygons:
     ...))
 ```
 
+### Ruler
+
+`lipas.ui.map.ruler` measures distances on the map (`[:map :ruler-on?]`). It
+isn't an editing mode: it works on top of any mode. While it is on, its
+interaction is the topmost one and passes map events only to the interactions
+that move the map, so a half-drawn feature or an edit under it stays as it is.
+Lengths come from `lipas.distance`, which computes on the WGS84 ellipsoid.
+
 ---
 
 ## Feature Styling

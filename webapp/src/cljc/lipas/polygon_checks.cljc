@@ -9,7 +9,8 @@
   Consecutive duplicate points never mean anything, so `clean` drops them
   silently. What remains with fewer than 3 distinct points, or without
   area, is broken: `problem` says why. Used by the editor only; the
-  backend doesn't reject what's already saved.")
+  backend doesn't reject what's already saved."
+  (:require [lipas.distance :as distance]))
 
 (defn dedupe-ring
   "`ring` without consecutive duplicate positions. The closing position
@@ -29,10 +30,7 @@
   (if (< (count ring) 3)
     0
     (let [[lon0 lat0] (first ring)
-          phi (* lat0 (/ Math/PI 180))
-          ;; metres per degree on the WGS84 ellipsoid at this latitude
-          kx (+ (* 111412.84 (Math/cos phi)) (* -93.5 (Math/cos (* 3 phi))) (* 0.118 (Math/cos (* 5 phi))))
-          ky (+ 111132.954 (* -559.822 (Math/cos (* 2 phi))) (* 1.175 (Math/cos (* 4 phi))))
+          [kx ky] (distance/metres-per-degree lat0)
           pts (mapv (fn [[lon lat]] [(* (- lon lon0) kx) (* (- lat lat0) ky)]) ring)]
       (/ (Math/abs (reduce + (map (fn [[x1 y1] [x2 y2]] (- (* x1 y2) (* x2 y1)))
                                   pts (rest pts))))

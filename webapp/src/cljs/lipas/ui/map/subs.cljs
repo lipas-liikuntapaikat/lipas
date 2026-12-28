@@ -240,6 +240,20 @@
     (when (#{:editing :drawing} (-> m :mode :name))
       (-> m :mode :lipas-id))))
 
+(rf/reg-sub ::ruler-on?
+  :<- [::map]
+  (fn [m _]
+    (boolean (:ruler-on? m))))
+
+(rf/reg-sub ::ruler
+  ;; What the ruler on the map writes its lengths with, when it is on
+  :<- [::ruler-on?]
+  :<- [:lipas.ui.subs/translator]
+  (fn [[on? tr] _]
+    (when on?
+      {:locale (tr)
+       :total-label (tr :map.ruler/total)})))
+
 (rf/reg-sub ::zoomed-for-drawing?
   :<- [::zoom]
   (fn [zoom _]

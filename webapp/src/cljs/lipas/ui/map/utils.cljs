@@ -391,6 +391,13 @@
     (.addInteraction lmap hover)
     (assoc-in map-ctx [:interactions :edits-hover] hover)))
 
+(defn editable-target?
+  "Whether the keyboard event `e` belongs to a text field."
+  [^js e]
+  (let [^js t (.-target e)]
+    (or (contains? #{"INPUT" "TEXTAREA" "SELECT"} (.-tagName t))
+        (.-isContentEditable t))))
+
 (defn ->overlay-interaction
   "An interaction with a layer of its own on top of the others, shown while
   the interaction is on the map. `on-event` gets each map event and the

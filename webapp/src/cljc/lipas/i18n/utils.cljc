@@ -46,6 +46,7 @@
    :map.import
    :map.overlay
    :map.resolve-address
+   :map.ruler
    :map.tools
    :map.tools.simplify
    :menu
