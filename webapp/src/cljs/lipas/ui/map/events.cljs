@@ -351,6 +351,12 @@
       {:dispatch
        [:lipas.ui.events/confirm (tr :map/confirm-remove geom-type) callback]})))
 
+(rf/reg-event-fx ::confirm-remove-hole
+  (fn [{:keys [db]} [_ callback]]
+    (let [tr (:translator db)]
+      {:dispatch
+       [:lipas.ui.events/confirm (tr :map/confirm-remove-hole) callback]})))
+
 (rf/reg-event-fx ::discard-drawing
   (fn [{:keys [db]} _]
     {:db (assoc-in db [:map :mode] {:name :default})

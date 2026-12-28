@@ -96,6 +96,11 @@
                                     :fill default-fill
                                     :stroke hover-stroke})}))
 
+(def delete-target-style
+  "What a click with the delete tool would delete."
+  (Style. #js {:stroke (Stroke. #js {:color "rgba(220,0,0,0.9)" :width 4})
+               :fill (Fill. #js {:color "rgba(220,0,0,0.35)"})}))
+
 (defn ->rgba [hex alpha]
   (when (and hex alpha)
     (let [rgb (gcolor/hexToRgb hex)

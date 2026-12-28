@@ -1,6 +1,8 @@
 (ns lipas.ui.map.editing
   (:require ["ol-ext/interaction/DrawHole$default" :as DrawHole]
+            ["ol/Feature$default" :as Feature]
             ["ol/events/condition" :as events-condition]
+            ["ol/geom/Polygon$default" :as Polygon]
             ["ol/interaction/Draw$default" :as Draw]
             ["ol/interaction/Interaction$default" :as Interaction]
             ["ol/interaction/Modify$default" :as Modify]
@@ -32,28 +34,71 @@
     (.addInteraction lmap snap)
     (assoc-in map-ctx [:interactions :snap] snap)))
 
+(defn- hole-at
+  "The hole of `features` at `coord`, as {:feature :ring-idx :geom}, or nil.
+  The smallest one, when an area inside a hole has a hole of its own."
+  [features coord]
+  (->> (for [^js f features
+             :let [^js geom (.getGeometry f)]
+             :when (= "Polygon" (.getType geom))
+             ;; ring 0 is the area's outer edge
+             ring-idx (range 1 (.getLinearRingCount geom))
+             :let [hole (Polygon. #js [(.getCoordinates (.getLinearRing geom ring-idx))])]
+             :when (.intersectsCoordinate hole coord)]
+         {:feature f :ring-idx ring-idx :geom hole})
+       (sort-by (fn [{:keys [^js geom]}] (.getArea geom)))
+       first))
+
+(defn- delete-target
+  "What a click at the map event `e` would delete: a hole, as `hole-at`
+  gives it, or a whole feature, as {:feature :geom}. An area inside a hole
+  goes before the hole, and the hole before the edge of the area it is in."
+  [^js layer ^js e]
+  (let [coord (.-coordinate e)
+        ;; topmost first
+        hits (.getFeaturesAtPixel (.-map e) (.-pixel e)
+                                  #js {:layerFilter #(identical? layer %)})
+        ->target (fn [^js f] {:feature f :geom (.getGeometry f)})]
+    (or (some (fn [^js f]
+                (let [^js geom (.getGeometry f)]
+                  (when (and (= "Polygon" (.getType geom))
+                             (.intersectsCoordinate geom coord))
+                    (->target f))))
+              hits)
+        (hole-at (.getFeatures (.getSource layer)) coord)
+        (some-> (first hits) ->target))))
+
 (defn enable-delete!
+  "A click deletes a whole feature, or fills the hole it is in, after a
+  confirmation. What it would delete is shown in red."
   [{:keys [^js lmap layers] :as map-ctx} on-delete]
   (let [^js layer (-> layers :overlays :edits)
-        delete (Select. #js {:layers #js [layer]
-                             :style styles/hover-style})
-        source (.getSource layer)]
-    (.addInteraction lmap delete)
-    (.on delete "select"
-         (fn [^js e]
-           (let [selected (.-selected e)]
-             ;; A feature left selected couldn't be clicked again after
-             ;; canceling the confirmation.
-             (.clear (.getFeatures delete))
-             (when (not-empty selected)
-               (==> [:lipas.ui.map.events/confirm-remove-segment
-                     (fn []
-                       (doseq [f selected]
-                         (.removeFeature source f))
-                       (on-delete (map-utils/->geoJSON-clj (.getFeatures source))))])))))
-    (-> map-ctx
-        map-utils/enable-edits-hover!
-        (assoc-in [:interactions :delete] delete))))
+        source (.getSource layer)
+        interaction
+        (map-utils/->overlay-interaction
+          {:style styles/delete-target-style
+           :on-event
+           (fn [^js e ^js overlay-source]
+             (when (#{"pointermove" "singleclick"} (.-type e))
+               (let [{:keys [^js feature ^js geom ring-idx] :as target} (delete-target layer e)]
+                 (.clear overlay-source)
+                 (when target
+                   (.addFeature overlay-source (Feature. (.clone geom))))
+                 (when (and target (= "singleclick" (.-type e)))
+                   (==> [(if ring-idx
+                           ::events/confirm-remove-hole
+                           ::events/confirm-remove-segment)
+                         (fn []
+                           (.clear overlay-source)
+                           (if ring-idx
+                             (let [^js area (.getGeometry feature)]
+                               (.setCoordinates area (.filter (.getCoordinates area)
+                                                              (fn [_ring i] (not= i ring-idx)))))
+                             (.removeFeature source feature))
+                           (on-delete (map-utils/->geoJSON-clj (.getFeatures source))))]))))
+             true)})]
+    (.addInteraction lmap interaction)
+    (assoc-in map-ctx [:interactions :delete] interaction)))
 
 (defn enable-splitting!
   [{:keys [^js lmap layers] :as map-ctx} geoms on-modify]
@@ -386,8 +431,10 @@
                    (cond->
                      (nil? old-sm) (map-utils/fit-to-fcoll! geoms))
                    (start-editing! geoms on-modify))
-      :deleting (enable-delete! map-ctx on-modify)
-      ;; Undoing a hole comes back to this mode: draw the geoms anew
+      ;; Undoing comes back to these modes: draw the geoms anew
+      :deleting (-> map-ctx
+                    (set-view-only-edit-mode! mode)
+                    (enable-delete! on-modify))
       :drawing-hole (-> map-ctx
                         (set-view-only-edit-mode! mode)
                         (start-drawing-hole! on-modify))

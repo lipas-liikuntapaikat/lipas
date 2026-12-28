@@ -1,4 +1,5 @@
-{:deleting-tooltip "Raderingsverktyg valt",
+{:deleting-polygon-tooltip "Raderingsverktyg valt. Klicka på ett område för att ta bort det eller på ett hål för att fylla det.",
+ :deleting-tooltip "Raderingsverktyg valt",
  :download-backup-tooltip "Ladda ner säkerhetskopia",
  :drawing-hole-tooltip "Hålteckningsverktyg valt",
  :drawing-tooltip "Ritverktyg valt. Avsluta genom att dubbelklicka på den sista punkten, Backspace tar bort föregående punkt och Esc avbryter.",

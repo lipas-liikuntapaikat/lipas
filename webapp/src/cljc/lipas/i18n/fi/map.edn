@@ -6,6 +6,7 @@
  :calculate-count "Laske lukumäärä automaattisesti",
  :calculate-route-length "Laske reitin pituus automaattisesti",
  :confirm-remove "Haluatko varmasti poistaa valitun geometrian?",
+ :confirm-remove-hole "Haluatko varmasti poistaa valitun reiän? Alue täytetään reiän kohdalta.",
  :delete-vertices-hint
  "Yksittäisiä pisteitä voi poistaa pitämällä alt-näppäintä pohjassa ja klikkaamalla pistettä.",
  :download-gpx "Lataa GPX",
@@ -28,7 +29,7 @@
  :polygon-too-few-points "Alueessa pitää olla vähintään kolme eri pistettä.",
  :remove "Poista",
  :remove-linestring "Poista reittiosa",
- :remove-polygon "Poista alue",
+ :remove-polygon "Poista alue tai reikä",
  :retkikartta-checkbox-reminder
  "Muista myös valita \"Saa julkaista Retkikartta.fi -palvelussa\" ruksi seuraavan vaiheen lisätiedoissa.\"",
  :retkikartta-problems-warning

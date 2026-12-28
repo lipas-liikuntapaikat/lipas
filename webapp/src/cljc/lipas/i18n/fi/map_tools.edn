@@ -1,4 +1,5 @@
-{:deleting-tooltip "Poistotyökalu valittu",
+{:deleting-polygon-tooltip "Poistotyökalu valittu. Klikkaa aluetta poistaaksesi sen tai reikää täyttääksesi sen.",
+ :deleting-tooltip "Poistotyökalu valittu",
  :download-backup-tooltip "Lataa varmuuskopio",
  :drawing-hole-tooltip "Reikäpiirtotyökalu valittu",
  :drawing-tooltip "Piirtotyökalu valittu. Lopeta kaksoisklikkaamalla viimeistä pistettä, Backspace poistaa edellisen pisteen ja Esc keskeyttää.",

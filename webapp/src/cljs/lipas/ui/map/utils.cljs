@@ -18,7 +18,10 @@
             ["ol/format/WKT$default" :as WKT]
             ["ol/geom/Circle$default" :as Circle]
             ["ol/interaction" :as interaction]
+            ["ol/interaction/Interaction$default" :as Interaction]
+            ["ol/layer/Vector$default" :as VectorLayer]
             ["ol/proj" :as proj]
+            ["ol/source/Vector$default" :as VectorSource]
             ["shpjs" :as shp]
             [clojure.string :as str]
             [goog.array :as garray]
@@ -387,6 +390,27 @@
                                         :condition events-condition/pointerMove})]
     (.addInteraction lmap hover)
     (assoc-in map-ctx [:interactions :edits-hover] hover)))
+
+(defn ->overlay-interaction
+  "An interaction with a layer of its own on top of the others, shown while
+  the interaction is on the map. `on-event` gets each map event and the
+  layer's source; the interactions below don't get the event if it returns
+  false. `on-toggle`, if given, is called with true when the interaction is
+  added to a map and with false when it is removed."
+  [{:keys [style on-event on-toggle]}]
+  (let [source (VectorSource.)
+        layer (VectorLayer. #js {:source source
+                                 :style style
+                                 :updateWhileAnimating true
+                                 :updateWhileInteracting true})
+        interaction (Interaction. #js {:handleEvent (fn [e] (on-event e source))})]
+    ;; OpenLayers calls this with the map, or with nil on removal
+    (set! (.-setMap interaction)
+          (fn [ol-map]
+            (.call (.. Interaction -prototype -setMap) interaction ol-map)
+            (.setMap layer ol-map)
+            (when on-toggle (on-toggle (some? ol-map)))))
+    interaction))
 
 (defn enable-select!
   [{:keys [^js lmap interactions*] :as map-ctx}]

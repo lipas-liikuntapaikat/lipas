@@ -222,7 +222,7 @@ The editing system supports multiple sub-modes:
 |----------|-------------|
 | `:drawing` | Add new geometry |
 | `:editing` | Modify existing geometry |
-| `:deleting` | Remove segments/features |
+| `:deleting` | Remove segments/features, or a hole of a polygon |
 | `:splitting` | Split LineString at point |
 | `:drawing-hole` | Cut holes in polygons |
 | `:simplifying` | Reduce vertex count |
