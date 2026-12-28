@@ -245,10 +245,12 @@ second of `::update-new-geom`). Any other id that disappears counts as deleted.
 A sub-route whose last part is deleted is kept with its texts and pictures and
 an empty `:fids`; the list of sub-routes marks it with "ei reittiosia".
 Saving leaves the empty `:fids` out. An activity's only route has every part
-of the site, as its form shows, so it gets them all whenever the parts change;
-only one with some of the parts, chosen in the form for several routes, is
-treated like a sub-route. References that were dangling already in
-the saved data are left as they are until the parts of an only route change.
+of the site, as its form shows: it gets them all whenever the parts change, and
+at the latest when an edit starts and when it is saved
+(`route-parts/with-only-routes-complete`). Only while editing can it have just
+some of them, chosen in the form for several routes, as others may be added.
+References of several routes that were dangling already in the saved data are
+left as they are.
 
 Restoring a backup replaces the whole edit and empties the undo history.
 

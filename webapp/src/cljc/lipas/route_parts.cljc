@@ -72,11 +72,24 @@
                      {:keys [id fids]} routes]
                  [[activity-k id] fids]))})
 
+(defn with-only-routes-complete
+  "`activities` where an activity's only route has every part of the site,
+  `geoms`, as the form shows it. While editing it may have just some of them:
+  the first one of several routes, before the others are added."
+  [activities geoms]
+  (let [every-id (ids geoms)]
+    (update-fids
+      activities
+      (fn [fids _ only?]
+        (if (and only? (not= (set fids) (set every-id)))
+          every-id
+          fids)))))
+
 (defn- every-part?
-  "Does an activity's only route have every part of the site? The form shows
-  it as having them (activities.subs/routes), also when it has none of them:
-  nobody chose any, or the references are broken. When it has just some,
-  they have been chosen in the form for several routes."
+  "Does an activity's only route have every part of the site? It does also
+  when it has none of them: nobody chose any, or the references are broken.
+  When it has just some, they have been chosen in the form for several routes
+  and others may be added (see `with-only-routes-complete`)."
   [fids ids]
   (or (every? (set fids) ids)
       (not-any? (set fids) ids)))

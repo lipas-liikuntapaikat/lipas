@@ -155,6 +155,29 @@
     (testing "one of several routes doesn't get what is drawn"
       (is (= [["a" "b"] ["a"]] (fids (change (site ["a" "b"] (routes ["a" "b"] ["a"])) ["a" "b" "c"])))))))
 
+(deftest with-only-routes-complete-test
+  (let [complete (fn [ids & fids]
+                   (sut/with-only-routes-complete (apply routes fids) (fcoll ids)))]
+    (testing "an activity's only route gets every part"
+      (doseq [fids [nil [] ["a"] #{"b"} ["gone"] ["a" "gone"] ["a" "b" "gone"]]]
+        (is (= (routes ["a" "b"]) (complete ["a" "b"] fids)) fids)))
+    (testing "one that has them is left as it is"
+      (is (= (routes ["b" "a"]) (complete ["a" "b"] ["b" "a"])))
+      (is (= (routes #{"a" "b"}) (complete ["a" "b"] #{"a" "b"}))))
+    (testing "so are several routes"
+      (is (= (routes ["a"] nil ["gone"]) (complete ["a" "b"] ["a"] nil ["gone"]))))
+    (testing "each activity on its own"
+      (is (= {:cycling {:routes [{:id 1 :fids ["a" "b"]}]}
+              :paddling {:routes [{:id 1 :fids ["a"]} {:id 2 :fids ["b"]}]}}
+             (sut/with-only-routes-complete
+               {:cycling {:routes [{:id 1 :fids ["b"]}]}
+                :paddling {:routes [{:id 1 :fids ["a"]} {:id 2 :fids ["b"]}]}}
+               (fcoll ["a" "b"])))))
+    (testing "no routes, no activities, no geometries"
+      (is (= {:fishing {:status "active"}} (sut/with-only-routes-complete {:fishing {:status "active"}} (fcoll ["a"]))))
+      (is (= {} (sut/with-only-routes-complete {} (fcoll ["a"]))))
+      (is (= (routes nil) (complete [] nil))))))
+
 (deftest imported-test
   (let [id #(str "00000000-0000-4000-8000-00000000000" %)
         features #(vec (for [id %] (cond-> {:type "Feature"} id (assoc :id id))))

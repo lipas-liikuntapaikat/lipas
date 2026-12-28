@@ -7,6 +7,7 @@
             [goog.date :as gdate]
             [goog.labs.userAgent.browser :as gbrowser]
             [lipas.hosts :as hosts]
+            [lipas.route-parts :as route-parts]
             [lipas.schema.sports-sites :as sports-site-schema]
             [lipas.utils :as utils]
             [malli.core :as m]
@@ -278,7 +279,9 @@
                               (into (empty activities)
                                     (map (fn [[k v]]
                                            [k (merge {:status "active"} (cleanup-geoms v))])
-                                         activities))))
+                                         (route-parts/with-only-routes-complete
+                                           activities
+                                           (-> sports-site :location :geometries))))))
 
         (:ptv sports-site)
         (update :ptv dissoc :error))
@@ -301,6 +304,11 @@
           (assoc acc activity-k activity-v)))
       {}
       activities)))
+
+(defn- complete-only-routes [{:keys [activities location] :as sports-site}]
+  (cond-> sports-site
+    activities
+    (assoc :activities (route-parts/with-only-routes-complete activities (:geometries location)))))
 
 (defn make-editable [sports-site]
   (-> sports-site
@@ -326,7 +334,8 @@
       (update-in [:audits] ->indexed-map)
 
       ;; Activities routes
-      (update :activities ensure-route-ids)))
+      (update :activities ensure-route-ids)
+      complete-only-routes))
 
 (defn backup->editable
   "The site of a backup, i.e. an edit saved as JSON, ready to be edited. The
