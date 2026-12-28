@@ -1,0 +1,207 @@
+(ns lipas.route-parts-test
+  (:require [clojure.set :as set]
+            [clojure.test :refer [deftest is testing]]
+            [clojure.test.check.clojure-test :refer [defspec]]
+            [clojure.test.check.generators :as gen]
+            [clojure.test.check.properties :as prop]
+            [lipas.route-join :as route-join]
+            [lipas.route-parts :as sut]))
+
+(defn- fcoll [ids]
+  {:type "FeatureCollection"
+   :features (vec (for [id ids] {:type "Feature" :id id}))})
+
+(defn- routes [& fids]
+  {:cycling {:routes (vec (map-indexed (fn [i ids] {:id i :fids ids}) fids))}
+   :fishing {:status "active"}})
+
+(defn- fids [state]
+  (mapv :fids (get-in state [:activities :cycling :routes])))
+
+;; The map as the events in lipas.ui.map.events keep it: the current
+;; geometries, the undo history and the activities.
+
+(defn- site [ids activities]
+  {:geoms (fcoll ids) :history nil :activities activities})
+
+(defn- change
+  ([state ids] (change state ids nil))
+  ([{:keys [geoms history activities]} ids became]
+   (let [new-geoms (fcoll ids)
+         [history activities] (sut/change history activities geoms new-geoms became)]
+     {:geoms new-geoms :history history :activities activities})))
+
+(defn- move [{:keys [geoms] :as state} from to]
+  (if-let [new-geoms (peek (get-in state [:history from]))]
+    (let [[history activities] (sut/sync-references (-> (:history state)
+                                                        (update from pop)
+                                                        (update to conj geoms))
+                                                    (:activities state))]
+      {:geoms new-geoms :history history :activities activities})
+    state))
+
+(defn- undo [state] (move state :undo-stack :redo-stack))
+(defn- redo [state] (move state :redo-stack :undo-stack))
+
+(defn- edit-routes [state & fids]
+  (assoc state :activities (apply routes fids)))
+
+(deftest join-test
+  (let [before (site ["a" "b" "x"] (routes ["b" "x"] ["a"] ["x"] #{"a" "b" "x"}))
+        joined (change before ["a" "x"] (route-join/became "a" "b"))]
+    (is (= [["a" "x"] ["a"] ["x"] #{"a" "x"}] (update (fids joined) 3 set)))
+    (is (= (:activities before) (:activities (undo joined))))
+    (is (= (:activities joined) (:activities (redo (undo joined)))))
+    (testing "undone after the routes have been edited, each gets the parts it had, or both"
+      (is (= [["b"] ["a" "z"] ["a" "b"] [] ["a" "b" "z"]]
+             (-> (edit-routes joined ["a"] ["a" "z"] ["a"] [] ["a" "z"])
+                 undo
+                 fids))))))
+
+(deftest remove-test
+  (let [before (site ["a" "b"] (routes ["b" "a"] ["b"] ["a"] nil))
+        removed (change before ["a"])]
+    (testing "a route left without parts is kept"
+      (is (= [["a"] [] ["a"] nil] (fids removed))))
+    (is (= (:activities before) (:activities (undo removed))))
+    (is (= (:activities removed) (:activities (redo (undo removed)))))
+    (testing "undone after the routes have been edited"
+      (is (= [["a" "z" "b"] ["a" "b"] ["z"]]
+             (fids (undo (edit-routes removed ["a" "z"] ["a"] ["z"]))))))
+    (testing "everything replaced, as when importing"
+      (let [replaced (change before ["c"])]
+        (is (= [[] [] [] nil] (fids replaced)))
+        (is (= (:activities before) (:activities (undo replaced))))))))
+
+(deftest draw-test
+  (let [drawn (-> (site ["a"] (routes ["a"] ["a"]))
+                  (change ["a" "b"])
+                  (edit-routes ["a" "b"] ["a"]))]
+    (testing "a route can't keep a part whose drawing is undone"
+      (is (= [["a"] ["a"]] (fids (undo drawn))))
+      (is (= [["a" "b"] ["a"]] (fids (redo (undo drawn))))))))
+
+(deftest saved-dangling-references-test
+  (let [before (site ["a" "b"] (routes ["gone" "a" "b"] ["gone"]))
+        removed (change before ["a"])]
+    (is (= [["gone" "a"] ["gone"]] (fids removed)) "stay as they were")
+    (is (= (:activities before) (:activities (undo removed))))))
+
+(deftest no-change-test
+  (let [undone (-> (site ["a"] (routes ["a"])) (change ["a" "b"]) undo)]
+    (is (= undone (change undone ["a"])) "nothing to undo, and redo still works")
+    (is (nil? (seq (:undo-stack (:history (change {} ["a"]))))) "the first geometry of a new site")))
+
+(deftest many-at-once-test
+  ;; two quick clicks before the references are synced
+  (let [before (site ["a" "b" "c"] (routes ["b" "c"] ["b"]))
+        {:keys [geoms history activities]} (-> before
+                                               (change ["a" "c"] (route-join/became "a" "b"))
+                                               (change ["c"]))
+        pop-stack (fn [from to history]
+                    (-> history (update from pop) (update to conj geoms)))
+        [undone activities-1] (-> (iterate (partial pop-stack :undo-stack :redo-stack) history)
+                                  (nth 2)
+                                  (sut/sync-references activities))
+        [_ activities-2] (-> (iterate (partial pop-stack :redo-stack :undo-stack) undone)
+                             (nth 2)
+                             (sut/sync-references activities-1))]
+    (is (= (:activities before) activities-1))
+    (is (= activities activities-2))))
+
+(deftest imported-test
+  (let [id #(str "00000000-0000-4000-8000-00000000000" %)
+        features #(vec (for [id %] (cond-> {:type "Feature"} id (assoc :id id))))
+        ids (map :id (sut/imported (features [(id 1) (id 2) (id 2) "temp-1" 7 nil]) (features [(id 1)])))]
+    (is (= 6 (count (set ids))))
+    (is (every? parse-uuid ids))
+    (is (= (id 2) (second ids)) "a free one is kept")
+    (is (not= (id 1) (first ids)))))
+
+;;; Random mixes ;;;
+
+(defn- feature-ids [state]
+  (into (sorted-set) (map :id) (-> state :geoms :features)))
+
+(defn- step
+  [state [op a b]]
+  (let [ids (feature-ids state)
+        nth-of (fn [ids n] (when (seq ids) (nth (vec ids) (mod n (count ids)))))
+        part-1 (nth-of ids a)
+        part-2 (nth-of (disj ids part-1) b)
+        new-id (str (random-uuid))]
+    (case op
+      :draw (change state (conj ids new-id))
+      :delete (cond-> state part-1 (change (disj ids part-1)))
+      :replace (change state [new-id])
+      :join (cond-> state part-2 (change (disj ids part-2) (route-join/became part-1 part-2)))
+      :undo (undo state)
+      :redo (redo state)
+      ;; as when the form of a route is accepted
+      :edit-route (assoc-in state [:activities :cycling :routes (mod a 3)]
+                            {:id (mod a 3) :fids (into #{} (keep #(nth-of ids %)) [a b])}))))
+
+(def ^:private start
+  (site ["a" "b" "c"] (routes ["a" "b"] ["b" "c"] ["c"])))
+
+(defn- steps [& ops]
+  (gen/vector (gen/tuple (gen/elements ops) gen/nat gen/nat) 0 30))
+
+(defn- fid-sets [state]
+  (mapv set (fids state)))
+
+(defn- valid? [state]
+  (and (every? #(set/subset? % (feature-ids state)) (fid-sets state))
+       (every? #(or (empty? %) (apply distinct? %)) (fids state))))
+
+(defn- others-untouched?
+  "Do the routes have the same of those parts that were there all along and
+  that no join or split has concerned?"
+  [state new-state]
+  (let [converted (into #{} (comp (mapcat :became) (remove (comp empty? val)) (mapcat #(cons (key %) (val %))))
+                        (mapcat (comp :changes :history) [state new-state]))
+        others (set/difference (set/intersection (feature-ids state) (feature-ids new-state)) converted)]
+    (= (map #(set/intersection % others) (fid-sets state))
+       (map #(set/intersection % others) (fid-sets new-state)))))
+
+(defn- until-stuck [f state]
+  (let [new-state (f state)]
+    (if (= state new-state) state (recur f new-state))))
+
+(defspec every-state-has-its-references 500
+  ;; ... however it is reached
+  (prop/for-all [ops (steps :draw :delete :replace :join :join :undo :undo :undo :redo :redo)]
+                (loop [state start
+                       seen {0 (:activities start)}
+                       [op & ops] ops]
+                  (if-not op
+                    (= (:activities start) (:activities (until-stuck undo state)))
+                    (let [new-state (step state op)
+                          depth (count (get-in new-state [:history :undo-stack]))
+                          moved? (#{:undo :redo} (first op))]
+                      (and (valid? new-state)
+                           (or (not moved?) (= (get seen depth) (:activities new-state)))
+                           (recur new-state (assoc seen depth (:activities new-state)) ops)))))))
+
+(defspec with-route-edits 500
+  (prop/for-all [ops (steps :draw :delete :replace :join :join :undo :undo :undo :redo :redo :edit-route :edit-route)]
+                (loop [state start
+                       [op & ops] ops]
+                  (or (nil? op)
+                      (let [new-state (step state op)
+                            there-and-back (when (not= state new-state)
+                                             (case (first op)
+                                               :undo (redo new-state)
+                                               (:redo :draw :delete :replace :join) (undo new-state)
+                                               nil))]
+                        (and (valid? new-state)
+                             ;; no route with parts is lost or left without them
+                             ;; unless they were removed
+                             (= 3 (count (fids new-state)))
+                             (or (not= :join (first op))
+                                 (= (map empty? (fids state)) (map empty? (fids new-state))))
+                             (or (= :edit-route (first op))
+                                 (others-untouched? state new-state))
+                             (or (nil? there-and-back)
+                                 (= (fid-sets state) (fid-sets there-and-back)))
+                             (recur new-state ops)))))))

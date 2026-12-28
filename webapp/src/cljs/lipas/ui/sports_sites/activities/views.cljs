@@ -1014,8 +1014,11 @@
                [[:_route-name (tr :general/name)]
                 [:route-length (tr :utp/length-km)]]
                :items          (->> routes
-                                    (mapv (fn [m]
-                                            (assoc m :_route-name (get-in m [:route-name locale])))))
+                                    (mapv (fn [{:keys [fids] :as m}]
+                                            (assoc m :_route-name
+                                                   (cond-> (get-in m [:route-name locale])
+                                                     (and editing? (empty? fids))
+                                                     (str " (" (tr :utp/no-route-parts) ")"))))))
                :on-mouse-enter (fn [item]
                                  (==> [:lipas.ui.map.events/highlight-features (:fids item)]))
                :on-mouse-leave (fn [_]
@@ -1053,6 +1056,10 @@
 
        (when (and editing? (= :route-details mode))
          [:<>
+
+          (when (empty? fids)
+            [:> Typography {:variant "body2"}
+             (tr :utp/select-route-parts-on-map)])
 
           [route-form
            {:locale       locale

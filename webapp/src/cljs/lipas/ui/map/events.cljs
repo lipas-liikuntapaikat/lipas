@@ -8,6 +8,7 @@
             [lipas.gpx :as gpx]
             [lipas.polygon-checks :as polygon-checks]
             [lipas.route-join :as route-join]
+            [lipas.route-parts :as route-parts]
             [lipas.ui.map.hooks :as hooks]
             [lipas.ui.map.utils :as map-utils]
             [lipas.ui.ptv.review-data :as ptv-review]
@@ -323,30 +324,42 @@
     [:new-sports-site :data :activities]
     [:sports-sites edit-id :editing :activities]))
 
-(defn- set-activities
-  "Sets the activities of the site being edited, if it has any, after the
-  parts of its route have changed. Forgets what was last selected on the map
-  for one of their routes, as the next one to be added would start from it."
-  [db edit-id activities]
-  (let [path (activities-path edit-id)]
-    (cond-> (assoc-in db [:map :mode :selected-features] #{})
-      (get-in db path) (assoc-in path activities))))
-
-(defn- sync-joins [db edit-id]
+(defn- set-history
+  "Sets the undo history of the site being edited, and its activities (if it
+  has any) when the parts of its route changed. Then what was last selected
+  on the map for one of their routes is forgotten: the next route to be added
+  would start from it."
+  [db edit-id [history activities]]
   (let [history-path [:map :temp edit-id]
-        history (get-in db history-path)
-        [new-history activities] (route-join/sync-joins history (get-in db (activities-path edit-id)))]
-    (if (= history new-history)
-      db
-      (-> db
-          (assoc-in history-path new-history)
-          (set-activities edit-id activities)))))
+        path (activities-path edit-id)]
+    (cond-> (assoc-in db history-path history)
+      (not= (:changes history) (:changes (get-in db history-path)))
+      (assoc-in [:map :mode :selected-features] #{})
+
+      (get-in db path)
+      (assoc-in path activities))))
+
+(defn- change-geoms
+  "Every change to the geometries of the site being edited goes through
+  this. `became` tells which parts became which (see `lipas.route-parts`)."
+  [db edit-id geoms became]
+  (-> db
+      (set-history edit-id (route-parts/change (get-in db [:map :temp edit-id])
+                                               (get-in db (activities-path edit-id))
+                                               (-> db :map :mode :geoms)
+                                               geoms
+                                               became))
+      (assoc-in [:map :mode :geoms] geoms)))
+
+(defn- sync-references [db edit-id]
+  (set-history db edit-id (route-parts/sync-references (get-in db [:map :temp edit-id])
+                                                       (get-in db (activities-path edit-id)))))
 
 ;; Callback from OpenLayers
 (rf/reg-event-fx ::undo-done
   (fn [{:keys [db]} [_ lipas-id geoms]]
     (let [path [:sports-sites lipas-id :editing :location :geometries]]
-      {:db (cond-> (sync-joins db lipas-id)
+      {:db (cond-> (sync-references db lipas-id)
              true (update-in [:map :mode] merge {:geoms geoms
                                                  :join nil
                                                              ;; Restore the previous sub-mode
@@ -362,41 +375,28 @@
 (def ensure-fids utils/ensure-fids)
 
 (rf/reg-event-fx ::update-geometries
-  (fn [{:keys [db]} [_ lipas-id geoms]]
-
-    (let [path [:sports-sites lipas-id :editing :location :geometries]
-          old-geoms (-> db :map :mode :geoms)
-          geoms (polygon-checks/clean geoms)
-          new-geoms (ensure-fids geoms)]
+  (fn [{:keys [db]} [_ lipas-id geoms became]]
+    (let [geoms (ensure-fids (polygon-checks/clean geoms))]
       {:db (-> db
-               (update-in [:map :temp lipas-id :undo-stack] conj old-geoms)
-               (assoc-in [:map :mode :geoms] geoms)
-               (update-in [:map :temp lipas-id] route-join/forget-redo)
-               (assoc-in path new-geoms))
+               (change-geoms lipas-id geoms became)
+               (assoc-in [:sports-sites lipas-id :editing :location :geometries] geoms))
        :dispatch-n
-       [[::show-problems (map-utils/find-problems new-geoms)]]})))
+       [[::show-problems (map-utils/find-problems geoms)]]})))
 
 (rf/reg-event-fx ::new-geom-drawn
   (fn [{:keys [db]} [_ geoms]]
-    (let [geoms (ensure-fids (polygon-checks/clean geoms))
-          curr-geoms (-> db :map :mode :geoms)]
-      {:db (cond-> db
-             curr-geoms (update-in [:map :temp "new" :undo-stack] conj curr-geoms)
-             true (update-in [:map :temp "new"] route-join/forget-redo)
-             true (update-in [:map :mode] merge {:name :adding
-                                                 :geoms geoms
-                                                 :sub-mode :editing}))
+    (let [geoms (ensure-fids (polygon-checks/clean geoms))]
+      {:db (-> db
+               (change-geoms "new" geoms nil)
+               (update-in [:map :mode] merge {:name :adding
+                                              :sub-mode :editing}))
 
        :dispatch-n [[::show-problems (map-utils/find-problems geoms)]]})))
 
 (rf/reg-event-fx ::update-new-geom
-  (fn [{:keys [db]} [_ geoms]]
-    (let [geoms (ensure-fids (polygon-checks/clean geoms))
-          curr-geoms (-> db :map :mode :geoms)]
-      {:db (-> db
-               (assoc-in [:map :mode :geoms] geoms)
-               (update-in [:map :temp "new"] route-join/forget-redo)
-               (update-in [:map :temp "new" :undo-stack] conj curr-geoms))
+  (fn [{:keys [db]} [_ geoms became]]
+    (let [geoms (ensure-fids (polygon-checks/clean geoms))]
+      {:db (change-geoms db "new" geoms became)
        :dispatch-n [[::show-problems (map-utils/find-problems geoms)]]})))
 
 (def polygon-problem-msg
@@ -474,16 +474,12 @@
   (fn [{:keys [db]} _]
     (let [{:keys [name lipas-id geoms join]} (-> db :map :mode)
           {first-id :first second-id :second choices :choices} join
-          edit-id (if (= :adding name) "new" lipas-id)
-          activities (get-in db (activities-path edit-id))
-          joined (route-join/join geoms first-id second-id choices)]
-      {:db (-> db
-               (assoc-in [:map :mode :join] nil)
-               (update-in [:map :temp edit-id] route-join/add-join activities first-id second-id)
-               (set-activities edit-id (route-join/join-references activities first-id second-id)))
-       :dispatch (if (= "new" edit-id)
-                   [::update-new-geom joined]
-                   [::update-geometries lipas-id joined])})))
+          joined (route-join/join geoms first-id second-id choices)
+          became (route-join/became first-id second-id)]
+      {:db (assoc-in db [:map :mode :join] nil)
+       :dispatch (if (= :adding name)
+                   [::update-new-geom joined became]
+                   [::update-geometries lipas-id joined became])})))
 
 (rf/reg-event-db ::open-more-tools-menu
   (fn [db [_ el]]
@@ -917,31 +913,37 @@
   (fn [db _]
     (update-in db [:map :import :replace-existing?] not)))
 
+(defn- imported-features [db existing-features]
+  (let [{:keys [selected-items data]} (-> db :map :import)]
+    (-> (select-keys data selected-items)
+        vals
+        (->> (map #(dissoc % :properties)))
+        (route-parts/imported existing-features))))
+
 (rf/reg-event-fx ::import-selected-geoms
   (fn [{:keys [db]} _]
-    (let [ids (-> db :map :import :selected-items)
-          replace? (-> db :map :import :replace-existing?)
-          data (select-keys (-> db :map :import :data) ids)
-          fcoll {:type "FeatureCollection"
-                 :features (into [] cat
-                                 [(when-not replace?
-                                    (-> db :map :mode :geoms :features))
-                                  (->> data vals (map #(dissoc % :properties)))])}
-          fcoll (map-utils/strip-z fcoll)]
-      {:db (-> db
-               (assoc-in [:map :mode :geoms] fcoll)
-               (assoc-in [:map :mode :sub-mode] :importing))
-       :dispatch-n [[::toggle-import-dialog]]})))
+    (let [{:keys [name lipas-id geoms]} (-> db :map :mode)
+          existing (when-not (-> db :map :import :replace-existing?)
+                     (:features geoms))
+          fcoll (map-utils/strip-z
+                  {:type "FeatureCollection"
+                   :features (into (vec existing) (imported-features db existing))})]
+      {:fx [[:dispatch (if (= :adding name)
+                         [::update-new-geom fcoll]
+                         [::update-geometries lipas-id fcoll])]
+            [:dispatch [::show-imported-geoms]]
+            [:dispatch [::toggle-import-dialog]]]})))
+
+(rf/reg-event-db ::show-imported-geoms
+  (fn [db _]
+    (assoc-in db [:map :mode :sub-mode] :importing)))
 
 (rf/reg-event-fx ::import-selected-geoms-to-new
   (fn [{:keys [db]} _]
-    (let [ids (-> db :map :import :selected-items)
-          data (select-keys (-> db :map :import :data) ids)
-          fcoll (map-utils/strip-z
+    (let [fcoll (map-utils/strip-z
                   {:type "FeatureCollection"
-                   :features (into [] (->> data vals (map #(dissoc % :properties))))})]
-      {:db (assoc-in db [:map :mode :geoms] fcoll)
-       :dispatch-n [[::new-geom-drawn fcoll]
+                   :features (imported-features db nil)})]
+      {:dispatch-n [[::new-geom-drawn fcoll]
                     [::toggle-import-dialog]]})))
 
 (defn- add-gpx-props [{:keys [locale types cities site]} feature]

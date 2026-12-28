@@ -147,60 +147,12 @@
                                    f))))
                     fs)))))
 
-;;; References ;;;
-
-(defn- update-fids
-  "Calls `f` with the fids, the key and the id of every route of `activities`."
-  [activities f]
-  (into (empty activities)
-        (map (fn [[activity-k activity]]
-               [activity-k
-                (cond-> activity
-                  (seq (:routes activity))
-                  (update :routes
-                          (fn [routes]
-                            (mapv (fn [{:keys [id fids] :as route}]
-                                    (cond-> route
-                                      (seq fids) (assoc :fids (f fids [activity-k id]))))
-                                  routes))))]))
-        activities))
-
-(defn- join-fids [fids first-id second-id]
-  (if (some #{second-id} fids)
-    (into [] (comp (map #(if (= second-id %) first-id %)) (distinct)) fids)
-    fids))
-
-(defn join-references
-  "`activities` with their routes' references to `second-id` changed to
-  `first-id`. A route that had only one of the parts gets the whole joined
-  one: it can't have a part of a part, and leaving it out would lose the
-  stretch the route does have (see `partial-routes`)."
-  [activities first-id second-id]
-  (update-fids activities (fn [fids _] (join-fids fids first-id second-id))))
-
-(defn route-fids
-  "{[activity-key route-id] fids}, for `split-references`."
-  [activities]
-  (into {}
-        (for [[activity-k {:keys [routes]}] activities
-              {:keys [id fids]} routes
-              :when (seq fids)]
-          [[activity-k id] fids])))
-
-(defn split-references
-  "Undoes `join-references`, given the `route-fids` before it. A route
-  changed since then keeps its changes; where it has the joined part, it
-  gets the parts it had, or both if it had neither."
-  [activities fids-before first-id second-id]
-  (update-fids
-    activities
-    (fn [fids route-k]
-      (let [before (get fids-before route-k)
-            parts (or (seq (filter #{first-id second-id} before))
-                      [first-id second-id])]
-        (if (and before (= (set fids) (set (join-fids before first-id second-id))))
-          before
-          (into [] (comp (mapcat #(if (= first-id %) parts [%])) (distinct)) fids))))))
+(defn became
+  "What joining `second-id` to `first-id` does to the parts, for
+  `lipas.route-parts/change`. A route that had only one of them gets the
+  whole joined one: it can't have a part of a part (see `partial-routes`)."
+  [first-id second-id]
+  {first-id [first-id] second-id [first-id]})
 
 (defn partial-routes
   "The activity routes that have only one of the parts, as
@@ -213,62 +165,3 @@
         :let [parts (keep {first-id :first second-id :second} fids)]
         :when (= 1 (count (distinct parts)))]
     {:route-name route-name :part (first parts)}))
-
-;;; Undo history ;;;
-
-;; The map keeps the undo history of an edit as
-;;
-;; :undo-stack, :redo-stack   geometries before and after the current ones
-;; :joins                     the joins among those changes, oldest first
-;;
-;; The stacks don't have the references to the parts, so undoing and redoing
-;; a join has to change them here. Whether a join is in effect is known from
-;; its place in the stack, not from which parts there are: the second part
-;; is also missing before it was drawn.
-
-(defn forget-redo
-  "`history` after a new change: what had been undone can't be redone."
-  [history]
-  (-> history
-      (assoc :redo-stack '())
-      (update :joins #(into [] (remove :undone?) %))))
-
-(defn add-join
-  "`history` when `second-id` is about to be joined to `first-id`.
-  `activities` are the ones before it."
-  [history activities first-id second-id]
-  (-> (forget-redo history)
-      (update :joins conj {:first-id first-id
-                           :second-id second-id
-                           :depth (count (:undo-stack history))
-                           :fids-before (route-fids activities)
-                           :undone? false})))
-
-(defn- undo-join [activities {:keys [first-id second-id fids-before]}]
-  (split-references activities fids-before first-id second-id))
-
-(defn- redo-join [activities {:keys [first-id second-id]}]
-  (join-references activities first-id second-id))
-
-(defn sync-joins
-  "Does to the references what undoing or redoing did to the geometries.
-  Returns [history activities]."
-  [{:keys [undo-stack joins] :as history} activities]
-  (let [in-effect? #(< (:depth %) (count undo-stack))
-        ;; the last one is undone first
-        activities (->> (rseq (vec joins))
-                        (remove #(or (:undone? %) (in-effect? %)))
-                        (reduce undo-join activities))
-        [joins activities] (reduce
-                             (fn [[joins activities] join]
-                               (if (and (:undone? join) (in-effect? join))
-                                 ;; routes may have changed since it was undone
-                                 [(conj joins (assoc join
-                                                     :undone? false
-                                                     :fids-before (route-fids activities)))
-                                  (redo-join activities join)]
-                                 [(conj joins (assoc join :undone? (not (in-effect? join))))
-                                  activities]))
-                             [[] activities]
-                             joins)]
-    [(cond-> history (seq joins) (assoc :joins joins)) activities]))

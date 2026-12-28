@@ -230,6 +230,23 @@ The editing system supports multiple sub-modes:
 | `:travel-direction` | Set route direction |
 | `:route-part-difficulty` | Set segment difficulty |
 
+### Activity Routes Follow the Geometry
+
+Activity routes refer to the features they consist of by id (`:fids`). Every
+change to the geometries of the site being edited goes through `change-geoms`
+in `lipas.ui.map.events`, which keeps the references and the undo history in
+step (`lipas.route-parts`): when a part is deleted or replaced by an import,
+its references go too, and undo and redo bring them back and remove them again.
+
+A tool that turns parts into others says which became which, as
+`{id [ids it became]}`, in the third argument of `::update-geometries` (the
+second of `::update-new-geom`). Any other id that disappears counts as deleted.
+
+A sub-route whose last part is deleted is kept with its texts and pictures and
+an empty `:fids`; the list of sub-routes marks it with "ei reittiosia".
+Saving leaves the empty `:fids` out. References that were dangling already in
+the saved data are left as they are.
+
 ### Drawing New Geometry
 
 ```clojure
