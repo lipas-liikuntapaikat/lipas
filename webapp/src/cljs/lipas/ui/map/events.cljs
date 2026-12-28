@@ -291,30 +291,30 @@
                                        :geom-type geom-type
                                        :sub-mode :editing}))))
 
-(rf/reg-event-fx ::undo
-  (fn [{:keys [db]} [_ lipas-id]]
-    (let [path [:map :mode :geoms]
-          curr-geoms (get-in db path)
-          undo-stack (get-in db [:map :temp lipas-id :undo-stack])]
-      {:db (-> db
-               (assoc-in [:map :mode :sub-mode] :undo)
-               ;; Remember the previous sub-mode
-               (assoc-in [:map :mode :prev-sub-mode] (-> db :map :mode :sub-mode))
-               (assoc-in [:map :mode :undo-geoms] (peek undo-stack))
-               (update-in [:map :temp lipas-id :undo-stack] pop)
-               (update-in [:map :temp lipas-id :redo-stack] conj curr-geoms))})))
+(defn- step-in-history
+  "Moves the current geometries to the stack `to` and has the map draw the
+  last ones of the stack `from`, which ends in `::undo-done`. A second click
+  before that does nothing: the current geometries aren't known yet."
+  [db edit-id from to]
+  (let [{:keys [geoms sub-mode]} (-> db :map :mode)
+        stack (get-in db [:map :temp edit-id from])]
+    (if (or (= :undo sub-mode) (empty? stack))
+      db
+      (-> db
+          (update-in [:map :mode] merge {:sub-mode :undo
+                                         ;; to return to afterwards
+                                         :prev-sub-mode sub-mode
+                                         :undo-geoms (peek stack)})
+          (update-in [:map :temp edit-id from] pop)
+          (update-in [:map :temp edit-id to] conj geoms)))))
 
-(rf/reg-event-fx ::redo
-  (fn [{:keys [db]} [_ lipas-id]]
-    (let [path [:map :mode :geoms]
-          curr-geoms (get-in db path)
-          redo-stack (get-in db [:map :temp lipas-id :redo-stack])]
-      {:db (-> db
-               (assoc-in [:map :mode :sub-mode] :undo)
-               (assoc-in [:map :mode :prev-sub-mode] (-> db :map :mode :sub-mode))
-               (assoc-in [:map :mode :undo-geoms] (peek redo-stack))
-               (update-in [:map :temp lipas-id :redo-stack] pop)
-               (update-in [:map :temp lipas-id :undo-stack] conj curr-geoms))})))
+(rf/reg-event-db ::undo
+  (fn [db [_ lipas-id]]
+    (step-in-history db lipas-id :undo-stack :redo-stack)))
+
+(rf/reg-event-db ::redo
+  (fn [db [_ lipas-id]]
+    (step-in-history db lipas-id :redo-stack :undo-stack)))
 
 (defn- activities-path
   "Where the activities of the site being edited are. `edit-id` is its
@@ -779,7 +779,9 @@
 
 (rf/reg-event-fx ::start-adding-new-site
   (fn [{:keys [db]} [_ template opts]]
-    {:db (assoc-in db [:map :mode] {:name :default}) ;; cleanup
+    {:db (-> db ;; cleanup
+             (assoc-in [:map :mode] {:name :default})
+             (update-in [:map :temp] dissoc "new"))
      :dispatch-n [[:lipas.ui.search.events/set-results-view :list]
                   [:lipas.ui.sports-sites.events/start-adding-new-site template opts]
                   [:lipas.ui.loi.events/start-adding-new-loi]]}))
