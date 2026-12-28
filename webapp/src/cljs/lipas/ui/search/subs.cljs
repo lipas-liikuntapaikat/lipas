@@ -1,5 +1,6 @@
 (ns lipas.ui.search.subs
-  (:require [lipas.roles :as roles]
+  (:require [lipas.data.status :as status]
+            [lipas.roles :as roles]
             [lipas.schema.sports-sites :as sports-sites-schema]
             [lipas.schema.sports-sites.location :as location-schema]
             [lipas.ui.components.selects :as selects]
@@ -175,6 +176,7 @@
     {:lipas-id (-> site :lipas-id)
      :score (-> hit :_score)
      :name (cutils/display-name site locale)
+     :closed (status/out-of-service-label (:status site) locale)
      :type.type-code type-code
      :type.name (get-in types [type-code :name locale])
      :location.city.city-code city-code
