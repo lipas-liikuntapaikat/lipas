@@ -3,10 +3,8 @@
   necessary side-effects to take effect.`"
   (:require ["@mapbox/togeojson" :as toGeoJSON]
             ["@turf/clean-coords$default" :as turf-clean-coords]
-            ["@turf/combine$default" :as turf-combine]
             ["@turf/helpers" :refer [point]]
             ["@turf/kinks$default" :as turf-kinks]
-            ["@turf/line-split$default" :as turf-line-split]
             ["@turf/meta" :as turf-meta]
             ["@turf/nearest-point-on-line$default" :as turf-nearest-point-on-line]
             ["@turf/simplify$default" :as turf-simplify]
@@ -26,6 +24,7 @@
             [clojure.string :as str]
             [goog.array :as garray]
             [goog.string.path :as gpath]
+            [lipas.route-join :as route-join]
             [lipas.schema.common :as common-schema]
             [lipas.ui.geom :as geom]
             [lipas.ui.map.projection] ;; Loaded for side-effects
@@ -537,59 +536,22 @@
       (.extend fs))
     map-ctx))
 
-(defn- ->splitter [fcoll]
-  (let [fs (aget fcoll "features")]
-    (case (count fs)
-      1 (first fs)
-      (-> fcoll
-          turf-combine
-          (aget "features" 0)))))
-
-(defn- split-by-features [f kinks]
-  (let [splitter (->splitter kinks)
-        splitted (turf-line-split f splitter)]
-    (garray/forEach (aget splitted "features")
-                    (fn [f] (aset f "id" (str (random-uuid)))))
-    splitted))
-
 (defn split-at-coords
-  "`ol-feature`, a line, cut in two at the point of it closest to `coords`,
-  or nil if that is one of its ends. Both halves have all its properties,
-  and the first one keeps its id."
+  "`ol-feature`, a line, cut in two at the point of it closest to `coords`
+  (see `route-join/split`), or nil if that is at one of its ends."
   [^js ol-feature coords]
-  (let [point #js {:type "Point" :coordinates coords}
-        line (.writeFeatureObject geoJSON ol-feature)
-        nearest (turf-nearest-point-on-line line point)
-        halves (-> line
-                   (split-by-features nearest)
-                   ->ol-features)]
-    (when (< 1 (count halves))
-      (map-indexed (fn [idx ^js half]
-                     (doto (.clone ol-feature)
-                       (.setGeometry (.getGeometry half))
-                       (.setId (if (zero? idx) (.getId ol-feature) (.getId half)))
-                       ;; not that of the hover
-                       (.setStyle nil)))
-                   halves))))
-
-(defn fix-kinks* [f]
-  (let [kinks (turf-kinks f)]
-    (if (-> kinks (aget "features") not-empty)
-      (-> (split-by-features f kinks)
-          (aget "features"))
-      #js [f])))
+  (let [line (.writeFeatureObject geoJSON ol-feature)
+        nearest (->clj (turf-nearest-point-on-line line #js {:type "Point" :coordinates coords}))
+        halves (route-join/split (->clj line)
+                                 (-> nearest :properties :segmentIndex)
+                                 (-> nearest :geometry :coordinates)
+                                 (str (random-uuid)))]
+    (when halves
+      (->ol-features (clj->js {:type "FeatureCollection" :features halves})))))
 
 (defn ->fcoll [fs]
   #js {:type "FeatureCollection"
        :features (clj->js fs)})
-
-(defn fix-kinks [fcoll]
-  (-> fcoll
-      :features
-      clj->js
-      (garray/concatMap fix-kinks*)
-      ->fcoll
-      ->clj))
 
 (defn find-kinks [fcoll]
   (-> fcoll

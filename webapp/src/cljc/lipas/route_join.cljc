@@ -165,3 +165,27 @@
         :let [parts (keep {first-id :first second-id :second} fids)]
         :when (= 1 (count (distinct parts)))]
     {:route-name route-name :part (first parts)}))
+
+;;; Splitting ;;;
+
+(def ^:private min-part-m
+  "Saving rounds positions to about 0.1 m, so a shorter part could vanish."
+  0.5)
+
+(defn split
+  "`feature`, a line, cut in two at `position`, which is on the segment
+  starting at its `segment-idx`th position. Both halves have all its
+  properties. The first one keeps its id and the second one gets `new-id`.
+  Nil if the position is at an end of the line."
+  [feature segment-idx position new-id]
+  (let [coords (vec (-> feature :geometry :coordinates))
+        cut (inc segment-idx)
+        halves [(into [] (dedupe) (conj (subvec coords 0 cut) position))
+                (into [] (dedupe) (cons position (subvec coords cut)))]]
+    (when (every? #(<= min-part-m (distance/length-m %)) halves)
+      (mapv (fn [id half]
+              (-> feature
+                  (assoc :id id)
+                  (assoc-in [:geometry :coordinates] half)))
+            [(:id feature) new-id]
+            halves))))

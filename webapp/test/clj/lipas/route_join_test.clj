@@ -160,3 +160,39 @@
     (is (empty? (sut/partial-routes {:cycling {:routes [{:fids ["first"]}]}} "first" "second"))
         "the only route has the whole site")
     (is (empty? (sut/partial-routes nil "first" "second")))))
+
+(deftest split-test
+  (let [f {:type "Feature" :id "a" :properties {:itrs-technical "2" :travel-direction "start-to-end"}
+           :geometry {:type "LineString" :coordinates [a b d]}}
+        coords (fn [halves] (map (comp :coordinates :geometry) halves))]
+    (is (= [(assoc-in f [:geometry :coordinates] [a b c])
+            (-> f (assoc :id "new") (assoc-in [:geometry :coordinates] [c d]))]
+           (sut/split f 1 c "new")))
+    (is (= [[a b] [b d]] (coords (sut/split f 0 b "new")) (coords (sut/split f 1 b "new"))) "at a corner")
+    (testing "at an end, or closer to it than positions are saved"
+      (is (nil? (sut/split f 0 a "new")))
+      (is (nil? (sut/split f 1 d "new")))
+      (is (nil? (sut/split f 2 d "new")))
+      (is (nil? (sut/split f 0 [25.000001 62.0] "new"))))))
+
+(defspec split-loses-nothing 300
+  (prop/for-all [coords line
+                 n gen/nat
+                 t (gen/double* {:min 0 :max 1 :NaN? false})]
+                (let [idx (mod n (dec (count coords)))
+                      [[x1 y1] [x2 y2]] (subvec coords idx)
+                      position [(+ x1 (* t (- x2 x1))) (+ y1 (* t (- y2 y1)))]
+                      f {:id "a" :properties {:itrs-technical "2"} :geometry {:type "LineString" :coordinates coords}}
+                      to-ends (map #(distance/length-m %) [(conj (subvec coords 0 (inc idx)) position)
+                                                           (cons position (subvec coords (inc idx)))])
+                      halves (sut/split f idx position "new")
+                      [start end] (map (comp :coordinates :geometry) halves)]
+                  (if (< (apply min to-ends) 0.5)
+                    (nil? halves)
+                    (and (= ["a" "new"] (map :id halves))
+                         (every? #(= (:properties f) (:properties %)) halves)
+                         (= position (peek start) (first end))
+                         ;; the original positions, in order
+                         (= (dedupe (remove #{position} coords))
+                            (dedupe (remove #{position} (concat start end))))
+                         (every? #(< 1 (count %)) [start end]))))))
