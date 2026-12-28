@@ -37,58 +37,62 @@
 
 (def filtering-methods
   {"pressure-sand"         {:fi "Painehiekka"
-                            :se nil
+                            :se "Trycksandfilter"
                             :en "Pressure sand"}
    "open-sand"             {:fi "Avohiekka"
-                            :se nil
+                            :se "Öppet sandfilter"
                             :en "Open sand"}
    "other"                 {:fi "Muu"
-                            :se nil
+                            :se "Annan"
                             :en "Other"}
    "multi-layer-filtering" {:fi "Monikerrossuodatus"
-                            :se nil
+                            :se "Flerskiktsfiltrering"
                             :en "Multi-layer filtering"}
    "coal"                  {:fi "Hiili"
-                            :se nil
+                            :se "Kol"
                             :en "Coal"}
    "precipitation"         {:fi "Saostus"
-                            :se nil
+                            :se "Fällning"
                             :en "Precipitation"}
    "activated-carbon"      {:fi "Aktiivihiili"
-                            :se nil
+                            :se "Aktivt kol"
                             :en "Activated carbon"}
    "membrane-filtration"   {:fi "Kalvosuodatus"
-                            :se nil
+                            :se "Membranfiltrering"
                             :en "Membrane filtration"}})
 
 (def sauna-types
   {"steam-sauna"    {:fi "Höyrysauna"
-                     :se nil
+                     :se "Ångbastu"
                      :en "Steam sauna"}
    "sauna"          {:fi "Sauna"
-                     :se nil
+                     :se "Bastu"
                      :en "Sauna"}
    "infrared-sauna" {:fi "Infrapunasauna"
-                     :se nil
+                     :se "Infraröd bastu"
                      :en "Infrared sauna"}
    "other-sauna"    {:fi "Muu sauna"
-                     :se nil
+                     :se "Annan bastu"
                      :en "Other sauna"}})
 
 (def heat-sources
   {"private-power-station" {:fi "Oma voimalaitos"
-                            :se nil
+                            :se "Eget kraftverk"
                             :en "Private power station"}
    "district-heating"      {:fi "Kaukolämpö"
-                            :se nil
+                            :se "Fjärrvärme"
                             :en "District heating"}})
 
 (def accessibility
   {"lift"            {:fi "Allasnostin"
+                      :se "Bassänglyft"
                       :en "Pool lift"}
    "mobile-lift"     {:fi "Siirrettävä allasnostin"
+                      :se "Flyttbar bassänglyft"
                       :en "Mobile pool lift"}
    "slope"           {:fi "Luiska"
+                      :se "Ramp"
                       :en "Slope"}
    "low-rise-stairs" {:fi "Loivat portaat"
+                      :se "Flacka trappor"
                       :en "Low rise stairs"}})

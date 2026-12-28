@@ -7,17 +7,20 @@
             [lipas.backend.assistant :as assistant]
             [lipas.backend.auth :as auth]
             [lipas.backend.bulk-operations.core :as bulk-ops]
+            [lipas.backend.control-chars :as control-chars]
             [lipas.backend.core :as core]
             [lipas.backend.help :as help]
             [lipas.backend.jwt :as jwt]
             [lipas.backend.middleware :as mw]
             [lipas.backend.org :as org]
+            [lipas.backend.org-grants :as org-grants]
             [lipas.backend.org-takeover :as org-takeover]
             [lipas.backend.ptv.handler :as ptv-handler]
             [lipas.backend.ptv.workbench :as workbench-handler]
             [lipas.backend.rate-limit :as rate-limit]
             [lipas.backend.search :as search*]
             [lipas.backend.search-guard :as search-guard]
+            [lipas.backend.site-notes :as site-notes]
             [lipas.jobs.handler :as jobs-handler]
             [lipas.roles :as roles]
             [lipas.schema.diversity :as diversity-schema]
@@ -62,6 +65,16 @@
 (def exception-handlers
   {:username-conflict (exception-handler 409 :username-conflict)
    :email-conflict (exception-handler 409 :email-conflict)
+   ;; Registration link expired, tampered with, or not a registration token.
+   :invalid-registration-token (exception-handler 400 :invalid-registration-token)
+   ;; Email-change link expired, tampered with, already used or superseded.
+   :invalid-email-change-token (exception-handler 400 :invalid-email-change-token)
+   ;; Password-reset link expired, tampered with, already used or superseded.
+   :invalid-password-reset-token (exception-handler 400 :invalid-password-reset-token)
+   :same-email (exception-handler 400 :same-email)
+   ;; Re-authentication failed (current password). 403, not 401: the session
+   ;; itself is fine, and 401 would read as "logged out" to the client.
+   :invalid-password (exception-handler 403 :invalid-password)
    :no-permission (exception-handler 403 :no-permission)
    :impersonation-not-allowed (exception-handler 403 :impersonation-not-allowed)
    :user-not-found (exception-handler 404 :user-not-found)
@@ -71,10 +84,27 @@
    ;; Untrusted ES query body rejected by lipas.backend.search-guard —
    ;; client error, never a 500.
    :invalid-search-query (exception-handler 400 :invalid-search-query)
+   ;; NUL or ESC in user input, rejected by lipas.backend.control-chars —
+   ;; :paths tells the client where they are.
+   :control-characters (fn [^Exception e _request]
+                         (-> {:status 400
+                              :body {:message (.getMessage e)
+                                     :type :control-characters
+                                     :paths (:paths (ex-data e))}}
+                             mw/add-cors-headers))
    ;; Uploaded file whose magic bytes are not PNG/JPEG/WebP, rejected by
    ;; lipas.backend.core/upload-utp-image! — client error, never a 500.
    :invalid-image (exception-handler 400 :invalid-image)
    :roles-outside-catalog (exception-handler 400 :roles-outside-catalog)
+   ;; site save rejected by core/check-ptv-save! — :blockers tells the client
+   ;; what to fix (same keys as lipas.data.ptv/sync-blockers)
+   :ptv-sync-blocked (fn [^Exception e _request]
+                       (-> {:status 400
+                            :body {:message (.getMessage e)
+                                   :type :ptv-sync-blocked
+                                   :blockers (:blockers (ex-data e))}}
+                           mw/add-cors-headers))
+   :ptv-org-mismatch (exception-handler 400 :ptv-org-mismatch)
    ;; inviting an email that is already a member must not silently replace
    ;; their roles — conflict, like :username-conflict
    :already-member (exception-handler 409 :already-member)
@@ -86,7 +116,11 @@
    ;; :invalid-takeover-state
    :owner-locked (exception-handler 409 :owner-locked)
    :site-not-found (exception-handler 404 :site-not-found)
+   ;; e.g. archiving an already archived site note — conflict with its state
+   :invalid-note-status (exception-handler 409 :invalid-note-status)
    :sports-site-not-found (exception-handler 404 :sports-site-not-found)
+   ;; permanent closure saved without its year — core/check-decommission-year
+   :decommission-year-required (exception-handler 400 :decommission-year-required)
 
    :qbits.spandex/response-exception (exception-handler 500 :internal-server-error :print-stack)
 
@@ -130,24 +164,75 @@
 ;; --- CQRS org-action helpers ---------------------------------------------
 ;; Every org-management endpoint is a POST /actions/<business-event> — commands
 ;; and queries alike (see the other /actions/* routes). The identifier/predicate
-;; always travels in the request body, so the org-scoped privilege role-contexts
-;; read it from there. POST-for-reads keeps one consistent shape and lets a query
-;; grow a richer payload (filters, paging, id lists) without URL-encoding quirks.
+;; always travels in the request body, so the org-scoped privilege checks
+;; (`org-gate`) read it from there. POST-for-reads keeps one consistent shape
+;; and lets a query grow a richer payload (filters, paging, id lists) without
+;; URL-encoding quirks.
 
-(defn- org-scope-from-body
-  "Role-context for an org-scoped privilege, keyed off :org-id in the body."
-  [req]
-  {:org-id #{(str (-> req :parameters :body :org-id))}})
+(defn- org-management-enabled?
+  "True if the org named by `org-id` has the org-management UI switched on
+  (`:access-level`). Read from the DB on every request, not from the token, so
+  a LIPAS admin's switch takes effect immediately."
+  [db org-id]
+  (boolean (some->> org-id (org/get-org db) org/org-management-enabled?)))
 
-(defn- org-member-or-admin?
-  "Boolean privilege fn: LIPAS admin, or :org/member on the :org-id body param.
-  Used by the read-only org dashboard queries (members / sites / history)."
-  [req]
+(defn- org-gate
+  "Privilege fn for the org-management endpoints: LIPAS admin, or `privilege`
+  on the org named by `:org-id` in the body (`id-key` overrides the key) AND
+  that org has org management enabled. A PTV-only org's members still hold
+  their membership-derived roles; they just don't get these endpoints."
+  ([db privilege] (org-gate db privilege :org-id))
+  ([db privilege id-key]
+   (fn [req]
+     (let [user   (:identity req)
+           org-id (-> req :parameters :body id-key)]
+       (or (roles/check-role user :admin)
+           (and (roles/check-privilege user {:org-id #{(str org-id)}} privilege)
+                (org-management-enabled? db org-id)))))))
+
+(defn- site-org-member-or-admin?
+  "Boolean privilege fn for POST /actions/get-site-editors: LIPAS admin, or
+  `:org/member` on an org tied to the site named in the body — its owner org or
+  one it has granted edit to — that has org management enabled.
+
+  That set is exactly `search-meta.editor-org-ids`, which is what the Kohteet
+  tab queries to build its list, so every row a member can see there can also
+  open its drawer, and nothing else can. Before this the route was
+  `:require-privilege nil`: ANY authenticated user could ask who edits ANY
+  lipas-id."
+  [db req]
   (let [user (:identity req)]
     (or (roles/check-role user :admin)
-        (roles/check-privilege user
-                               {:org-id #{(str (-> req :parameters :body :org-id))}}
-                               :org/member))))
+        (let [site    (core/get-sports-site db (-> req :parameters :body :lipas-id))
+              org-ids (->> (:org-id (roles/site-roles-context site))
+                           (filter #(org-management-enabled? db %))
+                           set)]
+          (boolean (and (seq org-ids)
+                        (roles/check-privilege user {:org-id org-ids} :org/member)))))))
+
+;; --- Site notes: org-private notes on the org's own sites ------------------
+
+(defn- note-org-ids
+  "Org ids whose site notes `user` may read: every org for a LIPAS admin,
+  otherwise the user's orgs that have org management enabled."
+  [db user]
+  (->> (if (roles/check-role user :admin)
+         (org/all-orgs db)
+         (->> (org/user-orgs db (parse-uuid (str (:id user))))
+              (filter org/org-management-enabled?)))
+       (mapv :id)))
+
+(defn- note-org-member-or-admin?
+  "Privilege fn for changing a note's status: LIPAS admin, or a member of the
+  note's org while that org has org management enabled."
+  [db req]
+  (let [user (:identity req)
+        note (site-notes/get-note db (-> req :parameters :body :note-id))]
+    (boolean
+      (and note
+           (or (roles/check-role user :admin)
+               (and (roles/check-privilege user {:org-id #{(str (:org-id note))}} :org/member)
+                    (org-management-enabled? db (:org-id note))))))))
 
 (defn- utp-image-upload-access?
   "Boolean privilege fn for POST /actions/upload-utp-image.
@@ -380,7 +465,9 @@
            :handler
            (fn [_]
              {:status 200
-              :body (core/get-users db)})}}]
+              ;; + read-only :orgs / :org-roles (org membership grants
+              ;; roles that aren't stored on the account)
+              :body (org/with-org-info db (core/get-users db))})}}]
 
       ;; =====================================================================
       ;; Org management — CQRS actions (POST /actions/<command>,
@@ -435,7 +522,7 @@
         ["/actions/get-org-members"
          {:post
           {:no-doc true
-           :require-privilege org-member-or-admin?
+           :require-privilege (org-gate db :org/member)
            :parameters {:body [:map [:org-id org-schema/org-id]]}
            :handler (fn [req]
                       {:status 200
@@ -445,7 +532,7 @@
         ["/actions/get-org-sites"
          {:post
           {:no-doc true
-           :require-privilege org-member-or-admin?
+           :require-privilege (org-gate db :org/member)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:filter {:optional true} [:enum "owned" "editable"]]
@@ -463,15 +550,21 @@
         ["/actions/get-org-history"
          {:post
           {:no-doc true
-         ;; History/audit is admin-only (lipas-admin or org-admin), not members.
-         ;; Author identity (email) only for :users/manage; org admins get a
-         ;; coarse role label instead (same GDPR rule as site edit history).
-           :require-privilege [org-scope-from-body :org/manage]
+         ;; History/audit is admin-only (lipas-admin or org-admin), not members —
+         ;; so every caller who gets this far is already at the `:full` tier of
+         ;; the PM PII rule (2026-09-07: "org admin and LIPAS admin see the full
+         ;; emails"). Hence `true` unconditionally.
+         ;;
+         ;; NOTE this REPLACES the earlier F38 behaviour, where org admins saw a
+         ;; coarse :author-role and only :users/manage saw :author-name. That was
+         ;; the conservative placeholder taken "pending data-protection guidance"
+         ;; (docs/organizations.md); this is that guidance. Reverting is a
+         ;; one-word change back to the check-privilege call.
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map [:org-id org-schema/org-id]]}
            :handler (fn [req]
                       {:status 200
-                       :body (org/get-history db (-> req :parameters :body :org-id)
-                                              (roles/check-privilege (:identity req) {} :users/manage))})}}]
+                       :body (org/get-history db (-> req :parameters :body :org-id) true)})}}]
 
       ;; --- Bulk contact update candidates (org-only). Read-only candidate
       ;; listing is member-visible (same gate as /actions/get-org-sites) so the
@@ -482,7 +575,7 @@
         ["/actions/get-org-sites-for-bulk"
          {:post
           {:no-doc true
-           :require-privilege org-member-or-admin?
+           :require-privilege (org-gate db :org/member)
            :parameters {:body [:map [:org-id org-schema/org-id]]}
            :handler (fn [req]
                       {:status 200
@@ -492,27 +585,33 @@
         ["/actions/preview-org-takeover"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map [:org-id org-schema/org-id]]}
            :handler (fn [req]
                       {:status 200
                        :body (org-takeover/preview db (-> req :parameters :body :org-id))})}}]
 
-      ;; --- "Who can edit site Z" (Q2) — transparency, any authenticated user ---
+      ;; --- "Who can edit site Z" (Q2) — scoped to the site's own orgs: LIPAS
+      ;; admins, plus members of the org that owns the site or has been granted
+      ;; edit on it. Person entries within that are still rendered at the
+      ;; caller's core/site-pii-tier (full email for admins, masked for plain
+      ;; members). ---
         ["/actions/get-site-editors"
          {:post
           {:no-doc true
-           :require-privilege nil
-           :middleware [mw/token-auth mw/auth]
+           :require-privilege (fn [req] (site-org-member-or-admin? db req))
            :parameters {:body [:map [:lipas-id #'sports-site-schema/lipas-id]]}
            :handler (fn [req]
                       {:status 200
-                       :body (core/site-editors db (-> req :parameters :body :lipas-id))})}}]
+                       :body (core/site-editors db
+                                                (-> req :parameters :body :lipas-id)
+                                                (:identity req))})}}]
 
       ;; --- Site edit history — any authenticated user, surfaced in the org
-      ;; Kohteet drawer for the members maintaining the data. The author is a
-      ;; person identifier (email) ONLY for :users/manage holders; everyone
-      ;; else gets timestamp + a coarse role label (GDPR, F38). ---
+      ;; Kohteet drawer for the members maintaining the data. Same three tiers
+      ;; as get-site-editors: full author email for LIPAS/org admins, masked for
+      ;; org members and the site's own editors, and timestamp + a coarse role
+      ;; label for anyone else (GDPR, F38). ---
         ["/actions/get-site-edit-history"
          {:post
           {:no-doc true
@@ -523,7 +622,37 @@
                       {:status 200
                        :body (core/site-edit-history
                                db (-> req :parameters :body :lipas-id)
-                               {:emails? (roles/check-privilege (:identity req) {} :users/manage)})})}}]
+                               (:identity req))})}}]
+
+      ;; --- Site notes on one site: the caller's org-management orgs' notes
+      ;; (all orgs' for a LIPAS admin). Deleted notes are left out. ---
+        ["/actions/get-site-notes"
+         {:post
+          {:no-doc true
+           :require-privilege nil
+           :middleware [mw/token-auth mw/auth]
+           :parameters {:body [:map [:lipas-id #'sports-site-schema/lipas-id]]}
+           :handler (fn [req]
+                      {:status 200
+                       :body (site-notes/site-notes db
+                                                    (-> req :parameters :body :lipas-id)
+                                                    (note-org-ids db (:identity req)))})}}]
+
+      ;; --- The org's notes across its sites (the org page's notes tab) ---
+        ["/actions/get-org-site-notes"
+         {:post
+          {:no-doc true
+           :require-privilege (org-gate db :org/member)
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:statuses {:optional true}
+                                [:vector (into [:enum] site-notes/listed-statuses)]]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id statuses]} (-> req :parameters :body)]
+                        {:status 200
+                         :body (site-notes/org-notes db search org-id
+                                                     (cond-> {}
+                                                       statuses (assoc :statuses statuses)))}))}}]
 
       ;; --- Commands --------------------------------------------------------
 
@@ -543,8 +672,8 @@
         ["/actions/update-org"
          {:post
           {:no-doc true
-           :require-privilege [(fn [req] {:org-id #{(str (-> req :parameters :body :id))}}) :org/manage]
-           :parameters {:body org-schema/org}
+           :require-privilege (org-gate db :org/manage :id)
+           :parameters {:body org-schema/org-update}
            :handler (fn [req]
                     ;; `:type`/`:ownership` (the take-over ceiling) and `:ptv-data`
                     ;; (lipas-admin-only, has its own :users/manage endpoint) are
@@ -575,6 +704,36 @@
                       {:status 200
                        :body {:message "PTV configuration updated successfully"}})}}]
 
+      ;; How many of the org's published service locations each language
+      ;; version is in: what removing a language from the PTV config deletes
+      ;; from PTV on their next syncs (lipas-admin only, as editing it).
+        ["/actions/get-ptv-language-usage"
+         {:post
+          {:no-doc true
+           :require-privilege :users/manage
+           :parameters {:body [:map [:ptv-org-id :string]]}
+           :handler (fn [req]
+                      {:status 200
+                       :body (core/get-ptv-language-usage db (-> req :parameters :body :ptv-org-id))})}}]
+
+      ;; --- Org-management rollout: which orgs' members get the org UI.
+      ;; LIPAS-admin only; the admin page's rollout tab is the one place it
+      ;; changes (it is also set at creation, see /actions/create-org). ---
+        ["/actions/set-org-access-level"
+         {:post
+          {:no-doc true
+           :require-privilege :users/manage
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:access-level org-schema/access-level]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id access-level]} (-> req :parameters :body)]
+                        (if (org/get-org db org-id)
+                          (do (org/set-access-level! db org-id access-level
+                                                     (-> req :identity :id))
+                              {:status 200 :body {:access-level access-level}})
+                          {:status 404 :body {:error "Organization not found"}})))}}]
+
       ;; --- Role-template catalog (the ceiling): lipas-admin only ---
         ["/actions/update-org-role-templates"
          {:post
@@ -596,7 +755,7 @@
         ["/actions/invite-org-member"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:email :string]
@@ -619,7 +778,7 @@
         ["/actions/check-is-existing-user"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:email :string]]}
@@ -632,7 +791,7 @@
         ["/actions/remove-org-member"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:user-id :uuid]]}
@@ -646,7 +805,7 @@
         ["/actions/set-org-member-roles"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:user-id :uuid]
@@ -659,11 +818,52 @@
                                              (-> req :identity :id))
                       {:status 200 :body {}})}}]
 
+      ;; --- Site notes: any member of an org-management org may write a note
+      ;; on a site the org owns, archive/restore its notes, and delete archived
+      ;; ones. Notes are append-only; status changes are logged, never
+      ;; overwritten, and a deleted note stays in the database. ---
+        ["/actions/create-site-note"
+         {:post
+          {:no-doc true
+           :require-privilege (org-gate db :org/member)
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:lipas-id #'sports-site-schema/lipas-id]
+                               [:body [:and
+                                       [:string {:min 1 :max 4000}]
+                                       [:fn {:error/message "should not be blank"}
+                                        (complement str/blank?)]]]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id lipas-id] :as body} (-> req :parameters :body)
+                            site (core/get-sports-site db lipas-id)]
+                        (if (= (str org-id) (some-> site :owner-org-id str))
+                          {:status 200
+                           :body (site-notes/create-note! db
+                                                          (update body :body str/trim)
+                                                          (-> req :identity :id))}
+                          {:status 403
+                           :body {:error "Notes are only for sites the org owns"}})))}}]
+
+        ["/actions/set-site-note-status"
+         {:post
+          {:no-doc true
+           :require-privilege (fn [req] (note-org-member-or-admin? db req))
+           :parameters {:body [:map
+                               [:note-id :uuid]
+                               [:status (into [:enum] site-notes/all-statuses)]]}
+           :handler (fn [req]
+                      (let [{:keys [note-id status]} (-> req :parameters :body)]
+                        {:status 200
+                         :body (site-notes/set-status! db
+                                                       (site-notes/get-note db note-id)
+                                                       status
+                                                       (-> req :identity :id))}))}}]
+
       ;; --- Cross-org edit grants on owned sites (org-admin of the owner org) ---
         ["/actions/grant-site-edit"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:lipas-id #'sports-site-schema/lipas-id]
@@ -678,7 +878,7 @@
         ["/actions/revoke-site-edit"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:lipas-id #'sports-site-schema/lipas-id]
@@ -694,7 +894,7 @@
         ["/actions/mass-update-org-sites"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :site/create-edit]
+           :require-privilege (org-gate db :site/create-edit)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:lipas-ids [:vector #'sports-site-schema/lipas-id]]
@@ -714,7 +914,7 @@
         ["/actions/request-org-takeover"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:lipas-ids {:optional true} [:vector {:min 1} #'sports-site-schema/lipas-id]]]}
@@ -748,7 +948,7 @@
         ["/actions/preview-org-release"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:lipas-ids [:vector {:min 1} #'sports-site-schema/lipas-id]]]}
@@ -759,7 +959,7 @@
         ["/actions/release-org-sites"
          {:post
           {:no-doc true
-           :require-privilege [org-scope-from-body :org/manage]
+           :require-privilege (org-gate db :org/manage)
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:lipas-ids [:vector {:min 1} #'sports-site-schema/lipas-id]]
@@ -771,6 +971,45 @@
                                                       (:identity req)
                                                       :lipas-ids lipas-ids
                                                       :owner owner)}))}}]
+
+      ;; --- Edit grants in bulk. LIPAS admins grant an org edit access to sites
+      ;; that have no owner org; the org's admin may waive any access it was
+      ;; granted (authority-shedding ⇒ self-service, like release). ---
+        ["/actions/preview-org-edit-grants"
+         {:post
+          {:no-doc true
+           :require-privilege :users/manage
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:site-filter org-schema/edit-grant-filter]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id site-filter]} (-> req :parameters :body)]
+                        {:status 200
+                         :body (org-grants/preview db org-id site-filter)}))}}]
+        ["/actions/grant-org-edit-access"
+         {:post
+          {:no-doc true
+           :require-privilege :users/manage
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:lipas-ids [:vector {:min 1} #'sports-site-schema/lipas-id]]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id lipas-ids]} (-> req :parameters :body)]
+                        (if (org/get-org db org-id)
+                          {:status 200
+                           :body (org-grants/grant! db search org-id (:identity req) lipas-ids)}
+                          {:status 404 :body {:error "Organization not found"}})))}}]
+        ["/actions/waive-org-edit-access"
+         {:post
+          {:no-doc true
+           :require-privilege (org-gate db :org/manage)
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:lipas-ids [:vector {:min 1} #'sports-site-schema/lipas-id]]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id lipas-ids]} (-> req :parameters :body)]
+                        {:status 200
+                         :body (org-grants/waive! db search org-id (:identity req) lipas-ids)}))}}]
 
       ;; --- Take-over approvals: lipas-admin reviews requested claims ---
         ["/actions/list-org-takeover-requests"
@@ -889,21 +1128,114 @@
              {:status 200
               :body (core/search-fields search body-params)})}}]
 
+        ["/actions/request-registration"
+         {:post
+          {:no-doc true
+           ;; Self-registration step 1: mails a registration link (or an
+           ;; "account exists" note) to the address. Unauthenticated mail to an
+           ;; address of the caller's choosing, so it gets the register budget.
+           ;; `:register-url` is host-whitelisted like every other emailed-link
+           ;; sink: the link carries the email-verification token.
+           :rate-limit {:key :ip :window-ms rate-limit/hour-ms :max 5}
+           :parameters {:body [:map {:closed true}
+                               [:email users-schema/email-schema]
+                               [:register-url handler-schema/magic-link-login-url]
+                               [:lang {:optional true} users-schema/registration-lang]]}
+           :handler
+           (fn [req]
+             (core/request-registration! db emailer (-> req :parameters :body))
+             {:status 200
+              :body {:status "OK"}})}}]
+
         ["/actions/register"
          {:post
           {:no-doc true
-           ;; Creates an account and mails lipasinfo. Registering is a
-           ;; once-ever act per person, so this can be tighter than the
-           ;; password-reset budget.
+           ;; Self-registration step 2: creates the account and mails lipasinfo.
+           ;; Gated by the email-verification token from step 1; the email is
+           ;; read from the token, and only the coerced `:parameters` are used —
+           ;; never the raw body — so nothing the client adds (permissions,
+           ;; status, verification fields) reaches the account row.
            :rate-limit {:key :ip :window-ms rate-limit/hour-ms :max 5}
+           :parameters {:body users-schema/registration-payload-schema}
            :handler
            (fn [req]
-             (let [user (-> req
-                            :body-params
-                            (dissoc :permissions))
-                   _ (core/register! db emailer user)]
-               {:status 201
-                :body {:status "OK"}}))}}]
+             (core/register! db emailer (-> req :parameters :body))
+             {:status 201
+              :body {:status "OK"}})}}]
+
+        ["/actions/request-email-change"
+         {:post
+          {:no-doc true
+           ;; Self-service email change, step 1. Any logged-in user: the
+           ;; always-true privilege makes privilege-middleware authenticate,
+           ;; which also runs it before the per-user rate limit (that needs
+           ;; :identity). Mails a confirmation link to the new address; nothing
+           ;; changes until it is opened (core/request-email-change!).
+           ;;
+           ;; Requires the current password: a session alone must not be
+           ;; enough to move the account to another inbox, or a stolen 6h
+           ;; token becomes permanent ownership (change → confirm → password
+           ;; reset). This also keeps impersonating admins out — they don't
+           ;; know the password and have the admin endpoint instead. The
+           ;; per-user rate limit bounds guessing.
+           :require-privilege (fn [_req] true)
+           :rate-limit {:key :user :window-ms rate-limit/hour-ms :max 5}
+           :parameters {:body [:map {:closed true}
+                               [:new-email users-schema/email-schema]
+                               [:password [:string {:min 1 :max 128}]]
+                               [:confirm-url handler-schema/magic-link-login-url]
+                               [:lang {:optional true} users-schema/registration-lang]]}
+           :handler
+           (fn [{:keys [identity parameters]}]
+             (let [{:keys [new-email password confirm-url lang]} (:body parameters)
+                   user (core/get-user! db (str (:id identity)))]
+               (core/check-current-password! user password)
+               (core/request-email-change! db emailer {:user        user
+                                                       :new-email   new-email
+                                                       :confirm-url confirm-url
+                                                       :lang        lang
+                                                       :actor       (or (:impersonator identity) user)
+                                                       :admin?      false}))
+             {:status 200 :body {:status "OK"}})}}]
+
+        ["/actions/request-email-change-for-user"
+         {:post
+          {:no-doc true
+           ;; Admin-initiated email change. Same confirmation as self-service:
+           ;; the new address must open the link, so a typo can't hand an
+           ;; account to a stranger.
+           :require-privilege :users/manage
+           :parameters {:body [:map {:closed true}
+                               [:id :string]
+                               [:new-email users-schema/email-schema]
+                               [:confirm-url handler-schema/magic-link-login-url]
+                               [:lang {:optional true} users-schema/registration-lang]]}
+           :handler
+           (fn [{:keys [identity parameters]}]
+             (let [{:keys [id new-email confirm-url lang]} (:body parameters)]
+               (core/request-email-change! db emailer {:user        (core/get-user! db id)
+                                                       :new-email   new-email
+                                                       :confirm-url confirm-url
+                                                       :lang        lang
+                                                       :actor       identity
+                                                       :admin?      true}))
+             {:status 200 :body {:status "OK"}})}}]
+
+        ["/actions/confirm-email-change"
+         {:post
+          {:no-doc true
+           ;; Email change, step 2, from the link in the new inbox.
+           ;; Unauthenticated on purpose: the email-change token is the
+           ;; credential, and the link is typically opened in a mail client's
+           ;; browser, not the logged-in one. It mails the old address, hence
+           ;; the budget.
+           :rate-limit {:key :ip :window-ms rate-limit/hour-ms :max 10}
+           :parameters {:body [:map {:closed true}
+                               [:token [:string {:min 1 :max 4096}]]]}
+           :handler
+           (fn [{:keys [parameters]}]
+             (core/confirm-email-change! db emailer (-> parameters :body :token))
+             {:status 200 :body {:status "OK"}})}}]
 
         ["/actions/login"
          {:post
@@ -937,6 +1269,12 @@
                        ;; the short expiry across refreshes so they can't be
                        ;; laundered into regular sessions.
                        impersonator (:impersonator identity)]
+                   ;; This is where an emailed magic link lands, so for an
+                   ;; unverified invite account it is the first proof of the
+                   ;; inbox. Never for an impersonation session — that's the
+                   ;; admin, not the owner.
+                   (when-not impersonator
+                     (core/mark-email-verified-by-login! db stored))
                    {:status 200
                     :body (merge (dissoc user :password)
                                  {:token (if impersonator
@@ -982,15 +1320,20 @@
         ["/actions/reset-password"
          {:post
           {:no-doc true
-           :middleware [mw/token-auth mw/auth]
-           :parameters {:body {:password string?}}
+           ;; Unauthenticated on purpose: the password-reset token from the
+           ;; emailed link is the credential, and a session is NOT accepted —
+           ;; otherwise a stolen session could set a password it knows and keep
+           ;; the account (core/reset-password-with-token!). Signed-in users get
+           ;; the same link mailed to their own address.
+           :parameters {:body [:map {:closed true}
+                               [:token [:string {:min 1 :max 4096}]]
+                               [:password users-schema/password-schema]]}
            :handler
-           (fn [req]
-             (let [user (-> req :identity)
-                   pass (-> req :parameters :body :password)
-                   _ (core/reset-password! db user pass)]
-               {:status 200
-                :body {:status "OK"}}))}}]
+           (fn [{:keys [parameters]}]
+             (let [{:keys [token password]} (:body parameters)]
+               (core/reset-password-with-token! db token password))
+             {:status 200
+              :body {:status "OK"}})}}]
 
         ["/actions/impersonate"
          {:post
@@ -1087,7 +1430,11 @@
              (let [user (-> req :parameters :body :user)
                    variant (-> req :parameters :body :variant keyword)
                    user (or (core/get-user db (:email user))
-                            (do (core/add-user! db user)
+                            ;; No password from the client: an account made
+                            ;; here must only be reachable through the emailed
+                            ;; link, which is what lets its first login count as
+                            ;; email verification (core/mark-email-verified-by-login!).
+                            (do (core/add-user! db (dissoc user :password))
                                 (core/get-user db (:email user))))
                    url (-> req :parameters :body :login-url)
                    params {:user user :variant variant :login-url url}
@@ -1345,8 +1692,10 @@
            :parameters
            {:body feedback-schema/feedback-payload}
            :handler
-           (fn [{:keys [body-params]}]
-             (core/send-feedback! emailer body-params)
+           ;; The coerced body, not the raw one: only the schema's keys may
+           ;; reach the ops inbox.
+           (fn [{:keys [parameters]}]
+             (core/send-feedback! emailer (:body parameters))
              {:status 200
               :body {:status "OK"}})}}]
 
@@ -1556,11 +1905,14 @@
         ["/actions/create-heatmap"
          {:post
           {:no-doc false
-           ;; Was `#_#_`-commented from the experimental phase. The FE has
-           ;; always sent the token here and already hides the tab behind this
-           ;; same privilege (lipas.ui.analysis.subs), so the server was the
-           ;; only place not enforcing it.
-           :require-privilege :analysis-tool/experimental
+           ;; Heatmap is a released analysis tool, gated like the analysis
+           ;; panel that hosts it (lipas.ui.map.views). ::roles/any is needed
+           ;; because :analysis-tool/use comes from `basic`, i.e. from
+           ;; city/type/site-scoped roles that a nil context never matches.
+           :require-privilege [{:type-code ::roles/any
+                                :city-code ::roles/any
+                                :lipas-id ::roles/any}
+                               :analysis-tool/use]
            :parameters {:body heatmap/HeatmapParams}
            :responses {200 {:body heatmap/CreateHeatmapResponse}}
            :handler
@@ -1577,7 +1929,10 @@
          {:post
           {:no-doc false
            ;; See /actions/create-heatmap above.
-           :require-privilege :analysis-tool/experimental
+           :require-privilege [{:type-code ::roles/any
+                                :city-code ::roles/any
+                                :lipas-id ::roles/any}
+                               :analysis-tool/use]
            :parameters {:body heatmap/FacetParams}
            :responses {200 {:body heatmap/GetHeatmapFacetsResponse}}
            :handler
@@ -1614,6 +1969,9 @@
                      exceptions-mw
                    ;; decoding request body
                      muuntaja/format-request-middleware
+                   ;; rejecting NUL and ESC in user input, once the body is
+                   ;; decoded and before coercion
+                     control-chars/middleware
                    ;; coercing response bodys
                      coercion/coerce-response-middleware
                    ;; coercing request parameters

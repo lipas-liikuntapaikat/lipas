@@ -1,5 +1,6 @@
 (ns lipas.ui.sports-sites.events
   (:require [ajax.core :as ajax]
+            [clojure.string :as str]
             [lipas.data.owners :as owners-data]
             [lipas.roles :as roles]
             [lipas.ui.interceptors :as interceptors]
@@ -33,7 +34,10 @@
       ;; NOTE: Does add extra slowness to any ::edit-field calls...
       (cond->
         (:ptv sports-site)
-        (update :ptv #(merge (:default-settings (:ptv db)) %))
+        ;; ...except :sync-enabled: sync is switched on only explicitly (PTV
+        ;; tab switch / wizard). Defaulting it here turned any `:ptv` map
+        ;; lacking the key into sync-on on the next edit.
+        (update :ptv #(merge (dissoc (:default-settings (:ptv db)) :sync-enabled) %))
 
         (and (:sync-enabled (:ptv sports-site))
              (:delete-existing (:ptv sports-site)))
@@ -82,12 +86,16 @@
 ;; Save by lipas-id. Sets :event-date to current-timestamp.
 (rf/reg-event-fx ::save-edits
   (fn [{:keys [db]} [_ lipas-id on-success on-failure]]
-    (let [rev    (get-in db [:sports-sites lipas-id :editing])
-          type   (get-in db [:sports-sites :types (-> rev :type :type-code)])
-          rev    (-> rev
-                     utils/make-saveable
-                     (update :properties #(select-keys % (-> type :props keys)))
-                     (assoc :event-date (utils/timestamp)))
+    (let [edit   (get-in db [:sports-sites lipas-id :editing])
+          type   (get-in db [:sports-sites :types (-> edit :type :type-code)])
+          rev    (cond-> (-> edit
+                             utils/make-saveable
+                             (update :properties #(select-keys % (-> type :props keys)))
+                             (assoc :event-date (utils/timestamp)))
+                   ;; as reviewed: make-saveable's clean would drop the
+                   ;; :service-ids [] of a location without connections,
+                   ;; and the backend then skips comparing them
+                   (:reviewed edit) (assoc :reviewed (:reviewed edit)))
           draft? false]
       {:dispatch [::commit-rev rev draft? on-success on-failure]})))
 
@@ -97,28 +105,58 @@
    ;; dispatched.
     (let [tr              (-> db :translator)
           lipas-id        (-> result :lipas-id)
-          dispatch-extras (when on-success (on-success result))]
+          dispatch-extras (when on-success (on-success result))
+          ;; This save's sync was refused over a change made in PTV that
+          ;; nobody has reviewed (a quick edit, a status change): the site
+          ;; is saved but PTV isn't. The error is on the revision this save
+          ;; wrote (:at), not one an earlier save left.
+          error           (-> result :ptv :error)
+          not-reviewed?   (and (= "ptv-not-reviewed" (some-> (:type error) name))
+                               (some? (:at error))
+                               (= (:at error) (:event-date result)))]
       {:db             (-> db
                            (utils/add-to-db result)
                            (assoc-in [:sports-sites lipas-id :editing] nil)
                            (assoc-in [:sports-sites :save-in-progress?] false))
-       :dispatch-n     (into
-                         [[:lipas.ui.events/set-active-notification
-                           {:message  (tr :notifications/save-success)
-                            :success? true}]]
-                         dispatch-extras)
+       :dispatch-n     (cond-> (into
+                                 [[:lipas.ui.events/set-active-notification
+                                   {:message  (tr :notifications/save-success)
+                                    :success? true}]]
+                                 dispatch-extras)
+                         ;; the handler lives in the lazy :ptv module
+                         not-reviewed? (conj [:lipas.ui.lazy/load-then :ptv
+                                              [:lipas.ui.ptv.events/notify-if-sync-failed result]]))
        :tracker/event! ["sports-site" "save" "lipas-id" lipas-id]})))
 
 (rf/reg-event-fx ::save-failure
   (fn [{:keys [db]} [_ on-failure error]]
-    (let [tr     (:translator db)]
+    (let [tr     (:translator db)
+          body   (:response error)
+          ;; PTV gate rejections (lipas.backend.core/check-ptv-save!) say what
+          ;; to fix; everything else keeps the generic message.
+          notification
+          (case (:type body)
+            "ptv-sync-blocked"
+            {:title    (tr :ptv/sync-blocked-title)
+             ;; Inlined (not lipas.ui.ptv.events/blocker-messages): this ns
+             ;; is in the base bundle, the PTV UI is a lazy module.
+             ;; "ptv/no-org" -> :ptv/blocker-no-org
+             :message  (str/join " " (conj (mapv #(tr (keyword "ptv" (str "blocker-" (name (keyword %)))))
+                                                 (sort (:blockers body)))
+                                           (tr :ptv/sync-blocked-hint)))
+             :severity :error
+             :sticky?  true}
+
+            "ptv-org-mismatch"
+            {:message (tr :ptv/org-mismatch) :success? false}
+
+            {:message  (tr :notifications/save-failed)
+             :success? false})]
       {:db           (-> db
                          (assoc-in [:sports-sites :errors (utils/timestamp)] error)
                          (assoc-in [:sports-sites :save-in-progress?] false))
        :dispatch-n   (into
-                       [[:lipas.ui.events/set-active-notification
-                         {:message  (tr :notifications/save-failed)
-                          :success? false}]]
+                       [[:lipas.ui.events/set-active-notification notification]]
                        (when on-failure (on-failure error)))
        :tracker/event! ["error" "save-sports-site-failure"]})))
 
@@ -277,11 +315,20 @@
 
 (rf/reg-event-fx ::delete
   (fn [_db [_ data status year draft?]]
-    (let [event-date (if (utils/this-year? year)
-                       (utils/timestamp)
-                       (utils/->end-of-year year))
+    (let [closure?   (= "out-of-service-permanently" status)
+          ;; Only a permanent closure takes the dialog's year: it's dated to
+          ;; the end of that year and carries it as :decommission-year (the
+          ;; backend carries a backdated closure over later revisions). The
+          ;; year picker is hidden for other reasons, but its value lingers
+          ;; when the user switches reason, so ignore it there.
+          event-date (if (and closure? (not (utils/this-year? year)))
+                       (utils/->end-of-year year)
+                       (utils/timestamp))
           data       (-> data
                          (assoc :event-date event-date :status status)
+                         (cond->
+                           closure? (assoc :decommission-year (js/parseInt year 10))
+                           (not closure?) (dissoc :decommission-year))
                          (utils/clean))
           on-success (fn [] [[:lipas.ui.map.events/show-sports-site nil]
                              [:lipas.ui.search.events/submit-search]
@@ -304,6 +351,8 @@
           rev   (-> (utils/make-revision site (utils/timestamp))
                     (utils/make-editable)
                     (assoc :status "active")
+                    ;; an active site has no closure year
+                    (dissoc :decommission-year)
                     (utils/make-saveable))
           draft false]
       {:dispatch [::commit-rev rev draft on-success on-failure]})))

@@ -1,5 +1,8 @@
-{:category "Category",
+{:add-new "Add other object"
+ :category "Category",
+ :edit "Edit object"
  :headline "Other object",
+ :no-name "No name"
  :status "Status",
  :type "Object Type",
  :type-and-category-disclaimer

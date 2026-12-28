@@ -29,6 +29,9 @@ services:
         tag: "proxy"
     volumes:
       - './certs/:/certs:z'
+      # Let's Encrypt challenge files, written by certbot on the host
+      # (infra/host/README.md). Compose creates the folder where it's missing.
+      - './acme/:/var/www/acme:ro,z'
       - './webapp/resources/public/:/usr/share/nginx/html:z'
       - './nginx/nginx.conf:/etc/nginx/nginx.conf:z'
       - './nginx/htpasswd:/etc/nginx/htpasswd:z'
@@ -120,6 +123,19 @@ services:
         gelf-address: "udp://localhost:5000"
         tag: "backend"
     environment:
+      # The image sets no locale, so the JVM's sun.jnu.encoding falls back to
+      # ASCII (ANSI_X3.4-1968), and any java.nio Path containing ä/ö/å throws
+      # InvalidPathException. That broke UTP image uploads with non-ASCII
+      # filenames inside Ring's multipart parsing (commons-fileupload2 builds a
+      # Path from the filename), before LIPAS code ever ran. macOS dev JVMs are
+      # always UTF-8, so this only shows up in containers. Pinned by
+      # lipas.backend.admin-auth-test/upload-utp-image-non-ascii-filename-test.
+      #
+      # LC_CTYPE, not LANG: only the character-encoding category changes, so
+      # the JVM default Locale stays en_US as before (LANG=C.UTF-8 makes it
+      # plain "en"). Not en_US.UTF-8 either: that locale is not installed in
+      # the image, so the encoding would silently stay ASCII.
+      LC_CTYPE: C.UTF-8
       DB_HOST:
       DB_PORT:
       DB_NAME:
@@ -136,6 +152,7 @@ services:
       OLD_LIPAS_USER:
       OLD_LIPAS_PASS:
       ADMIN_PASSWORD:
+      AUTH_KEY:
       ACCESSIBILITY_REGISTER_BASE_URL:
       ACCESSIBILITY_REGISTER_SYSTEM_ID:
       ACCESSIBILITY_REGISTER_SECRET_KEY:

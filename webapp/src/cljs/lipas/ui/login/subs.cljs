@@ -34,3 +34,9 @@
 (rf/reg-sub ::magic-link-ordered?
   (fn [db _]
     (-> db :user :magic-link-ordered?)))
+
+(rf/reg-sub ::session-relogin
+  ;; The login dialog of a dead session (lipas.ui.login.events/session-expired)
+  (fn [db _]
+    (some-> (:session-relogin db)
+            (assoc :email (-> db :user :login :email)))))

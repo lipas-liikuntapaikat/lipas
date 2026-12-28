@@ -1,5 +1,9 @@
-{:investments "Investments",
+{:deficit "Deficit for the financial year"
+ :investments "Investments",
  :net-costs "Net costs",
  :operating-expenses "Operating expenses",
  :operating-incomes "Operating incomes",
- :subsidies "Granted subsidies"}
+ :operational-expenses "Operating expenses"
+ :operational-income "Operating income"
+ :subsidies "Granted subsidies"
+ :surplus "Surplus for the financial year"}

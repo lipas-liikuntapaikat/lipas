@@ -3,34 +3,34 @@
 (def size-categories
   {"small"       {:fi "Pieni kilpahalli > 500 hlö"
                   :en "Small > 500 persons"
-                  :se nil}
+                  :se "Liten tävlingshall > 500 pers."}
    "competition" {:fi "Kilpahalli < 3000 hlö"
                   :en "Competition < 3000 persons"
-                  :se nil}
+                  :se "Tävlingshall < 3000 pers."}
    "large"       {:fi "Suurhalli > 3000 hlö"
                   :en "Large > 3000 persons"
-                  :se nil}})
+                  :se "Storhall > 3000 pers."}})
 
 ;; Lauhdelämmön pääkäyttökohde
 (def condensate-energy-targets
   {"hall-heating"              {:fi "Hallin lämmitys"
                                 :en "Hall heating"
-                                :se nil}
+                                :se "Uppvärmning av hallen"}
    "other-space-heating"       {:fi "Muun tilan lämmitys"
                                 :en "Other heating"
-                                :se nil}
+                                :se "Uppvärmning av andra utrymmen"}
    "track-heating"             {:fi "Ratapohjan lämmitys"
                                 :en "Track heating"
-                                :se nil}
+                                :se "Uppvärmning av banbotten"}
    "snow-melting"              {:fi "Lumensulatus"
                                 :en "Snow melting"
-                                :se nil}
+                                :se "Snösmältning"}
    "maintenance-water-heating" {:fi "Jäänhoitoveden lämmitys"
                                 :en "Maintenance water heating"
-                                :se nil}
+                                :se "Uppvärmning av spolvatten"}
    "service-water-heating"     {:fi "Käyttöveden lämmitys"
                                 :en "Service water heating"
-                                :se nil}})
+                                :se "Uppvärmning av bruksvatten"}})
 
 ;; Kylmäaine
 (def refrigerants
@@ -51,10 +51,10 @@
             :se "R717"}
    "CO2"   {:fi "CO2 (hiilidioksidi)"
             :en "CO2"
-            :se nil}
+            :se "CO2 (koldioxid)"}
    "R22"   {:fi "R22"
             :en "R22"
-            :se nil}})
+            :se "R22"}})
 
 ;; Kylmäliuos
 (def refrigerant-solutions
@@ -66,10 +66,10 @@
                       :se "Freezium"}
    "water-glycol"    {:fi "Vesi-glykoli"
                       :en "Water-glycol"
-                      :se nil}
+                      :se "Vatten-glykol"}
    "ethanol-water"   {:fi "Etanoli-vesi"
                       :en "Ethanol-water"
-                      :se nil}
+                      :se "Etanol-vatten"}
    "CO2"             {:fi "CO2"
                       :en "CO2"
                       :se "CO2"}
@@ -78,73 +78,73 @@
                       :se "H2O/NH3"}
    "ethylene-glycol" {:fi "Etyleeniglykoli"
                       :en "Ethylene glycol"
-                      :se nil}})
+                      :se "Etylenglykol"}})
 
 ;; LTO_tyyppi
 (def heat-recovery-types
   {"thermal-wheel"        {:fi "Pyörivä"
                            :en "Thermal wheel"
-                           :se nil}
+                           :se "Roterande värmeväxlare"}
    "liquid-circulation"   {:fi "Nestekierto"
                            :en "Liquid circulation"
-                           :se nil}
+                           :se "Vätskekopplad värmeåtervinning"}
    "plate-heat-exchanger" {:fi "Levysiirrin"
                            :en "Plate heat exchanger"
-                           :se nil}})
+                           :se "Plattvärmeväxlare"}})
 
 ;; Ilmankuivaustapa
 (def dryer-types
   {"munters"      {:fi "Muntters"
                    :en "Munters"
-                   :se nil}
+                   :se "Munters"}
    "cooling-coil" {:fi "Jäähdytyspatteri"
                    :en "Cooling coil"
-                   :se nil}
+                   :se "Kylbatteri"}
    "none"         {:fi "Ei ilmankuivausta"
                    :en "None"
-                   :se nil}})
+                   :se "Ingen luftavfuktning"}})
 
 ;; Ilm.kuiv.käyttötapa
 (def dryer-duty-types
   {"manual"    {:fi "Manuaali"
                 :en "Manual"
-                :se nil}
+                :se "Manuell"}
    "automatic" {:fi "Automaattinen"
                 :en "Automatic"
-                :se nil}})
+                :se "Automatisk"}})
 
 ;; Lämpöpumpputyyppi
 (def heat-pump-types
   {"air-source"         {:fi "Ilmalämpöpumppu"
                          :en "Air source"
-                         :se nil}
+                         :se "Luft/luftvärmepump"}
    "air-water-source"   {:fi "Ilma-vesilämpöpumppu"
                          :en "Air-water source"
-                         :se nil}
+                         :se "Luft/vattenvärmepump"}
    "ground-source"      {:fi "Maalämpöpumppu"
                          :en "Ground source"
-                         :se nil}
+                         :se "Jordvärmepump"}
    "exhaust-air-source" {:fi "Poistoilmalämpöpumppu"
                          :en "Exhaust air source"
-                         :se nil}
+                         :se "Frånluftsvärmepump"}
    "none"               {:fi "Ei lämpöpumppua"
                          :en "None"
-                         :se nil}})
+                         :se "Ingen värmepump"}})
 
 ;; Jäänhoitokoneen polttoaine
 (def ice-resurfacer-fuels
   {"gasoline"    {:fi "Bensiini"
                   :en "Gasoline"
-                  :se nil}
+                  :se "Bensin"}
    "natural-gas" {:fi "Maakaasu"
                   :en "Natural gas"
-                  :se nil}
+                  :se "Naturgas"}
    "propane"     {:fi "Propaani"
                   :en "Propane"
-                  :se nil}
+                  :se "Propan"}
    "LPG"         {:fi "Nestekaasu"
                   :en "LPG"
-                  :se nil}
+                  :se "Flytgas"}
    "electicity"  {:fi "Sähkö"
                   :en "Electricity"
-                  :se nil}})
+                  :se "El"}})

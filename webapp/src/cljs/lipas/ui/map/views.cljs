@@ -1,5 +1,6 @@
 (ns lipas.ui.map.views
   (:require ["@mui/material/Alert$default" :as Alert]
+            ["@mui/material/Badge$default" :as Badge]
             ["@mui/material/Button$default" :as Button]
             ["@mui/material/Checkbox$default" :as Checkbox]
             ["@mui/material/Drawer$default" :as Drawer]
@@ -70,6 +71,7 @@
             [lipas.ui.reminders.views :as reminders]
             [lipas.ui.reports.views :as reports]
             [lipas.ui.search.views :as search]
+            [lipas.ui.site-notes.views :as site-notes]
             [lipas.ui.sports-sites.activities.views :as activities]
             [lipas.ui.sports-sites.events :as sports-site-events]
             [lipas.ui.sports-sites.floorball.views :as floorball]
@@ -145,7 +147,7 @@
                             lipas-id])}]]]
       (when error
         [:> Grid {:item true :xs 12}
-         [:> Typography {:variant "h6"} "Error"]
+         [:> Typography {:variant "h6"} (tr :map.tools/restore-backup-error)]
          (pr-str error)])]]))
 
 (defn simplify-tool-container
@@ -233,29 +235,29 @@
   (r/with-let [anchor-el (r/atom nil)]
     (let [overlays {:light-traffic
                     {:label (tr :map.overlay/light-traffic)
-                     :label2 "© Väylävirasto"
+                     :label2 (tr :map.overlay/copyright-vayla)
                      :icon [:> Icon "timeline"]}
                     :retkikartta-snowmobile-tracks
                     {:label (str (tr :map.overlay/retkikartta-snowmobile-tracks) " 2025")
-                     :label2 "© Metsähallitus"
+                     :label2 (tr :map.overlay/copyright-metsahallitus)
                      :icon [:> Icon
                             {:style {:color "#0000FF"}}
                             "timeline"]}
                     :mml-kiinteisto
                     {:label (tr :map.overlay/mml-kiinteisto)
-                     :label2 "© Maanmittauslaitos"
+                     :label2 (tr :map.basemap/copyright)
                      :icon [:> Icon
                             {:style {:color "red"}}
                             "timeline"]}
                     :mml-kiinteistotunnukset
                     {:label (tr :map.overlay/mml-property-identifiers)
-                     :label2 "© Maanmittauslaitos"
+                     :label2 (tr :map.basemap/copyright)
                      :icon [:> Icon
                             {:style {:color "black"}}
                             "text_format"]}
                     :mml-kuntarajat
                     {:label (tr :map.overlay/municipal-boundaries)
-                     :label2 "© Maanmittauslaitos"
+                     :label2 (tr :map.basemap/copyright)
                      :icon [:> Icon
                             {:style {:color "#6222BC"}}
                             "timeline"]}}
@@ -539,7 +541,7 @@
            [:> TableRow
             [:> TableCell
              [:> Typography {:variant "caption"}
-              "Alue"]]
+              (tr :analysis/area)]]
             [:> TableCell
              [:> Typography {:variant "caption" :no-wrap true}
               s]]])
@@ -549,7 +551,7 @@
            [:> TableRow
             [:> TableCell
              [:> Typography {:variant "caption"}
-              "Postinumero"]]
+              (tr :lipas.location/postal-code)]]
             [:> TableCell
              [:> Typography {:variant "caption" :no-wrap true}
               s]]])
@@ -601,9 +603,9 @@
         [:> Typography {:paragraph true}
          (str (:nimi data) " " (:posti_alue data))]
         [:> Typography {:paragraph true :variant "caption"}
-         "Analyysiä ei ole tehty"]
+         (tr :analysis/area-not-analyzed)]
         [:> Typography {:paragraph true :variant "caption"}
-         "Klikkaa aluetta hiirellä tai valitse alue taulukosta."]])]))
+         (tr :analysis/select-area-help)]])]))
 
 (r/defc route-part-difficulty [{:keys [data]}]
   (let [{:keys [lipas-id fid]} data
@@ -929,6 +931,27 @@
        (keep identity)))
 
 ;; Works as both display and edit views
+(r/defc ptv-review-fetcher
+  "Fetches the PTV sync review of a site being viewed, for the PTV tab's
+   dot and its read-only review. Editing fetches its own (::edit-site)."
+  [{:keys [lipas-id]}]
+  (hooks/use-effect (fn []
+                      (==> [::events/fetch-ptv-site-review lipas-id]))
+                    [lipas-id])
+  nil)
+
+(defn- geometry-problem-message
+  "What's wrong with a broken polygon (lipas.polygon-checks/problems)."
+  [tr {:keys [index problem]}]
+  (tr :map/polygon-invalid (inc index) (tr (events/polygon-problem-msg problem))))
+
+(defn- geometry-problems-alert [tr problems]
+  (when (seq problems)
+    [:> Alert {:severity "error"}
+     (for [p problems]
+       ^{:key (:index p)}
+       [:div (geometry-problem-message tr p)])]))
+
 (defn sports-site-view
   [{:keys [tr site-data width]}]
   (let [display-data (:display-data site-data)
@@ -957,6 +980,14 @@
 
         hide-actions? (<== [::subs/hide-actions?])
 
+        ;; Org-management surfaces (editing rights) show only to LIPAS admins
+        ;; and members of the site's orgs that have org management enabled.
+        site-mgmt-orgs (<== [:lipas.ui.org.subs/site-org-management-orgs (:org-id role-site-ctx)])
+        view-org-rights? (and (:owner-org-id display-data) (seq site-mgmt-orgs))
+        ;; Notes belong to the owner org: shown when it is one of those orgs.
+        notes-org (some #(when (= (str (:id %)) (str (:owner-org-id display-data))) %)
+                        site-mgmt-orgs)
+
         ;; FIXME: Bad pattern to combine n subs into one
         {:keys [types admins owners editing? edits-valid?
                 problems? editing-allowed? delete-dialog-open?
@@ -966,11 +997,41 @@
         (<== [::subs/sports-site-view lipas-id type-code])
 
         ;; Show PTV tab in read-only mode only when sync is enabled.
-        ;; In edit mode show only when it's possible to sync.
+        ;; In edit mode show it when it's possible to sync, and when the
+        ;; save writes to PTV anyway (a synced site edited out of PTV's
+        ;; scope): its review is where the save dialog leads.
+        ;; PTV rights for THIS site's municipality — the backend gate
+        ;; (core/check-ptv-save!) rejects PTV edits without them.
         view-ptv? (and (if editing?
-                         (ptv-data/ptv-candidate? edit-data)
+                         (or (ptv-data/ptv-candidate? edit-data)
+                             (ptv-data/save-syncs? edit-data))
                          (:sync-enabled (:ptv display-data)))
-                       (<== [:lipas.ui.user.subs/check-privilege {:city-code ::roles/any} :ptv/manage]))
+                       (<== [:lipas.ui.user.subs/check-privilege role-site-ctx :ptv/manage]))
+
+        ;; Tabs come and go (e.g. PTV is edit-only for non-synced sites). When
+        ;; the selected one isn't shown — after Cancel, another site, … — fall
+        ;; back to basic data instead of rendering a tab-less body.
+        visible-tabs (cond-> #{0 1}
+                       (and (not (utils/prod?)) accessibility-type?) (conj 2)
+                       view-floorball? (conj 3)
+                       (#{"LineString"} geom-type) (conj 4)
+                       view-activities? (conj 5)
+                       view-ptv? (conj 6)
+                       view-images? (conj 7)
+                       view-org-rights? (conj 8))
+        selected-tab (if (contains? visible-tabs selected-tab) selected-tab 0)
+
+        ;; Same rule as the backend gate; non-empty blocks Save.
+        ptv-save-blockers (<== [::subs/ptv-save-blockers lipas-id])
+        ;; the edit's PTV review is on its way: Save waits for the question
+        ;; it may ask (::events/save-edits)
+        ptv-review-pending? (<== [::subs/ptv-review-pending? lipas-id])
+        ;; changes made in PTV that a save would overwrite unasked; viewing
+        ;; the site shows them too, to be decided in an edit
+        ptv-review-open (when view-ptv? (<== [::subs/ptv-review-open-rows lipas-id]))
+
+        ;; Polygons broken while editing; non-empty blocks Save.
+        geometry-problems (<== [::subs/geometry-problems lipas-id])
 
         can-edit-map? can-publish?
 
@@ -1028,6 +1089,12 @@
                                    (==> [::events/simplify lipas-id geoms tolerance])))
                     :tr tr}]))
 
+       ;; Org-private notes (toolbar button + drawer)
+       (when notes-org
+         [:> Grid {:item true}
+          ^{:key lipas-id}
+          [site-notes/notes-button {:tr tr :lipas-id lipas-id :org notes-org}]])
+
        [:> Grid {:item true}
         ;; Close button
         [:> Grid {:item true}
@@ -1036,6 +1103,12 @@
             {:style {:margin-left "-0.25em"}
              :on-click #(==> [::events/show-sports-site nil])}
             [:> Icon "close"]])]]]
+
+      (when (and view-ptv? (not editing?))
+        ^{:key lipas-id} [ptv-review-fetcher {:lipas-id lipas-id}])
+      (when (seq geometry-problems)
+        [:> Grid {:item true :xs 12}
+         [geometry-problems-alert tr geometry-problems]])
 
       ;; Tabs
       [:> Grid {:item true :xs 12}
@@ -1089,7 +1162,22 @@
           [:> Tab
            {:style {:min-width 0}
             :value 6
-            :label "PTV"}])
+            ;; Flag the tab so a blocked Save can be traced from other tabs.
+            ;; Missing texts are an unfinished step (warning); no org is a
+            ;; real problem (error).
+            :label (cond
+                     (seq ptv-save-blockers)
+                     (r/as-element [:> Badge {:color (if (= #{:ptv/missing-texts} ptv-save-blockers)
+                                                       "warning"
+                                                       "error")
+                                              :variant "dot"}
+                                    "PTV"])
+
+                     ;; changes made in PTV wait for the user's choice
+                     (seq ptv-review-open)
+                     (r/as-element [:> Badge {:color "warning" :variant "dot"} "PTV"])
+
+                     :else "PTV")}])
 
         (when view-images?
           [:> Tab
@@ -1098,7 +1186,7 @@
             :label (tr :lipas.sports-site.images/headline)}])
 
         ;; Org-management: editing rights — only for org-owned sites
-        (when (:owner-org-id display-data)
+        (when view-org-rights?
           [:> Tab
            {:style {:min-width 0}
             :value 8
@@ -1174,7 +1262,7 @@
              floorball-type?
              [:<>
               [:> Tabs {:value "floorball" :variant "standard"}
-               [:> Tab {:value "floorball" :label "Salibandy"}]]
+               [:> Tab {:value "floorball" :label (tr :lipas.floorball/floorball)}]]
               [floorball/form
                {:tr tr
                 :lipas-id lipas-id
@@ -1464,7 +1552,10 @@
                   :edit-activities? edit-activities?
                   :edit-floorball? edit-floorball?
                   :save-in-progress? save-in-progress?
-                  :valid? edits-valid?
+                  :save-busy? ptv-review-pending?
+                  :valid? (and edits-valid?
+                               (empty? ptv-save-blockers)
+                               (empty? geometry-problems))
                   :logged-in? logged-in?
                   :user-can-publish? can-publish?
                   :on-discard #(==> [::events/discard-edits lipas-id])
@@ -1473,7 +1564,20 @@
                   :edit-tooltip (tr :actions/edit)
                   :on-publish #(==> [::events/save-edits lipas-id])
                   :publish-tooltip (tr :actions/save)
-                  :invalid-message (tr :error/invalid-form)
+                  :invalid-message (cond
+                                     (seq geometry-problems)
+                                     (geometry-problem-message tr (first geometry-problems))
+
+                                     ptv-review-pending?
+                                     (tr :ptv/save-waits-for-review)
+
+                                     (= #{:ptv/missing-texts} ptv-save-blockers)
+                                     (tr :ptv/save-needs-texts)
+
+                                     (seq ptv-save-blockers)
+                                     (tr :ptv/sync-blocked-title)
+
+                                     :else (tr :error/invalid-form))
                   :on-delete #(==> [::events/delete-site])
                   :delete-tooltip (tr :lipas.sports-site/delete-tooltip)}))
 
@@ -1498,7 +1602,7 @@
           {:keys [type data is-planning? save-enabled? admins owners
                   problems? size-categories zoomed? geom active-step
                   sub-mode undo redo
-                  selected-tab]} (<== [::subs/add-sports-site-view])
+                  selected-tab geom-problems]} (<== [::subs/add-sports-site-view])
 
           geom-type (-> geom :features first :geometry :type)
           types (<== [::subs/new-site-types is-planning? geom-type])
@@ -1601,7 +1705,7 @@
                  (when (#{"LineString" "Polygon"} geom-type)
                    [:> Tab {:value "import" :label (tr :map.import/tab-header)}])
                  (when (#{"Point"} geom-type)
-                   [:> Tab {:value "coords" :label "Syötä koordinaatit"}])]]
+                   [:> Tab {:value "coords" :label (tr :map.tools/enter-coordinates)}])]]
 
                ;; Draw
                (when (= "draw" @geom-tab)
@@ -1625,7 +1729,14 @@
                      :variant "contained"
                      :on-click #(==> [::events/start-adding-geom geom-type])}
                     [:> Icon "add_location"]
-                    (tr :map/add-to-map)]]])
+                    (tr :map/add-to-map)]]
+
+                  ;; How to finish or undo while drawing
+                  (when (and (= :drawing sub-mode)
+                             (#{"LineString" "Polygon"} geom-type))
+                    [:> Grid {:item true :xs 12}
+                     [:> Typography {:variant "caption"}
+                      (tr :map/drawing-hint)]])])
 
                ;; Enter coordinates
                (when (= "coords" @geom-tab)
@@ -1773,11 +1884,18 @@
                       :color "gray1"}
                      [:> Icon "auto_fix_high"]]]]])
 
-               ;; Delete vertices helper text
+               ;; Helper text: how to draw, or how to delete vertices
                (when (#{"LineString" "Polygon"} geom-type)
                  [:> Grid {:item true :xs 12}
                   [:> Typography {:variant "caption" :style {:margin-top "0.5em"}}
-                   (tr :map/delete-vertices-hint)]])
+                   (if (= :drawing sub-mode)
+                     (tr :map/drawing-hint)
+                     (tr :map/delete-vertices-hint))]])
+
+               ;; Broken polygons block Done; say which and why
+               (when (seq geom-problems)
+                 [:> Grid {:item true :xs 12}
+                  [geometry-problems-alert tr geom-problems]])
 
                ;; Done button and undo / redo
                [:> Grid {:item true :xs 12}
@@ -1792,7 +1910,8 @@
                   [:> Button
                    {:on-click #(==> [::events/finish-adding-geom geom type-code])
                     :variant "contained"
-                    :disabled (-> geom :features empty?)
+                    :disabled (or (-> geom :features empty?)
+                                  (seq geom-problems))
                     :color "secondary"}
                    (tr :general/done)]]
                  [:> Grid {:item true}
@@ -1803,7 +1922,7 @@
 
                     ;; Undo
                     [:> Grid {:item true}
-                     [:> Tooltip {:title "Undo"}
+                     [:> Tooltip {:title (tr :actions/undo)}
                       [:span
                        [:> IconButton
                         {:disabled (not undo)
@@ -1812,7 +1931,7 @@
 
                     ;; Redo
                     [:> Grid {:item true}
-                     [:> Tooltip {:title "Redo"}
+                     [:> Tooltip {:title (tr :actions/redo)}
                       [:span
                        [:> IconButton
                         {:disabled (not redo)
@@ -1851,7 +1970,7 @@
              ;; TODO: This could be view-floorball? but right not it is not useful to
              ;; show the tab in create-site if user can't edit the data
              (when edit-floorball?
-               [:> Tab {:label "Olosuhteet"}])]
+               [:> Tab {:label (tr :lipas.floorball/headline)}])]
 
             (case selected-tab
 
@@ -1906,7 +2025,7 @@
                      :variant "standard"
                      :indicator-color "secondary"
                      :text-color "inherit"}
-                    [:> Tab {:value "floorball" :label "Salibandy"}]]
+                    [:> Tab {:value "floorball" :label (tr :lipas.floorball/floorball)}]]
                    [floorball/form
                     {:tr tr
                      :lipas-id nil
@@ -1945,7 +2064,9 @@
              [:> Grid {:item true}
               [buttons/save-button
                {:tooltip (tr :actions/save)
-                :disabled-tooltip (tr :actions/fill-required-fields)
+                :disabled-tooltip (if (seq geom-problems)
+                                    (geometry-problem-message tr (first geom-problems))
+                                    (tr :actions/fill-required-fields))
                 :disabled (not save-enabled?)
                 :on-click #(==> [::events/save-new-site data])}]])
 

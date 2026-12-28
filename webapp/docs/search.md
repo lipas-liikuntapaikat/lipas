@@ -43,7 +43,8 @@ All index names are configured in `src/clj/lipas/backend/config.clj`:
 ### Aliasing Strategy
 
 Indexes use aliases for zero-downtime reindexing:
-1. Create new index with timestamp suffix (e.g., `search-2024-01-15t10-30-00`)
+1. Create new index with timestamp suffix (e.g., `search-2024-01-15t10-30-00`;
+   LOIs' are named after their alias, `lois-2024-01-15t10-30-00`)
 2. Index all documents to new index
 3. Atomically swap alias to new index
 4. Delete all stale concrete indexes for that alias/mode, including orphaned
@@ -252,7 +253,20 @@ inside the database transaction before the ordinary post-commit index step.
 (indexer/main system db search "search")   ; Main index
 (indexer/main system db search "legacy")   ; Legacy V1 index
 (indexer/main system db search "analytics") ; All revisions
+(indexer/reindex-lois! db search)           ; LOIs (Muut kohteet)
 ```
+
+```bash
+# On a server (what the deploy's reindex options run)
+docker compose run --rm backend-index-search          # sports sites
+docker compose run --rm backend-index-search --lois   # LOIs
+```
+
+`lois` became an alias with `reindex-lois!` (2026-12). Until then LOIs were
+indexed in place into an index of that name, so LOIs removed from the DB
+stayed searchable; the first `reindex-lois!` replaces that index in the same
+atomic step as the alias swap (`search/swap-alias!` deletes an index that has
+its alias's name).
 
 ### Process
 

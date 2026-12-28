@@ -21,6 +21,7 @@
             [lipas.ui.loi.subs :as subs]
             [lipas.ui.map.events :as map-events]
             [lipas.ui.map.import :as import]
+            [lipas.ui.sports-sites.activities.views :as activities-views]
             [lipas.ui.utils :refer [<== ==>] :as utils]
             [reagent.core :as r]))
 
@@ -213,7 +214,7 @@
           :on-custom-hover-out (fn [_evt _item]
                                  (swap! popper-state assoc :open? false))
 
-          :add-tooltip     "Lisää"
+          :add-tooltip     (tr :actions/add)
           :edit-tooltip    (tr :actions/edit)
           :delete-tooltip  (tr :actions/delete)
           :confirm-tooltip (tr :confirm/delete-confirm)
@@ -232,6 +233,7 @@
         loi-cat      (:loi-category edit-data)
         loi-type     (:loi-type edit-data)
         loi-props    (<== [::subs/props loi-cat loi-type])
+        field-sorter (<== [::subs/field-sorter])
         form-data    (if read-only? display-data edit-data)]
 
     [:> Grid {:container true :spacing 2 :style {:padding "1em"}}
@@ -256,9 +258,9 @@
        [:> Grid {:item true :style {:margin-top "0.5em" :flex-grow 1}}
         [:> Typography {:variant "h6"}
          (condp = view-mode
-           :editing "Muokkaa kohdetta"
-           :adding  "Lisää muu kohde"
-           (get-in form-data [:name locale] "Ei nimeä"))]]
+           :editing (tr :loi/edit)
+           :adding  (tr :loi/add-new)
+           (get-in form-data [:name locale] (tr :loi/no-name)))]]
 
        ;; Close button
        [:> Grid {:item true}
@@ -336,7 +338,7 @@
      ;; Props
      (when loi-type
        (into [:<>]
-             (for [[k {:keys [field] :as v}] loi-props]
+             (for [[k {:keys [field] :as v}] (sort-by field-sorter utils/reverse-cmp loi-props)]
                (let [field-type (-> v :field :type)]
                  [:> Grid {:item true :xs 12}
                   (condp = field-type
@@ -377,6 +379,17 @@
                                :value-fn    first
                                :on-change   #(==> [::events/edit-loi-field k %])
                                :value       (get-in form-data [k])}]
+
+                    ;; Same structured table + dialog the activities form uses.
+                    ;; Its set-field is called with the whole updated vector.
+                    "contacts" [activities-views/contacts
+                                {:read-only?    read-only?
+                                 :locale        locale
+                                 :label         (get-in field [:label locale])
+                                 :description   (get-in field [:description locale])
+                                 :contact-props (:props field)
+                                 :set-field     #(==> [::events/edit-loi-field k %])
+                                 :value         (get form-data k)}]
 
                     ;; Fallback
                     [text-fields/text-field

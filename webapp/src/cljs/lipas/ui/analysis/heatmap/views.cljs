@@ -232,7 +232,7 @@
 
       (when error
         [:> Paper {:style {:margin-bottom "16px" :padding "8px" :background-color "#f44336" :color "white"}}
-         [:> Typography error]])
+         [:> Typography (tr :analysis/heatmap-load-failed)]])
 
       (when loading?
         [:> LinearProgress {:style {:margin-bottom "16px"}}])

@@ -54,6 +54,7 @@
             ["@mui/material/Typography$default" :as Typography]
             [ajax.core :as ajax]
             [clojure.string :as str]
+            [lipas.ui.components.text-fields :as tf]
             [lipas.ui.help.events :as events]
             [lipas.ui.help.subs :as subs]
             [lipas.utils :as cutils]
@@ -511,6 +512,7 @@
     (r/as-element
       [:> TextField
        {:fullWidth true
+        :InputProps #js{:inputComponent tf/patched-textarea}
         :label "Content (markdown)"
         :value (or (:content block) "")
         :onChange #(rf/dispatch [::update-block-field section-idx page-idx block-idx
@@ -543,6 +545,7 @@
          [:> MenuItem {:value "vimeo"} "Vimeo"]]]
 
        [:> TextField {:fullWidth true
+                      :InputProps #js{:inputComponent tf/patched-input}
                       :label "Video ID"
                       :value (or (:video-id block) "")
                       :onChange #(rf/dispatch [::update-block-field section-idx page-idx block-idx
@@ -552,6 +555,7 @@
                       :helperText "For YouTube: the part after v= in URL"}]
 
        [:> TextField {:fullWidth true
+                      :InputProps #js{:inputComponent tf/patched-input}
                       :label "Title"
                       :value (or (:title block) "")
                       :onChange #(rf/dispatch [::update-block-field section-idx page-idx block-idx
@@ -572,6 +576,7 @@
     (r/as-element
       [:<>
        [:> TextField {:fullWidth true
+                      :InputProps #js{:inputComponent tf/patched-input}
                       :label "Image URL"
                       :value (or (:url block) "")
                       :onChange #(rf/dispatch [::update-block-field section-idx page-idx block-idx
@@ -580,6 +585,7 @@
                       :margin "normal"}]
 
        [:> TextField {:fullWidth true
+                      :InputProps #js{:inputComponent tf/patched-input}
                       :label "Alt text"
                       :value (or (:alt block) "")
                       :onChange #(rf/dispatch [::update-block-field section-idx page-idx block-idx
@@ -589,6 +595,7 @@
                       :helperText "Mandatory for accessibility"}]
 
        [:> TextField {:fullWidth true
+                      :InputProps #js{:inputComponent tf/patched-input}
                       :label "Caption"
                       :value (or (:caption block) "")
                       :onChange #(rf/dispatch [::update-block-field section-idx page-idx block-idx
@@ -610,6 +617,7 @@
       (r/as-element
         [:<>
          [:> TextField {:fullWidth true
+                        :InputProps #js{:inputComponent tf/patched-input}
                         :label "PDF URL"
                         :value url
                         :onChange #(rf/dispatch [::update-block-field section-idx page-idx block-idx
@@ -629,6 +637,7 @@
               "Fix Google Drive Link"]))
 
          [:> TextField {:fullWidth true
+                        :InputProps #js{:inputComponent tf/patched-input}
                         :label "Title"
                         :value (or (:title block) "")
                         :onChange #(rf/dispatch [::update-block-field section-idx page-idx block-idx
@@ -637,6 +646,7 @@
                         :margin "normal"}]
 
          [:> TextField {:fullWidth true
+                        :InputProps #js{:inputComponent tf/patched-input}
                         :label "Caption"
                         :value (or (:caption block) "")
                         :onChange #(rf/dispatch [::update-block-field section-idx page-idx block-idx
@@ -748,7 +758,8 @@
     :margin "normal"
     :helperText (or helper "Used in ?ohje= links. Renames keep the old slug working (alias).")
     :InputProps
-    #js{:endAdornment
+    #js{:inputComponent tf/patched-input
+        :endAdornment
         (r/as-element
           [:> InputAdornment {:position "end"}
            [:> Tooltip {:title "Generate from title"}
@@ -774,6 +785,7 @@
        [:> Box {:sx #js{:mt 2}}
         [:> TextField
          {:fullWidth true
+          :InputProps #js{:inputComponent tf/patched-input}
           :label "Section Title"
           :value (or (:title section) "")
           :onChange #(rf/dispatch [::update-section-field section-idx :title (.. % -target -value)])
@@ -787,6 +799,7 @@
 
         [:> TextField
          {:fullWidth true
+          :InputProps #js{:inputComponent tf/patched-textarea}
           :label "Summary"
           :value (or (:summary section) "")
           :onChange #(rf/dispatch [::update-section-field section-idx :summary (.. % -target -value)])
@@ -815,6 +828,7 @@
        [:> Box {:sx #js{:mt 2}}
         [:> TextField
          {:fullWidth true
+          :InputProps #js{:inputComponent tf/patched-input}
           :label "Page Title"
           :value (or (:title page) "")
           :onChange #(rf/dispatch [::update-page-field section-idx page-idx :title (.. % -target -value)])
@@ -828,6 +842,7 @@
 
         [:> TextField
          {:fullWidth true
+          :InputProps #js{:inputComponent tf/patched-textarea}
           :label "Summary"
           :value (or (:summary page) "")
           :onChange #(rf/dispatch [::update-page-field section-idx page-idx :summary (.. % -target -value)])

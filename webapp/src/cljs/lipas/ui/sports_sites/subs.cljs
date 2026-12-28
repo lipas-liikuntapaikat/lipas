@@ -351,6 +351,7 @@
 
         (merge
           {:status            (-> status locale)
+           :decommission-year (-> latest :decommission-year)
            :event-date        (-> latest :event-date utils/->human-date-time-at-user-tz)
            :lipas-id          (-> latest :lipas-id)
            :name              (-> latest :name)
@@ -399,6 +400,9 @@
            ;; the tab's visibility for users without :site/edit-images).
            :images (:images latest)
 
+           ;; Gates the read-only PTV tab (shown when sync is on, map/views)
+           :ptv (:ptv latest)
+
            ;; org-management: surface ownership so the site-page editing-rights
            ;; tab (map/views) can gate on it
            :owner-org-id (-> latest :owner-org-id)
@@ -431,7 +435,7 @@
                                         #(get-in player-entrance [% locale]))
                                 (update :car-parking-economics-model
                                         #(get-in car-parking-economics-model [% locale]))
-                                (update :roof-trussess-operation-model
+                                (update :roof-trusses-operation-model
                                         #(get-in roof-trussess-operation-model [% locale])))
              :fields        (->> (:fields latest)
                                  (map #(update % :type

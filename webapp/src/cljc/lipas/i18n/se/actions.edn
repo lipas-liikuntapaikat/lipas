@@ -1,9 +1,10 @@
 {:actions "Åtgärder",
- :add "Tillägg "
+ :add "Lägg till"
  :back "Tillbaka",
  :browse-to-map "Flytta dig till kartan",
  :browse-to-portal "Flytta dig till portalen",
  :cancel "Avbryta",
+ :load-as-file "Ladda ner som fil"
  :show-all "Visa alla",
  :show-less "Visa färre",
  :clear-selections "Ta bort val",
@@ -39,5 +40,4 @@
  :select-year "Välj år",
  :show-account-menu "Öppna kontomeny",
  :submit "Skicka"
- :undo "Ångra"
- :update-n-sites "Uppdatera {1} sportplatser"}
+ :undo "Ångra"}

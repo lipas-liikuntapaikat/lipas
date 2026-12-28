@@ -14,6 +14,7 @@
  :placeholder "Sök...",
  :results "Sökresultat",
  :results-count "{1} resultat",
+ :save-search "Spara sökning"
  :search "Sök",
  :search-more "Sök mer...",
  :table-view "Visa resultaten i tabellen"}

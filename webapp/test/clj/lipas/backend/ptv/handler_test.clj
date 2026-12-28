@@ -3,10 +3,16 @@
             [clojure.test :refer [deftest is use-fixtures testing]]
             [lipas.backend.core :as core]
             [lipas.backend.db.ptv-service :as ptv-service-db]
+            [lipas.backend.db.ptv-service-audit :as ptv-service-audit-db]
+            [lipas.backend.db.ptv-site-audit :as ptv-site-audit-db]
             [lipas.backend.jwt :as jwt]
             [lipas.backend.org :as backend-org]
+            [lipas.backend.ptv.core :as ptv-core]
             [lipas.backend.ptv.integration :as ptv-integration]
+            [lipas.data.ptv-review :as ptv-review]
+            [lipas.data.types :as types]
             [lipas.test-utils :as tu]
+            [lipas.utils :as utils]
             [ring.mock.request :as mock]))
 
 (defonce test-system (atom nil))
@@ -22,6 +28,16 @@
 (defn test-app [req] ((:lipas/app @test-system) req))
 
 ;;; Helper Functions ;;;
+
+(defn- fetch-site-audits
+  "/actions/fetch-ptv-site-audits as the UI calls it: lipas-id -> audit."
+  [token lipas-ids]
+  (let [resp (test-app (-> (mock/request :post "/api/actions/fetch-ptv-site-audits")
+                           (mock/content-type "application/json")
+                           (mock/body (tu/->json {:lipas-ids lipas-ids}))
+                           (tu/token-header token)))]
+    (is (= 200 (:status resp)))
+    (into {} (map (juxt :lipas-id :audit)) (tu/safe-parse-json resp))))
 
 (defn- create-test-site-with-ptv
   "Creates a stable test sports site (yleisurheilukenttä) with basic PTV data for testing"
@@ -49,8 +65,10 @@
                                   :se "Test description"
                                   :en "Test description"}
                     :service-channel-ids []
-                    :service-ids []}}]
-    (core/upsert-sports-site!* (test-db) user site)))
+                    :service-ids []}}
+        saved (core/upsert-sports-site!* (test-db) user site)]
+    (core/index! (test-search) saved :sync)
+    saved))
 
 ;;; Tests ;;;
 
@@ -82,7 +100,7 @@
       (is (= audit-data (get-in body [:description]))))))
 
 (deftest save-ptv-audit-updates-site-test
-  (testing "PTV audit is properly saved to sports site and indexed"
+  (testing "PTV audit is stored in ptv_site_audit and joined into the indexed site"
     (let [admin-user (tu/gen-admin-user :db-component (test-db))
           ptv-auditor (tu/gen-ptv-auditor :db-component (test-db))
           site (create-test-site-with-ptv admin-user)
@@ -97,21 +115,28 @@
                                                  :audit {:summary audit-data}}))
                           (tu/token-header token)))
 
-          ;; Verify the site was updated in database
-          updated-site (core/get-sports-site (test-db) lipas-id)
+          stored (ptv-site-audit-db/get-current (test-db) lipas-id)
+          db-site (core/get-sports-site (test-db) lipas-id)
+          history (core/get-sports-site-history (test-db) lipas-id)
+          es-site (core/get-sports-site2 (test-search) lipas-id)
+          served (fetch-site-audits token [lipas-id])]
 
-          ;; Verify the site was updated in Elasticsearch
-          es-site (core/get-sports-site2 (test-search) lipas-id)]
+      (is (= audit-data (:summary stored)))
+      (is (some? (:timestamp stored)))
+      (is (= (str (:id ptv-auditor)) (:auditor-id stored)))
+      ;; provenance: the audit points at the revision it was given on
+      (is (= (:id (meta db-site))
+             (:site-revision-id (first (ptv-site-audit-db/get-history (test-db) lipas-id)))))
 
-      (is (contains? updated-site :ptv))
-      (is (contains? (:ptv updated-site) :audit))
-      (is (= audit-data (get-in updated-site [:ptv :audit :summary])))
-      (is (some? (get-in updated-site [:ptv :audit :timestamp])))
-      (is (= (str (:id ptv-auditor)) (get-in updated-site [:ptv :audit :auditor-id])))
+      ;; the site document is untouched: no revision, no event-date change
+      (is (= 1 (count history)))
+      (is (= (:event-date site) (:event-date db-site)))
+      (is (nil? (get-in db-site [:ptv :audit])))
 
-      ;; Verify Elasticsearch is in sync
-      (is (= (get-in updated-site [:ptv :audit])
-             (get-in es-site [:ptv :audit]))))))
+      ;; ...nor the index; the UI fetches audits apart and merges them in
+      (is (nil? (get-in es-site [:ptv :audit])))
+      (is (= (:event-date site) (:event-date es-site)))
+      (is (= stored (get served lipas-id))))))
 
 (deftest save-ptv-audit-requires-privilege-test
   (testing "Endpoint requires :ptv/audit privilege"
@@ -278,13 +303,15 @@
                              (tu/token-header token)))
 
           body (tu/safe-parse-json resp)
-          updated-site (core/get-sports-site (test-db) lipas-id)]
+          stored (ptv-site-audit-db/get-current (test-db) lipas-id)
+          served (fetch-site-audits token [lipas-id])]
 
       (is (= 200 (:status resp)))
       (is (= second-audit (:summary body)))
-      (is (= second-audit (get-in updated-site [:ptv :audit :summary])))
-      ;; Verify first audit is completely replaced
-      (is (not= first-audit (get-in updated-site [:ptv :audit :summary]))))))
+      ;; append-only table, latest row wins everywhere
+      (is (= second-audit (:summary stored)))
+      (is (= second-audit (get-in served [lipas-id :summary])))
+      (is (= 2 (count (ptv-site-audit-db/get-history (test-db) lipas-id)))))))
 
 (deftest save-ptv-audit-invalid-lipas-id-test
   (testing "Validates lipas-id parameter"
@@ -316,6 +343,23 @@
 
       (is (= 400 (:status resp))))))
 
+(deftest save-ptv-audit-changes-requested-needs-feedback-test
+  (let [admin-user (tu/gen-admin-user :db-component (test-db))
+        ptv-auditor (tu/gen-ptv-auditor :db-component (test-db))
+        site (create-test-site-with-ptv admin-user)
+        lipas-id (:lipas-id site)
+        token (jwt/create-token ptv-auditor)
+        post (fn [audit]
+               (test-app (-> (mock/request :post "/api/actions/save-ptv-audit")
+                             (mock/content-type "application/json")
+                             (mock/body (tu/->json {:lipas-id lipas-id :audit audit}))
+                             (tu/token-header token))))]
+    (testing "A change request without feedback text is rejected"
+      (is (= 400 (:status (post {:description {:status "changes-requested" :feedback ""}})))))
+    (testing "An approval needs no feedback; a change request with text is fine"
+      (is (= 200 (:status (post {:summary {:status "approved" :feedback ""}
+                                 :description {:status "changes-requested" :feedback "Tarkenna."}})))))))
+
 (deftest save-ptv-audit-no-auth-token-test
   (testing "Requires authentication token"
     (let [admin-user (tu/gen-admin-user :db-component (test-db))
@@ -330,8 +374,54 @@
 
       (is (= 401 (:status resp))))))
 
-(deftest save-ptv-audit-updates-event-date-test
-  (testing "Updates the sports site event-date when audit is saved"
+(deftest audit-save-keeps-site-in-sync-test
+  ;; The DVV report behind the ptv_site_audit move: an audit save used to
+  ;; append a site revision with a new :event-date, which the PTV views
+  ;; compare against :last-sync — so every audited site read "out of date".
+  (testing "A synced site still reads :ok in the PTV candidates listing after an audit"
+    (let [admin (tu/gen-admin-user :db-component (test-db))
+          auditor (tu/gen-ptv-auditor :db-component (test-db))
+          synced-at "2026-05-14T15:34:16.385461Z"
+          site (core/upsert-sports-site!*
+                 (test-db) admin
+                 (-> (create-test-site-with-ptv admin)
+                     (assoc :event-date synced-at)
+                     (update :ptv assoc :last-sync synced-at :service-channel-ids ["chan-1"])))
+          lipas-id (:lipas-id site)
+          _ (core/index! (test-search) site :sync (core/index-context (test-db)))
+          candidates (fn []
+                       (let [resp (test-app (-> (mock/request :post "/api/actions/get-ptv-integration-candidates")
+                                                (mock/content-type "application/json")
+                                                (mock/body (tu/->json {:city-codes [91] :owners ["city"]}))
+                                                (tu/token-header (jwt/create-token auditor))))
+                             body (tu/safe-parse-json resp)]
+                         (is (= 200 (:status resp)))
+                         (some #(when (= lipas-id (:lipas-id %)) %) body)))
+          sync-status (fn [candidate]
+                        (:sync-status (ptv-review/sports-site->ptv-input
+                                        {:types types/all :org-id "test-org-id" :org-langs ["fi"]}
+                                        {} {} candidate)))
+          before (candidates)
+          _ (test-app (-> (mock/request :post "/api/actions/save-ptv-audit")
+                          (mock/content-type "application/json")
+                          (mock/body (tu/->json {:lipas-id lipas-id
+                                                 :audit {:summary {:status "approved" :feedback ""}}}))
+                          (tu/token-header (jwt/create-token auditor))))
+          after (candidates)]
+      (is (= :ok (sync-status before)))
+      (is (= :ok (sync-status after)))
+      (is (= synced-at (:event-date after)))
+      (is (nil? (get-in after [:ptv :audit])) "audits are a separate fetch")
+      (is (= "approved" (get-in (fetch-site-audits (jwt/create-token auditor) [lipas-id])
+                                [lipas-id :summary :status]))
+          "the UI merges this into the listing it derives its status symbols from"))))
+
+(deftest save-ptv-audit-keeps-event-date-test
+  ;; An audit is information about the site, not a content change: the
+  ;; PTV views compare :event-date with :last-sync to tell whether a site
+  ;; is in sync, so an audit save moving :event-date read as "out of date"
+  ;; on every audited site.
+  (testing "Does not touch the sports site event-date when audit is saved"
     (let [admin-user (tu/gen-admin-user :db-component (test-db))
           ptv-auditor (tu/gen-ptv-auditor :db-component (test-db))
           site (create-test-site-with-ptv admin-user)
@@ -349,11 +439,57 @@
                                                  :audit {:summary audit-data}}))
                           (tu/token-header token)))
 
-          updated-site (core/get-sports-site (test-db) lipas-id)]
+          updated-site (core/get-sports-site (test-db) lipas-id)
+          es-site (core/get-sports-site2 (test-search) lipas-id)]
 
-      (is (not= original-date (:event-date updated-site))))))
+      (is (= original-date (:event-date updated-site)))
+      (is (= original-date (:event-date es-site))))))
 
 ;;; PTV Audit Access Tests ;;;
+
+;; The UI reads the audit off the indexed site ([:ptv :audit]) and
+;; round-trips the whole document back on save, so the generic site save
+;; must drop it: the audit lives in ptv_site_audit, never in a revision.
+(deftest generic-site-save-drops-audit-test
+  (let [admin (tu/gen-admin-user :db-component (test-db))
+        auditor (tu/gen-ptv-auditor :db-component (test-db))
+        site (create-test-site-with-ptv admin)
+        lipas-id (:lipas-id site)
+        save! (fn [site]
+                (core/upsert-sports-site! (test-db) admin
+                                          (assoc site :event-date (utils/timestamp)))
+                (core/get-sports-site (test-db) lipas-id))
+        forged {:timestamp "2026-01-01T00:00:00.000Z"
+                :auditor-id "me"
+                :summary {:status "approved" :feedback ""}}]
+
+    (testing "a submitted audit never lands in the document"
+      (is (nil? (get-in (save! (assoc-in site [:ptv :audit] forged)) [:ptv :audit]))))
+
+    (let [audit (ptv-core/save-ptv-audit
+                  (test-db) auditor
+                  {:lipas-id lipas-id
+                   :audit {:summary {:status "changes-requested"
+                                     :feedback "Tarkenna"
+                                     :audited-content {:fi "Test summary"}}}})
+          ;; what the UI holds: the site from the index with the separately
+          ;; fetched audit merged in
+          client-copy (-> (core/get-sports-site2 (test-search) lipas-id)
+                          (assoc-in [:ptv :audit] audit))]
+
+      (testing "round-tripping the cached site saves its content and leaves the audit where it is"
+        (let [after (save! (-> client-copy
+                               (dissoc :search-meta)
+                               (assoc :name "Renamed")
+                               (assoc-in [:ptv :summary :fi] "Fixed summary")))]
+          (is (nil? (get-in after [:ptv :audit])))
+          (is (= "Renamed" (:name after)))
+          (is (= "Fixed summary" (get-in after [:ptv :summary :fi])))
+          (is (= audit (ptv-site-audit-db/get-current (test-db) lipas-id)))))
+
+      (testing "a forged audit in the body cannot replace the stored one"
+        (save! (assoc-in site [:ptv :audit] forged))
+        (is (= audit (ptv-site-audit-db/get-current (test-db) lipas-id)))))))
 
 (deftest ptv-audit-can-access-get-ptv-integration-candidates-test
   (testing "Users with :ptv/audit privilege can access get-ptv-integration-candidates"
@@ -647,6 +783,30 @@
       (is (= rink-channel (:service-channel-id body)))
       (is (contains? (set (map :lipas-id (:other-sites body))) rink-b)))))
 
+(deftest save-ptv-meta-rejects-invalid-batch-atomically-test
+  (testing "One invalid entry rejects the whole batch with 400 and writes nothing"
+    (let [admin (tu/gen-admin-user :db-component (test-db))
+          token (jwt/create-token admin)
+          {:keys [pool rink-a]} (seed-double-link-scenario! admin)
+          ptv-before (:ptv (core/get-sports-site (test-db) pool))
+          valid {:org-id ptv-org-id
+                 :sync-enabled false
+                 :service-ids []
+                 :service-channel-ids []
+                 :summary {:fi "Uusi tiivistelmä"}
+                 :description {:fi "Uusi kuvaus"}}
+          resp (test-app (-> (mock/request :post "/api/actions/save-ptv-meta")
+                             (mock/content-type "application/json")
+                             (mock/body (tu/->json {pool valid
+                                                    rink-a (assoc valid :summary {:fi (apply str (repeat 158 "x"))})}))
+                             (tu/token-header token)))
+          body (tu/safe-parse-json resp)]
+      (is (= 400 (:status resp)))
+      (is (= "invalid-ptv-meta" (:type body)))
+      (is (= #{(keyword (str rink-a))} (set (keys (:errors body)))))
+      (is (= ptv-before (:ptv (core/get-sports-site (test-db) pool)))
+          "the valid entry of a rejected batch is not written either"))))
+
 (deftest save-ptv-meta-allows-own-channel-test
   (testing "Re-saving meta for the site that already owns the channel is allowed (self excluded)"
     (let [admin (tu/gen-admin-user :db-component (test-db))
@@ -676,11 +836,12 @@
           source-id (str "lipas-" ptv-org-id "-700001-2026-01-01T00-00-00.000Z")
           texts {:summary {:fi "Kesäkäyttöinen urheilukenttä."}
                  :description {:fi "Limingan keskustan urheilukenttä."}}
-          audit {:timestamp "2026-01-03T00:00:00.000Z"
-                 :auditor-id "auditor-1"
-                 :summary {:status "changes-requested"
-                           :feedback "Tarkenna tekstiä"
-                           :audited-content {:fi "Kesäkäyttöinen urheilukenttä."}}}
+          ;; a pre-move revision still carrying its audit in the document
+          legacy-audit {:timestamp "2026-01-03T00:00:00.000Z"
+                        :auditor-id "auditor-1"
+                        :summary {:status "changes-requested"
+                                  :feedback "Tarkenna tekstiä"
+                                  :audited-content {:fi "Kesäkäyttöinen urheilukenttä."}}}
           ;; A published, synced site carrying the full lifecycle meta.
           site (core/upsert-sports-site!*
                  (test-db) admin
@@ -703,13 +864,16 @@
                                :previous-type-code 1210
                                :service-ids []
                                :service-channel-ids [channel]
-                               :audit audit})})
+                               :audit legacy-audit})})
           lipas-id (:lipas-id site)
           resp (test-app (-> (mock/request :post "/api/actions/save-ptv-meta")
                              (mock/content-type "application/json")
                              (mock/body (tu/->json {lipas-id (merge texts
                                                                     {:org-id ptv-org-id
                                                                      :sync-enabled false
+                                                                     ;; the UI sends its cached copy;
+                                                                     ;; it must not overwrite the stored one
+                                                                     :last-sync "2099-01-01T00:00:00.000Z"
                                                                      :service-ids []
                                                                      :service-channel-ids [channel]})}))
                              (tu/token-header token)))
@@ -721,10 +885,12 @@
       (is (= source-id (:source-id after)))
       (is (= "Published" (:publishing-status after)))
       (is (= 1210 (:previous-type-code after)))
+      (is (= "2026-01-02T00:00:00.000Z" (:last-sync after))
+          "last-sync is server-owned: a meta save keeps it")
       ;; channel link preserved (frozen in PTV, not unlinked)
       (is (= [channel] (:service-channel-ids after)))
-      ;; auditor's verdicts preserved (server-owned like the lifecycle keys)
-      (is (= audit (:audit after))))))
+      ;; audits live in ptv_site_audit now; a legacy in-document copy is not rebuilt
+      (is (nil? (:audit after))))))
 
 (deftest save-ptv-service-location-rejects-double-link-test
   (testing "Syncing a service-location to a channel another site owns is rejected with 409 (before any PTV call)"
@@ -752,7 +918,7 @@
       (is (= "double-link" (:type body)))
       (is (contains? (set (map :lipas-id (:other-sites body))) rink-b)))))
 
-;;; PTV Service audits (ptv_service table) ;;;
+;;; PTV Service audits (ptv_service_audit table, anchored to ptv_service revisions) ;;;
 
 (def ^:private svc-ptv-org-id "8f1c2a3b-1111-4abc-9def-000000000010")
 
@@ -792,6 +958,49 @@
                 (mock/body (tu/->json body))
                 (tu/token-header token))))
 
+(deftest backfill-missing-ptv-service-revisions-test
+  ;; Only a Lipas service with no revision at all is seeded: a fresh one
+  ;; over an existing lineage would take PTV's changes since Lipas's last
+  ;; write as Lipas's own, hiding them from the Palvelut tab's review.
+  (let [org (seed-service-org!)
+        had-id (str (java.util.UUID/randomUUID))
+        missing-id (str (java.util.UUID/randomUUID))
+        ptv-service (fn [id source-id name]
+                      {:id id
+                       :sourceId source-id
+                       :modified "2026-11-01T10:00:00"
+                       :serviceNames [{:type "Name" :language "fi" :value name}]
+                       :serviceDescriptions [{:type "Summary" :language "fi" :value (str name " PTV:ssä")}]})
+        services [(ptv-service had-id "lipas-had" "Pallokentät")
+                  (ptv-service missing-id "lipas-missing" "Uimahallit")
+                  (ptv-service (str (java.util.UUID/randomUUID)) nil "Kirjastopalvelut")]
+        backfill! (fn [& opts]
+                    (with-redefs [ptv-integration/get-org-services (fn [_ _] {:itemList services})]
+                      (apply ptv-core/backfill-missing-ptv-service-revisions!
+                             (test-db) (:lipas/ptv @test-system) opts)))
+        summary-of (fn [source-id]
+                     (get-in (ptv-service-db/get-current (test-db) (:id org) source-id)
+                             [:document :summary :fi]))]
+    (seed-service-rev! org {:source-id "lipas-had" :service-id had-id
+                            :summary {:fi "Lipaksen tiivistelmä"}})
+
+    (testing "a dry run lists the missing one and writes nothing"
+      (is (= [{:ptv-org-id svc-ptv-org-id :service-id missing-id
+               :source-id "lipas-missing" :name "Uimahallit"}]
+             (backfill! :dry-run? true)))
+      (is (nil? (ptv-service-db/get-current (test-db) (:id org) "lipas-missing"))))
+
+    (testing "another org's run leaves it be"
+      (is (= [] (backfill! :ptv-org-ids ["00000000-0000-0000-0000-000000000000"]))))
+
+    (testing "the run seeds only the missing one, from PTV"
+      (is (= ["lipas-missing"] (map :source-id (backfill!))))
+      (is (= "Uimahallit PTV:ssä" (summary-of "lipas-missing")))
+      (is (= "Lipaksen tiivistelmä" (summary-of "lipas-had")) "the existing base is kept"))
+
+    (testing "a second run has nothing to do"
+      (is (= [] (backfill!))))))
+
 (deftest save-ptv-service-audit-existing-revision-test
   (testing "Saves audit onto the latest existing ptv_service revision"
     (let [org (seed-service-org!)
@@ -799,7 +1008,7 @@
           token (jwt/create-token auditor)
           svc-id (str (java.util.UUID/randomUUID))
           source-id (str "lipas-" svc-ptv-org-id "-1300")
-          _ (seed-service-rev! org {:source-id source-id :service-id svc-id})
+          rev (seed-service-rev! org {:source-id source-id :service-id svc-id})
           audit-data {:status "approved" :feedback "Hyvä kuvaus"}
           resp (post-service-audit token {:org-id (str (:id org))
                                           :service-id svc-id
@@ -808,19 +1017,20 @@
                                                   :description audit-data
                                                   :user-instruction audit-data}})
           body (tu/safe-parse-json resp)
+          stored (first (ptv-service-audit-db/get-history (test-db) (:id org) source-id))
           current (ptv-service-db/get-current (test-db) (:id org) source-id)]
       (is (= 200 (:status resp)))
       (is (contains? body :timestamp))
       (is (= (str (:id auditor)) (:auditor-id body)))
       (is (= audit-data (:summary body)))
       (is (= audit-data (:user-instruction body)))
-      (is (= "approved" (get-in current [:document :audit :user-instruction :status])))
-      ;; Audit persisted onto a new revision
-      (is (= "approved" (get-in current [:document :audit :summary :status])))
-      ;; Previous revision's content carried into the audit revision
-      (is (= {:fi "Tiivistelmä"} (get-in current [:document :summary])))
-      ;; History keeps both revisions (seed + audit)
-      (is (= 2 (count (ptv-service-db/get-history (test-db) (:id org) source-id)))))))
+      ;; Audit stored in ptv_service_audit, anchored to the revision it was given on
+      (is (= body (:document stored)))
+      (is (= (:id rev) (:service-revision-id stored)))
+      (is (= (parse-uuid svc-id) (:service-id stored)))
+      ;; The ptv_service lineage is untouched: no audit revision appended
+      (is (= 1 (count (ptv-service-db/get-history (test-db) (:id org) source-id))))
+      (is (nil? (get-in current [:document :audit]))))))
 
 (deftest save-ptv-service-audit-lazy-initial-revision-test
   (testing "Creates the initial revision from a live PTV fetch when none exists"
@@ -843,14 +1053,19 @@
                                             :service-id svc-id
                                             :audit {:summary audit-data}}))
           body (tu/safe-parse-json resp)
-          current (ptv-service-db/get-current (test-db) (:id org) source-id)]
+          current (ptv-service-db/get-current (test-db) (:id org) source-id)
+          stored (first (ptv-service-audit-db/get-history (test-db) (:id org) source-id))]
       (is (= 200 (:status resp)))
       (is (= audit-data (:summary body)))
       (is (some? current))
       ;; Document extracted from the live PTV entity
       (is (= {:fi "Kuntosalit"} (get-in current [:document :name])))
       (is (= {:fi "Tiivistelmä"} (get-in current [:document :summary])))
-      (is (= "changes-requested" (get-in current [:document :audit :summary :status]))))))
+      ;; ...written by the same path as every other revision
+      (is (some? (get-in current [:document :last-sync])))
+      ;; ...and the audit anchored to that initial revision
+      (is (= "changes-requested" (get-in stored [:document :summary :status])))
+      (is (= (:id current) (:service-revision-id stored))))))
 
 (deftest save-ptv-service-audit-scoping-test
   (testing "An empty audit marks the service as part of the audit sample"
@@ -864,14 +1079,14 @@
                                           :service-id svc-id
                                           :audit {}})
           body (tu/safe-parse-json resp)
-          current (ptv-service-db/get-current (test-db) (:id org) source-id)]
+          stored (ptv-service-audit-db/get-current (test-db) (:id org) source-id)]
       (is (= 200 (:status resp)))
       (is (contains? body :timestamp))
       (is (= (str (:id auditor)) (:auditor-id body)))
       ;; No verdicts, just the scope stamp
       (is (nil? (:summary body)))
-      (is (some? (get-in current [:document :audit :timestamp])))
-      (is (nil? (get-in current [:document :audit :summary]))))))
+      (is (some? (:timestamp stored)))
+      (is (nil? (:summary stored))))))
 
 (deftest save-ptv-service-audit-snapshot-test
   (testing "Per-field :audited-content snapshots round-trip"
@@ -888,11 +1103,11 @@
                                           :service-id svc-id
                                           :audit audit})
           body (tu/safe-parse-json resp)
-          current (ptv-service-db/get-current (test-db) (:id org) source-id)]
+          stored (ptv-service-audit-db/get-current (test-db) (:id org) source-id)]
       (is (= 200 (:status resp)))
       (is (= {:fi "Tiivistelmä"} (get-in body [:summary :audited-content])))
       (is (= {:fi "Tiivistelmä"}
-             (get-in current [:document :audit :summary :audited-content]))))))
+             (get-in stored [:summary :audited-content]))))))
 
 (deftest save-ptv-service-audit-not-found-test
   (testing "Returns 404 when the org is unknown"
@@ -961,13 +1176,15 @@
           _ (post-service-audit token {:org-id (str (:id org))
                                        :service-id svc-id
                                        :audit {:summary {:status "changes-requested" :feedback "Toka"}}})
-          current (ptv-service-db/get-current (test-db) (:id org) source-id)]
-      (is (= "changes-requested" (get-in current [:document :audit :summary :status])))
-      (is (= "Toka" (get-in current [:document :audit :summary :feedback])))
-      (is (= 3 (count (ptv-service-db/get-history (test-db) (:id org) source-id)))))))
+          stored (ptv-service-audit-db/get-current (test-db) (:id org) source-id)]
+      (is (= "changes-requested" (get-in stored [:summary :status])))
+      (is (= "Toka" (get-in stored [:summary :feedback])))
+      (is (= 2 (count (ptv-service-audit-db/get-history (test-db) (:id org) source-id))))
+      ;; audits never append ptv_service revisions
+      (is (= 1 (count (ptv-service-db/get-history (test-db) (:id org) source-id)))))))
 
 (deftest fetch-ptv-service-audits-test
-  (testing "Returns stored service docs for the org to auditors"
+  (testing "Returns the org's current service audits to auditors — nothing for unaudited services"
     (let [org (seed-service-org!)
           auditor (tu/gen-ptv-auditor :db-component (test-db))
           token (jwt/create-token auditor)
@@ -977,13 +1194,53 @@
           resp (test-app (-> (mock/request :post "/api/actions/fetch-ptv-service-audits")
                              (mock/content-type "application/json")
                              (mock/body (tu/->json {:org-id (str (:id org))}))
+                             (tu/token-header token)))]
+      (is (= 200 (:status resp)))
+      (is (= [] (tu/safe-parse-json resp)))))
+
+  (testing "The current audit per service, keyed for the UI's merge"
+    (let [org (seed-service-org!)
+          auditor (tu/gen-ptv-auditor :db-component (test-db))
+          token (jwt/create-token auditor)
+          svc-id (str (java.util.UUID/randomUUID))
+          source-id (str "lipas-" svc-ptv-org-id "-1300")
+          _ (seed-service-rev! org {:source-id source-id :service-id svc-id})
+          audit (tu/safe-parse-json
+                  (post-service-audit token {:org-id (str (:id org))
+                                             :service-id svc-id
+                                             :audit {:summary {:status "approved" :feedback "Hyvä"}}}))
+          resp (test-app (-> (mock/request :post "/api/actions/fetch-ptv-service-audits")
+                             (mock/content-type "application/json")
+                             (mock/body (tu/->json {:org-id (str (:id org))}))
                              (tu/token-header token)))
           body (tu/safe-parse-json resp)]
       (is (= 200 (:status resp)))
-      (is (= 1 (count body)))
-      (is (= source-id (-> body first :source-id)))
-      (is (= svc-id (-> body first :service-id)))
-      (is (= "Kuvaus" (-> body first :document :description :fi)))))
+      (is (= [{:service-id svc-id :source-id source-id :audit audit}] body))))
+
+  (testing "An audit row without a service id is served under the lineage's current one"
+    (let [org (seed-service-org!)
+          auditor (tu/gen-ptv-auditor :db-component (test-db))
+          token (jwt/create-token auditor)
+          svc-id (str (java.util.UUID/randomUUID))
+          source-id (str "lipas-" svc-ptv-org-id "-1300")
+          rev (seed-service-rev! org {:source-id source-id :service-id svc-id})
+          audit {:timestamp "2026-07-01T00:00:00.000Z" :auditor-id (str (:id auditor))
+                 :summary {:status "approved" :feedback "" :audited-content {:fi "Tiivistelmä"}}}
+          _ (ptv-service-audit-db/insert-audit! (test-db)
+                                                {:org-id (:id org)
+                                                 :source-id source-id
+                                                 :service-id nil ; audited before the PTV UUID was recorded
+                                                 :service-revision-id (:id rev)
+                                                 :auditor-id (:id auditor)
+                                                 :event-date (:timestamp audit)
+                                                 :document audit})
+          resp (test-app (-> (mock/request :post "/api/actions/fetch-ptv-service-audits")
+                             (mock/content-type "application/json")
+                             (mock/body (tu/->json {:org-id (str (:id org))}))
+                             (tu/token-header token)))]
+      (is (= 200 (:status resp)))
+      (is (= [{:service-id svc-id :source-id source-id :audit audit}]
+             (tu/safe-parse-json resp)))))
 
   (testing "Regular users get 403"
     (let [org (seed-service-org!)
@@ -1021,8 +1278,8 @@
       (is (= {:fi "Tiivistelmä"} (get-in current [:document :summary])))
       (is (some? (get-in current [:document :last-sync]))))))
 
-(deftest save-ptv-service-carries-audit-forward-test
-  (testing "A content sync via save-ptv-service preserves the latest audit"
+(deftest save-ptv-service-keeps-audit-test
+  (testing "A content sync via save-ptv-service leaves the audit (stored apart) intact"
     (let [org (seed-service-org!)
           admin (tu/gen-admin-user :db-component (test-db))
           auditor (tu/gen-ptv-auditor :db-component (test-db))
@@ -1035,7 +1292,10 @@
                                  :audit {:summary {:status "changes-requested" :feedback "Korjaa"}}})
           _ (Thread/sleep 1100)
           _ (with-redefs [ptv-integration/update-service
-                          (fn [_ _ data] (assoc data :id svc-id))]
+                          (fn [_ _ data] (assoc data :id svc-id))
+                          ;; the sync reads the service it has a record of
+                          ptv-integration/get-service
+                          (fn [_ _ _] {:id svc-id :sourceId source-id})]
               (test-app (-> (mock/request :post "/api/actions/save-ptv-service")
                             (mock/content-type "application/json")
                             (mock/body (tu/->json {:org-id svc-ptv-org-id
@@ -1046,12 +1306,164 @@
                                                    :summary {:fi "Uusi tiivistelmä"}
                                                    :description {:fi "Uusi kuvaus"}}))
                             (tu/token-header (jwt/create-token admin)))))
-          current (ptv-service-db/get-current (test-db) (:id org) source-id)]
-      ;; Content updated by the sync...
+          current (ptv-service-db/get-current (test-db) (:id org) source-id)
+          stored (ptv-service-audit-db/get-current (test-db) (:id org) source-id)
+          served (ptv-core/get-ptv-service-audits (test-db) (:id org))]
+      ;; Content updated by the sync, no audit in the document...
       (is (= {:fi "Uusi tiivistelmä"} (get-in current [:document :summary])))
-      ;; ...but the audit survives
-      (is (= "changes-requested" (get-in current [:document :audit :summary :status])))
-      (is (= "Korjaa" (get-in current [:document :audit :summary :feedback]))))))
+      (is (nil? (get-in current [:document :audit])))
+      ;; ...the audit survives in its own table and is still served
+      (is (= "changes-requested" (get-in stored [:summary :status])))
+      (is (= "Korjaa" (get-in stored [:summary :feedback])))
+      (is (= [stored] (map :audit served))))))
+
+(deftest save-ptv-service-keeps-ptv-entries-without-service-id-test
+  ;; A sync of a LIPAS-created service that doesn't name its PTV id (the
+  ;; wizard, an older browser) still keeps what PTV has that LIPAS never
+  ;; writes: the id comes from LIPAS's own ptv_service record.
+  (let [_org (seed-service-org!)
+        admin (tu/gen-admin-user :db-component (test-db))
+        svc-id (str (java.util.UUID/randomUUID))
+        source-id (str "lipas-" svc-ptv-org-id "-1300")
+        live {:id svc-id
+              :sourceId source-id
+              :serviceNames [{:type "Name" :language "fi" :value "Pallokentät"}
+                             {:type "AlternativeName" :language "fi" :value "Kentät"}]
+              :serviceDescriptions [{:type "Summary" :language "fi" :value "Tiivistelmä"}
+                                    {:type "ChargeTypeAdditionalInfo" :language "fi" :value "Maksu 5 euroa"}]
+              :requirements [{:language "fi" :value "Ikäraja 15 vuotta"}]}
+        put (atom nil)
+        got (atom [])
+        sync! (fn []
+                (with-redefs [ptv-integration/get-service (fn [_ _ id] (swap! got conj id) live)
+                              ptv-integration/update-service (fn [_ _ data]
+                                                               (reset! put data)
+                                                               (assoc data :id svc-id))]
+                  (test-app (-> (mock/request :post "/api/actions/save-ptv-service")
+                                (mock/content-type "application/json")
+                                (mock/body (tu/->json {:org-id svc-ptv-org-id
+                                                       :city-codes [91]
+                                                       :source-id source-id
+                                                       :sub-category-id 1300
+                                                       :languages ["fi"]
+                                                       :summary {:fi "Uusi tiivistelmä"}
+                                                       :description {:fi "Uusi kuvaus"}}))
+                                (tu/token-header (jwt/create-token admin))))))]
+    (testing "a service LIPAS has no record of yet: nothing read, LIPAS's body alone"
+      (is (= 200 (:status (sync!))))
+      (is (empty? @got))
+      (is (not (contains? @put :requirements))))
+
+    (testing "once LIPAS has written it, its record names the service to build on"
+      (is (= 200 (:status (sync!))))
+      (is (= [svc-id] @got))
+      (is (= [{:language "fi" :value "Ikäraja 15 vuotta"}] (:requirements @put)))
+      (is (some #{{:type "AlternativeName" :language "fi" :value "Kentät"}} (:serviceNames @put)))
+      (is (some #{{:type "ChargeTypeAdditionalInfo" :language "fi" :value "Maksu 5 euroa"}}
+                (:serviceDescriptions @put)))
+      (is (some #{{:type "Summary" :language "fi" :value "Uusi tiivistelmä"}}
+                (:serviceDescriptions @put))))))
+
+(defn- take-ptv-service-version
+  "/actions/take-ptv-service-version with PTV answering `live` to a GET.
+   A write to PTV fails the test."
+  [token live body]
+  (with-redefs [ptv-integration/get-service (fn [_ _ _] live)
+                ptv-integration/update-service (fn [& _] (throw (ex-info "PTV written" {})))
+                ptv-integration/update-service-by-id (fn [& _] (throw (ex-info "PTV written" {})))]
+    (test-app (-> (mock/request :post "/api/actions/take-ptv-service-version")
+                  (mock/content-type "application/json")
+                  (mock/body (tu/->json body))
+                  (tu/token-header token)))))
+
+(deftest take-ptv-service-version-test
+  ;; Every change made in PTV taken as it is in the Palvelut tab's review:
+  ;; nothing to write, PTV's version is recorded as Lipas's
+  (let [org (seed-service-org!)
+        admin (tu/gen-admin-user :db-component (test-db))
+        token (jwt/create-token admin)
+        svc-id (str (java.util.UUID/randomUUID))
+        source-id (str "lipas-" svc-ptv-org-id "-1300")
+        _ (seed-service-rev! org {:source-id source-id :service-id svc-id})
+        modified "2026-11-01T10:00:00.123456"
+        live {:id svc-id
+              :sourceId source-id
+              :modified modified
+              :serviceNames [{:type "Name" :language "fi" :value "Pallokentät"}]
+              :serviceDescriptions [{:type "Summary" :language "fi" :value "PTV:ssä muutettu tiivistelmä"}
+                                    {:type "Description" :language "fi" :value "Kuvaus"}]
+              :languages ["fi"]
+              :publishingStatus "Published"}
+        revisions #(count (ptv-service-db/get-history (test-db) (:id org) source-id))]
+    (testing "refused when PTV changed the service after the review loaded it: nothing recorded"
+      (let [resp (take-ptv-service-version token live {:org-id svc-ptv-org-id
+                                                       :service-id svc-id
+                                                       :expected-modified "2026-10-31T09:00:00"})]
+        (is (= 409 (:status resp)))
+        (is (= "changed-in-ptv" (:type (tu/safe-parse-json resp))))
+        (is (= 1 (revisions)))))
+
+    (testing "PTV's version becomes Lipas's, read from PTV, without a write"
+      (let [resp (take-ptv-service-version token live {:org-id svc-ptv-org-id
+                                                       :service-id svc-id
+                                                       :expected-modified modified})
+            current (ptv-service-db/get-current (test-db) (:id org) source-id)
+            base (get (ptv-core/get-ptv-service-bases (test-db) svc-ptv-org-id) svc-id)]
+        (is (= 200 (:status resp)))
+        (is (= svc-id (:id (tu/safe-parse-json resp))))
+        (is (= 2 (revisions)))
+        (is (= {:fi "PTV:ssä muutettu tiivistelmä"} (get-in current [:document :summary])))
+        (testing "the review's next base: PTV's version, with its :modified"
+          (is (= {:fi "PTV:ssä muutettu tiivistelmä"} (:summary base)))
+          (is (= modified (:ptv-modified base)))
+          (is (true? (:read-from-ptv base)))
+          (is (not (ptv-review/service-changed-since-write? base modified))))))
+
+    (testing "refused for a service Lipas hasn't written"
+      (let [other (str (java.util.UUID/randomUUID))
+            resp (take-ptv-service-version token (assoc live :id other :sourceId nil)
+                                           {:org-id svc-ptv-org-id :service-id other})]
+        (is (= 409 (:status resp)))
+        (is (= "not-written" (:type (tu/safe-parse-json resp))))))
+
+    (testing "refused once another system maintains it"
+      (let [resp (take-ptv-service-version token (assoc live :sourceId "other-system-1")
+                                           {:org-id svc-ptv-org-id :service-id svc-id})]
+        (is (= 409 (:status resp)))
+        (is (= "source-id-in-use" (:type (tu/safe-parse-json resp))))
+        (is (= 2 (revisions)))))
+
+    (testing "only for a PTV manager of the org: not a regular user, nor an auditor"
+      (doseq [user [(tu/gen-user {:db? true :db-component (test-db) :admin? false})
+                    (tu/gen-ptv-auditor :db-component (test-db))]]
+        (is (= 403 (:status (take-ptv-service-version (jwt/create-token user) live
+                                                      {:org-id svc-ptv-org-id :service-id svc-id})))))
+      (is (= 2 (revisions))))))
+
+(deftest service-write-mirrors-ptv-modified-test
+  (testing "A write's revision carries PTV's :modified of it, the evidence of a later change in PTV"
+    (let [org (seed-service-org!)
+          admin (tu/gen-admin-user :db-component (test-db))
+          svc-id (str (java.util.UUID/randomUUID))
+          source-id (str "lipas-" svc-ptv-org-id "-1300")
+          resp (with-redefs [ptv-integration/update-service
+                             (fn [_ _ data] (assoc data :id svc-id :modified "2026-11-02T08:00:00.5"))]
+                 (test-app (-> (mock/request :post "/api/actions/save-ptv-service")
+                               (mock/content-type "application/json")
+                               (mock/body (tu/->json {:org-id svc-ptv-org-id
+                                                      :city-codes [91]
+                                                      :source-id source-id
+                                                      :sub-category-id 1300
+                                                      :languages ["fi"]
+                                                      :summary {:fi "Tiivistelmä"}
+                                                      :description {:fi "Kuvaus"}}))
+                               (tu/token-header (jwt/create-token admin)))))
+          base (get (ptv-core/get-ptv-service-bases (test-db) svc-ptv-org-id) svc-id)]
+      (is (= 200 (:status resp)))
+      (is (= "2026-11-02T08:00:00.5" (:ptv-modified base)))
+      (is (not (:read-from-ptv base)))
+      (is (some? (:last-sync base)))
+      (is (= (:id org) (:org-id (ptv-service-db/get-current (test-db) (:id org) source-id)))))))
 
 (comment
   (clojure.test/run-tests *ns*)

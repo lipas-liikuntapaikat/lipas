@@ -178,6 +178,15 @@
                       :on-change #()
                       :disabled true}]})
 
+     ;; Year of permanent closure: set by the removal dialog, read-only here
+     (when-let [year (:decommission-year display-data)]
+       {:label (tr :lipas.sports-site/decommission-year)
+        :value year
+        :form-field [text-fields/text-field
+                     {:value year
+                      :on-change #()
+                      :disabled true}]})
+
      ;; Status
      (when (allow-editing-status? tr display-data)
        {:label (tr :lipas.sports-site/status)
@@ -1178,12 +1187,17 @@
           :on-change #(==> [::events/select-delete-year %])}])
 
       ;; If this facility is integrated to PTV, a permanently-out / incorrect-data
-      ;; deletion also archives the PTV service-location. Surface it here, where
-      ;; the user is consciously marking the facility gone.
+      ;; deletion also archives the PTV service-location: at once when the user
+      ;; manages PTV for the site's municipality, otherwise once a PTV manager
+      ;; does it (D2). Surface it here, where the user is consciously marking
+      ;; the facility gone.
       (when (and (contains? #{"out-of-service-permanently" "incorrect-data"} status)
                  (ptv-data/is-sent-to-ptv? data))
         [:> Alert {:severity "info" :sx #js {:mt 2}}
-         (tr :ptv/delete-will-archive)])]]))
+         (tr (if (<== [:lipas.ui.user.subs/check-privilege
+                       {:city-code (-> data :location :city :city-code)} :ptv/manage])
+               :ptv/delete-will-archive
+               :ptv/delete-waits-for-archive))])]]))
 
 (defn site-view [{:keys [title on-close close-label bottom-actions lipas-id]}
                  & contents]
@@ -1257,7 +1271,7 @@
             :style {:min-width "120px"}
             :value @selected-segment
             :value-fn identity
-            :label-fn (fn [n] (str "Osa " (inc n)))
+            :label-fn (fn [n] (tr :sports-site.elevation-profile/segment (inc n)))
             :sort-fn identity
             :on-change (fn [i] (reset! selected-segment i))}]]
          [:> Grid {:item true}

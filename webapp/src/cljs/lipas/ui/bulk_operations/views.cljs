@@ -95,22 +95,19 @@
   (or (get bulk-fields/static-field-by-id field-id)
       (first (filter #(= field-id (:field-id %)) property-fields))))
 
-(def ^:private boolean-labels
-  {:fi {true "Kyllä" false "Ei"}
-   :se {true "Ja"    false "Nej"}
-   :en {true "Yes"   false "No"}})
-
 (defn- display-value
   "Human-readable value for the summary: enum codes resolved to their locale
-  label, booleans to localized yes/no, a cleared value shown as a dash."
-  [field value locale]
-  (cond
-    (blank-value? value)   "–"
-    (boolean? value)       (get-in boolean-labels [locale value] (str value))
-    (:opts field)          (if (sequential? value)
-                             (str/join ", " (map #(get-in field [:opts % locale] (str %)) value))
-                             (get-in field [:opts value locale] (str value)))
-    :else                  (str value)))
+  label, booleans to localized yes/no (same labels as the boolean input), a
+  cleared value shown as a dash."
+  [tr field value]
+  (let [locale (tr)]
+    (cond
+      (blank-value? value)   "–"
+      (boolean? value)       (tr (if value :confirm/yes :confirm/no))
+      (:opts field)          (if (sequential? value)
+                               (str/join ", " (map #(get-in field [:opts % locale] (str %)) value))
+                               (get-in field [:opts value locale] (str value)))
+      :else                  (str value))))
 
 (defn field-input
   "Render the value widget for a field, dispatched on `:type`."
@@ -438,15 +435,16 @@
 
 (defn- summary-fields-list
   "The armed fields with their human-readable target values."
-  [update-form selected-fields property-fields locale]
-  (into [:> List]
-        (for [fid selected-fields
-              :let [field (resolve-field fid property-fields)]
-              :when field]
-          [:> ListItem {:key (str fid)}
-           [:> ListItemText
-            {:primary (get-in field [:label locale])
-             :secondary (display-value field (get update-form fid) locale)}]])))
+  [tr update-form selected-fields property-fields]
+  (let [locale (tr)]
+    (into [:> List]
+          (for [fid selected-fields
+                :let [field (resolve-field fid property-fields)]
+                :when field]
+            [:> ListItem {:key (str fid)}
+             [:> ListItemText
+              {:primary (get-in field [:label locale])
+               :secondary (display-value tr field (get update-form fid))}]]))))
 
 (defn- summary-sites-list
   [sites]
@@ -463,8 +461,7 @@
         update-form     @(rf/subscribe [::subs/bulk-update-form])
         selected-fields @(rf/subscribe [::subs/selected-fields])
         property-fields @(rf/subscribe [::subs/common-property-fields])
-        editable-sites  @(rf/subscribe [::subs/editable-sites])
-        locale          (tr)]
+        editable-sites  @(rf/subscribe [::subs/editable-sites])]
     (if update-results
       ;; --- Results: the update has run ---
       (let [updated-site-ids (set (:updated-sites update-results))
@@ -475,7 +472,7 @@
 
          [:> Typography {:variant "h6" :sx {:mb 2}}
           (tr :lipas.bulk-operations/updated-fields)]
-         [summary-fields-list update-form selected-fields property-fields locale]
+         [summary-fields-list tr update-form selected-fields property-fields]
 
          [:> Typography {:variant "h6" :sx {:mt 3 :mb 2}}
           (str (tr :lipas.bulk-operations/updated-sites-list) " (" (:total-updated update-results) ")")]
@@ -506,7 +503,7 @@
 
          [:> Typography {:variant "h6" :sx {:mb 2}}
           (tr :lipas.bulk-operations/fields-to-update)]
-         [summary-fields-list update-form selected-fields property-fields locale]
+         [summary-fields-list tr update-form selected-fields property-fields]
 
          [:> Typography {:variant "h6" :sx {:mt 3 :mb 2}}
           (str (tr :lipas.bulk-operations/sites-to-update-list) " (" selected-count ")")]
@@ -550,7 +547,10 @@
      (when error
        [:> Grid {:item true :xs 12}
         [:> Alert {:severity "error"}
-         (str "Error: " (or (:status-text error) "Failed to load data"))]])
+         ;; status-text is "" over HTTP/2 → fall back to the localized text
+         (tr :lipas.bulk-operations/error
+             (or (not-empty (:status-text error))
+                 (tr :lipas.bulk-operations/load-failed)))]])
 
      ;; Stepper
      [:> Grid {:item true :xs 12}

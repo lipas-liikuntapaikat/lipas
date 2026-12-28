@@ -1,0 +1,9 @@
+[Unit]
+Description=Quarterly purge of the MapProxy tile cache
+
+[Timer]
+OnCalendar=*-01,04,07,10-01 01:00:00
+Unit=lipas-job@purge-mapproxy-cache.service
+
+[Install]
+WantedBy=timers.target

@@ -99,7 +99,8 @@
    {:label "Olympiakomitea" :href "https://www.olympiakomitea.fi/"}
    {:label "Sitowise" :href "https://www.sitowise.com/fi/teknologia-ja-design/tuoteratkaisut/routa-infran-kunnossapitojarjestelma"}
    {:label "Luontotori.fi" :href "https://luontotori.fi/"}
-   {:label "Trimble" :href "https://upa.trimble.com/fi-fi/tuotteet/julkishallinto"}])
+   {:label "Trimble" :href "https://upa.trimble.com/fi-fi/tuotteet/julkishallinto"}
+   {:label "Polkuopas" :href "https://polkuopas.fi"}])
 
 (defn ->logo [{:keys [img full-height?]}]
   [:> Grid {:item true :xs 12 :sm "auto" :md "auto" :lg "auto" :xl "auto"}
@@ -272,8 +273,7 @@
   (r/with-let [open? (r/atom false)
                email (r/atom nil)]
     (let [tr (<== [:lipas.ui.subs/translator])
-          user (<== [:lipas.ui.user.subs/user-data])
-          _ (when user (reset! email (:email user)))]
+          user (<== [:lipas.ui.user.subs/user-data])]
       [:<>
 
        ;; Signup modal
@@ -320,7 +320,11 @@
        ;; Signup btn
        [:> Button
         {:color "secondary"
-         :on-click #(reset! open? true)}
+         :on-click (fn []
+                     ;; Prefill from logged in user, if any. Must not be done
+                     ;; during render or every keystroke gets overwritten.
+                     (reset! email (:email user))
+                     (reset! open? true))}
         (tr :newsletter/subscribe)]])))
 
 (defn newsletter []
@@ -336,7 +340,7 @@
       (when (and (not newsletter-in-progress?)
                  (not (seq newsletter-data))
                  newsletter-error)
-        [:> Typography "Unable to retrieve newsletter."])
+        [:> Typography (tr :newsletter/fetch-failed)])
 
       (when (and (not newsletter-in-progress?) newsletter-data)
         (into
@@ -633,7 +637,7 @@
 
         ;; Newsletter
         (when (seq newsletter-data)
-          [grid-card {:xs 12 :md 12 :lg 8 :xl 8 :title "Uutiskirjeet"}
+          [grid-card {:xs 12 :md 12 :lg 8 :xl 8 :title (tr :newsletter/headline)}
            [newsletter]])
 
         ;; Known LIPAS users

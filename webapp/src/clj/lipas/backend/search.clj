@@ -4,30 +4,27 @@
     [clojure.string :as str]
     [lipas.data.prop-types :as prop-types]
     [qbits.spandex :as es]
-    [qbits.spandex.utils :as es-utils]))
+    [qbits.spandex.utils :as es-utils]
+    [taoensso.timbre :as log]))
 
 (def es-type "_doc") ; See https://bit.ly/2wslBqY
 
-(def max-result-window
-  "`index.max_result_window` for the sports-site index: the largest
-  `from + size` Elasticsearch will serve from a plain search.
-
-  ES defaults this to 10000. We raise it because the result table pages
-  through the whole corpus by page number (~57k active sites at the time of
-  writing), and `from + size` has to reach the last page. The frontend is
-  built around the same number: `lipas.ui.search.events/->es-search-body`
-  sends `:track_total_hits 60000` so the table's page count is exact all the
-  way out, and `lipas.backend.search-guard/max-from` caps untrusted paging
-  against this value.
-
-  Deep `from` paging makes every shard collect `from + size` hits in heap,
-  which is why ES caps it at all. The index has a single shard, so 60000 is
-  affordable — but the headroom over the corpus is only a few thousand
-  documents. Once it runs out the fix is `search_after` + a point-in-time,
-  not a bigger window."
-  60000)
-
 (def legacy-date-format "yyyy-MM-dd HH:mm:ss.SSS")
+
+(def max-result-window
+  "`index.max_result_window` per index: the largest `from + size` Elasticsearch
+  accepts for a plain (non-`search_after`) search. Anything above it is
+  rejected with an error, so paging callers — `lipas.backend.api.v2` and
+  `lipas.backend.api.v1.search` — have to check the requested page against this
+  rather than let ES turn a deep page into a 500. Kept here next to the index
+  settings that apply it, because the two must never drift apart.
+
+  The legacy index holds the same sports sites as `:sports-site` (49k and
+  growing), so it gets the same window: at ES's 10000 default most of the
+  corpus was simply unreachable through the V1 list route."
+  {:sports-site 60000
+   :legacy-sports-site 60000
+   :lois 50000})
 
 (defn create-cli
   [{:keys [hosts user password]}]
@@ -128,6 +125,7 @@
          :type.type-code {:type "integer"}  ; queried by V2 API filter
          :type.size-category {:type "keyword"}  ; ice halls have size category (small/competition/large)
          :construction-year {:type "integer"}  ; might be used for range queries
+         :decommission-year {:type "integer"}  ; decommissioned-sites stats
          :admin {:type "keyword"}  ; queried by V2 API filter
          :owner {:type "keyword"}  ; queried by V2 API filter
          ;; org-management ownership fields carried in the document (the
@@ -198,9 +196,11 @@
          :search-meta.location.city.name.fi (text-with-sort "fi")
          :search-meta.location.city.name.se (text-with-sort "sv")
          :search-meta.location.city.name.en (text-with-sort "en")
+         :search-meta.location.province.id {:type "integer"}
          :search-meta.location.province.name.fi text-with-keyword
          :search-meta.location.province.name.se text-with-keyword
          :search-meta.location.province.name.en text-with-keyword
+         :search-meta.location.avi-area.id {:type "integer"}
          :search-meta.location.avi-area.name.fi text-with-keyword
          :search-meta.location.avi-area.name.se text-with-keyword
          :search-meta.location.avi-area.name.en text-with-keyword
@@ -301,7 +301,7 @@
                               disabled-fields)]
 
     {:settings
-     {:max_result_window max-result-window
+     {:max_result_window (:sports-site max-result-window)
       :index {:mapping   {:total_fields {:limit total-fields-limit}}
               :analysis  folding-analysis}}
      :mappings
@@ -320,6 +320,20 @@
                  {:id         {:type "keyword"}
                   :doc-status {:type "keyword"}
                   :created-at {:type "date"}
+                  ;; PTV adoption dashboards aggregate over the revision history
+                  ;; (e.g. first :ptv revision per site). Unindexed, every such
+                  ;; query needs a _source runtime script over all revisions (~30s
+                  ;; on prod), so index the scalar integration fields. dynamic false
+                  ;; keeps the localized texts and audit in _source only.
+                  :ptv        {:dynamic false
+                               :properties
+                               {:org-id              {:type "keyword"}
+                                :sync-enabled        {:type "boolean"}
+                                :publishing-status   {:type "keyword"}
+                                :last-sync           {:type "date" :ignore_malformed true}
+                                :service-ids         {:type "keyword"}
+                                :service-channel-ids {:type "keyword"}
+                                :languages           {:type "keyword"}}}
                   :author     {:dynamic false
                                :properties
                                {:id          {:type "keyword"}
@@ -384,7 +398,7 @@
    :kb            kb-mapping
    :assistant     assistant-logs-mapping
    :lois          {:settings
-                   {:max_result_window 50000
+                   {:max_result_window (:lois max-result-window)
                     :index {:analysis folding-analysis}}
                    :mappings
                    {:date_detection false
@@ -395,7 +409,9 @@
                      :search-meta.location.geometries
                      {:type "geo_shape"}}}}
    :legacy-sports-site
-   {:mappings
+   {:settings
+    {:max_result_window (:legacy-sports-site max-result-window)}
+    :mappings
     {:date_detection false
      :properties
      {;; Raw GeoJSON kept in _source for API responses only. Must not be
@@ -446,6 +462,22 @@
                       :url    (es-utils/url [index])
                       :body   mappings}))
 
+(def added-sports-site-fields
+  "Fields added to the strict :sports-site (and :analytics) mapping after the
+  live indices were created. A strict index rejects every document carrying
+  an unmapped field, so until the next full reindex each save of such a
+  document would fail after its DB commit. ES does accept new fields on an
+  existing mapping: startup puts these onto existing indices
+  (`put-added-fields!`). Keep them identical to `generate-explicit-mapping`."
+  {:decommission-year {:type "integer"}})
+
+(defn put-added-fields!
+  "Adds `added-sports-site-fields` to the mapping of existing `index`."
+  [client index]
+  (es/request client {:method :put
+                      :url    (es-utils/url [index "_mapping"])
+                      :body   {:properties added-sports-site-fields}}))
+
 (defn delete-index!
   [client index]
   (es/request client {:method :delete
@@ -488,11 +520,14 @@
                              {:status (when (instance? clojure.lang.IExceptionInfo resp)
                                         (-> resp ex-data :status))}
                              resp)))
-           (->> resp
-                :body
-                :items
-                (map (comp :result second first))
-                frequencies)))))))
+           ;; ES rejects documents one by one (an invalid geo_shape, say) and
+           ;; still answers 200, so name them: the counts only say `nil`.
+           (let [items (map (comp second first) (-> resp :body :items))]
+             (doseq [{:keys [_id _index error]} items
+                     :when error]
+               (log/error "Elasticsearch rejected document" _id "in" _index "-"
+                          (:type error) (:reason error)))
+             (frequencies (map :result items)))))))))
 
 (defn bulk-index-sync!
   ([client data]
@@ -522,11 +557,20 @@
     (not-empty (keys (:body res)))))
 
 (defn swap-alias!
-  "Swaps alias to point to new-idx. Possible existing aliases will be removed."
+  "Swaps alias to point to new-idx. Possible existing aliases will be removed.
+
+  An index that has the alias's own name is deleted in the same atomic
+  request: Elasticsearch refuses an alias whose name an index already has.
+  On a new cluster the backend's startup creates such an index for every
+  configured name (see `:lipas/search`), so the first reindex would fail."
   [client {:keys [new-idx alias] :or {alias "sports_sites"}}]
   (let [old-idxs (current-idxs client {:alias alias})
-        actions  (-> (map #(hash-map :remove {:index % :alias alias}) old-idxs)
-                     (conj {:add {:index new-idx :alias alias}}))]
+        index-of-same-name? (and (empty? old-idxs) (index-exists? client alias))
+        actions  (cond-> (mapv #(hash-map :remove {:index % :alias alias}) old-idxs)
+                   index-of-same-name? (conj {:remove_index {:index alias}})
+                   :always (conj {:add {:index new-idx :alias alias}}))]
+    (when index-of-same-name?
+      (log/warn "Deleting index" alias "to make it an alias of" new-idx))
     (es/request client {:method :post
                         :url    (es-utils/url [:_aliases])
                         :body   {:actions actions}})

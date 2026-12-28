@@ -43,11 +43,14 @@
             [lipas.ui.admin.ai-workbench.views :as ai-workbench-views]
             [lipas.ui.admin.events :as events]
             [lipas.ui.admin.jobs.views :as jobs-views]
+            [lipas.ui.admin.org-access :as org-access]
+            [lipas.ui.admin.ptv-adoption.views :as ptv-adoption-views]
             [lipas.ui.admin.subs :as subs]
             [lipas.ui.components.autocompletes :as ac]
             [lipas.ui.components.buttons :as buttons]
             [lipas.ui.components.checkboxes :as checkboxes]
             [lipas.ui.components.dialogs :as dialogs]
+            [lipas.ui.components.email-change :as email-change]
             [lipas.ui.components.layouts :as layouts]
             [lipas.ui.components.selects :as selects]
             [lipas.ui.components.tables :as tables]
@@ -265,6 +268,15 @@
           [:> Icon {:sx #js{:mr 1}} "restore"]
           "Palauta"])
 
+       ;; Change email button (confirmed by the new address)
+       (when (and existing? (= "active" (:status user)))
+         [:> Button
+          {:variant "contained"
+           :color "secondary"
+           :on-click #(==> [::events/open-email-change-dialog])}
+          [:> Icon {:sx #js{:mr 1}} "alternate_email"]
+          (tr :lipas.user/change-email)])
+
        ;; Send magic link button
        [buttons/email-button
         {:label (tr :lipas.admin/magic-link)
@@ -292,6 +304,15 @@
      [:> Grid {:container true :spacing 1}
 
       [magic-link-dialog {:tr tr}]
+
+      [email-change/email-change-dialog
+       {:tr tr
+        :current-email (:email user)
+        :state (<== [::subs/email-change])
+        :help-text (tr :lipas.user/change-email-help-admin)
+        :on-change #(==> [::events/set-new-email %])
+        :on-submit #(==> [::events/request-email-change user %])
+        :on-close #(==> [::events/close-email-change-dialog])}]
 
       ;;; Contact info
       [layouts/card {:title (tr :lipas.user/contact-info)}
@@ -565,7 +586,8 @@
         [[:email (tr :lipas.user/email)]
          [:firstname (tr :lipas.user/firstname)]
          [:lastname (tr :lipas.user/lastname)]
-         [:roles (tr :lipas.user.permissions.roles/roles)]]
+         [:roles (tr :lipas.user.permissions.roles/roles)]
+         [:email-verified (tr :lipas.admin/email-verified)]]
         :sort-fn :email
         :items users
         :on-select #(==> [::events/set-user-to-edit %])}]]]))
@@ -1001,7 +1023,11 @@
          [:> Tab {:label "Jobs Monitoring"
                   :value "jobs"}]
          [:> Tab {:label "PTV AI Workbench"
-                  :value "ai-workbench"}]]]
+                  :value "ai-workbench"}]
+         [:> Tab {:label "PTV-käyttöönotto"
+                  :value "ptv-adoption"}]
+         [:> Tab {:label (tr :lipas.org/access-level-tab)
+                  :value "org-access"}]]]
 
        (case selected-tab
          :symbol
@@ -1021,6 +1047,12 @@
 
          :ai-workbench
          [ai-workbench-views/ai-workbench-tab]
+
+         :ptv-adoption
+         [ptv-adoption-views/ptv-adoption-tab]
+
+         :org-access
+         [org-access/org-access-tab]
 
          [:div "Missing view"])]]]))
 

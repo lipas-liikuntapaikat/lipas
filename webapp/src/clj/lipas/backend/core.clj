@@ -1,5 +1,7 @@
 (ns lipas.backend.core
-  (:require [buddy.hashers :as hashers]
+  (:require [buddy.core.codecs :as codecs]
+            [buddy.core.hash :as buddy-hash]
+            [buddy.hashers :as hashers]
             [cheshire.core :as json]
             [clojure.core.async :as async]
             [clojure.data.csv :as csv]
@@ -13,6 +15,7 @@
             [lipas.backend.api.v1.sports-place :as legacy-sports-place]
             [lipas.backend.api.v1.transform :as legacy-transform]
             [lipas.backend.db.db :as db]
+            [lipas.backend.db.sports-site :as sports-site-db]
             [lipas.backend.email :as email]
             [lipas.backend.geom-utils :refer [feature-coll->geom-coll]]
             [lipas.backend.gis :as gis]
@@ -97,15 +100,196 @@
          user (update-in user [:history :events] conj evt)]
      (db/update-user-history! db user))))
 
+(defn mark-email-verified-by-login!
+  "Records the first login of an account whose email was never verified.
+
+  After the email-verification migration, every unverified account was created
+  FOR its address — by an org invite or an admin magic link — with a random
+  password nobody knows (self-registration verifies before the row exists; the
+  admin endpoint strips any client-supplied password). The only ways in are
+  the emailed link or a password reset, both of which go through the inbox, so
+  a successful login proves the address.
+
+  Callers must not pass an impersonation session: that login is the admin's,
+  not the account owner's."
+  [db user]
+  (when (and (:id user) (nil? (:email-verified-via user)))
+    (db/mark-user-email-verified! db user "login")))
+
 (defn login! [db user]
+  (mark-email-verified-by-login! db user)
   (add-user-event! db user "login"))
 
-(defn register! [db emailer user]
-  (add-user! db user)
-  (email/send-register-notification! emailer
-                                     "lipasinfo@jyu.fi"
-                                     (dissoc user :password))
-  {:status "OK"})
+(defn- url-origin
+  "`scheme://host[:port]` of a URL that already passed the magic-link host
+  whitelist (lipas.schema.handler/magic-link-url?)."
+  [url]
+  (let [uri (java.net.URI. ^String url)]
+    (str (.getScheme uri) "://" (.getRawAuthority uri))))
+
+(defn request-registration!
+  "Self-registration, step 1: mail a link proving the requester reads `email`.
+
+  No account row is written. The link carries a signed, 24h email-verification
+  token (lipas.backend.jwt); the account is created only when the form it opens
+  is submitted (see `register!`). A mistyped address therefore leaves nothing
+  behind but a mail nobody reads.
+
+  An address that already has an account gets a \"you already have an account\"
+  mail instead. The caller sees the same 200 either way, so this is not an
+  account-existence oracle — same reasoning as `send-password-reset-link!`, and
+  likewise the address is kept out of the log."
+  [db emailer {:keys [email register-url lang]}]
+  (let [lang (keyword (or lang "fi"))]
+    (if (db/get-user-by-email db {:email email})
+      (let [origin (url-origin register-url)]
+        (email/send-registration-account-exists-email!
+          emailer email lang {:login-url (str origin "/kirjaudu")
+                              :reset-url (str origin "/passu-hukassa")})
+        (log/infof "Registration link requested for an address that already has an account"))
+      (let [token (jwt/create-email-verification-token email)]
+        (email/send-registration-link-email!
+          emailer email lang {:link        (str register-url "?token=" token)
+                              :valid-hours (quot jwt/email-verification-valid-seconds 3600)})
+        (log/infof "Registration link sent")))
+    {:status "OK"}))
+
+(defn register!
+  "Self-registration, step 2: create the account from the form the emailed link
+  opened. The email address comes from the verified token, never from the
+  request — which is what makes the account's `email_verified_via` true.
+
+  The account starts with no roles; a LIPAS admin grants them after reading the
+  notification sent to lipasinfo."
+  [db emailer {:keys [token username password user-data]}]
+  (let [email (or (jwt/unsign-email-verification-token token)
+                  (throw (ex-info "Invalid or expired registration link"
+                                  {:type :invalid-registration-token})))
+        user  {:email              email
+               :username           username
+               :password           password
+               :user-data          user-data
+               :email-verified-at  (java.sql.Timestamp/from (java.time.Instant/now))
+               :email-verified-via "registration"}]
+    (add-user! db user)
+    (email/send-register-notification! emailer "lipasinfo@jyu.fi" user)
+    {:status "OK"}))
+
+;;; Email change ;;;
+;;
+;; The stored address is a credential, not contact data: magic links, password
+;; reset, invites and permission mails all trust whoever reads it. So a change —
+;; self-service or admin — takes effect only when a link sent to the NEW address
+;; is opened. See docs/wip/email-change.md.
+
+(defn mask-email
+  "n***@example.fi: enough for the owner to recognise, not enough to learn."
+  [email]
+  (let [[local domain] (str/split (str email) #"@" 2)]
+    (str (subs local 0 (min 1 (count local))) "***@" domain)))
+
+(defn- address-taken?
+  "Whether another account already uses `email` as its email OR its username.
+  Invite-created accounts have username = email, so an address can be claimed
+  either way; both lookups compare case-insensitively."
+  [db email except-id]
+  (some (fn [u] (and u (not= (str (:id u)) (str except-id))))
+        [(db/get-user-by-email db {:email email})
+         (db/get-user-by-username db {:username email})]))
+
+(defn check-current-password!
+  "Re-authentication before a change that could hand the account to someone
+  else. Throws :invalid-password unless `password` matches `user`'s.
+
+  Accounts created by an org invite or an admin magic link have a random
+  password their owner never saw; they set one via password reset first, which
+  goes through the current inbox and so proves the same thing."
+  [user password]
+  (when-not (and (some? (:password user))
+                 (some? password)
+                 (hashers/check password (:password user)))
+    (throw (ex-info "Wrong password" {:type :invalid-password}))))
+
+(defn request-email-change!
+  "Email change, step 1: mail a confirmation link to `new-email`. Nothing
+  changes yet; the link carries a signed email-change token (lipas.backend.jwt)
+  and the change happens in `confirm-email-change!`.
+
+  `actor` is who asked: the user, or the admin (also an impersonating one).
+  `admin?` changes the wording and how a taken address is reported. An admin
+  gets 409 :email-conflict, since they can list every account anyway. A user
+  gets the same 200 either way, and the address's owner gets a note instead,
+  so self-service can't be used to find out which addresses have accounts."
+  [db emailer {:keys [user new-email confirm-url lang actor admin?]}]
+  (let [lang (keyword (or lang "fi"))]
+    (when (= (str/lower-case new-email) (str/lower-case (:email user)))
+      (throw (ex-info "The new address is the current one" {:type :same-email})))
+    (if (address-taken? db new-email (:id user))
+      (if admin?
+        (throw (ex-info "Email is already in use!" {:type :email-conflict}))
+        (do
+          (email/send-email-change-in-use-email! emailer new-email lang)
+          (log/infof "Email change requested to an address that already has an account")))
+      (let [token (jwt/create-email-change-token {:account-id (str (:id user))
+                                                  :old-email  (:email user)
+                                                  :new-email  new-email
+                                                  :by         (str (:id actor))
+                                                  :lang       (name lang)})]
+        (email/send-email-change-link-email!
+          emailer new-email lang
+          {:link        (str confirm-url "?token=" token)
+           :valid-hours (quot jwt/email-change-valid-seconds 3600)
+           :admin?      admin?})
+        ;; Ids only, no addresses: history outlives GDPR removal (see the
+        ;; scrub-impersonation-emails-from-history migration).
+        (add-user-event! db user "email-change-requested" {:by (str (:id actor))})))
+    {:status "OK"}))
+
+(defn confirm-email-change!
+  "Email change, step 2: apply the change the emailed link confirms.
+
+  The token names the account and the address it had when the change was
+  requested. The account must still have that address, which makes a link
+  single-use and lets a newer request supersede an older one without storing
+  anything. In one transaction:
+  - move the email, and the username too when it equalled the old address
+    (invite accounts), so the old address stops working as a login name;
+  - record `email_verified_via = 'change'`;
+  - revoke every token. Sessions carry the old email, and links already sent
+    to the old inbox (7-day magic links, reset links) must die with it.
+  Afterwards, the old address is told where the account went (masked)."
+  [db emailer token]
+  (let [{:keys [account-id old-email new-email by lang] :as claims}
+        (jwt/unsign-email-change-token token)
+        invalid! #(throw (ex-info "Invalid, expired or already used email change link"
+                                  {:type :invalid-email-change-token}))]
+    (when-not claims (invalid!))
+    (let [user (jdbc/with-db-transaction [tx db]
+                 (let [user (db/get-user-by-id tx {:id account-id})]
+                   (when-not (and user
+                                  (= "active" (:status user))
+                                  (= (str/lower-case (str (:email user)))
+                                     (str/lower-case (str old-email))))
+                     (invalid!))
+                   (when (address-taken? tx new-email (:id user))
+                     (throw (ex-info "Email is already in use!" {:type :email-conflict})))
+                   ;; The UPDATE re-checks the old address itself, so of two
+                   ;; links confirmed concurrently (both read the old address
+                   ;; above) only one can apply; the other matches no row.
+                   (when-not (= 1 (db/change-user-email! tx {:id        (:id user)
+                                                             :old-email old-email
+                                                             :email     new-email
+                                                             :username  (if (= (str/lower-case (str (:username user)))
+                                                                               (str/lower-case (str old-email)))
+                                                                          new-email
+                                                                          (:username user))}))
+                     (invalid!))
+                   (revocation/revoke! tx user)
+                   (add-user-event! tx user "email-changed" {:by by})
+                   user))]
+      (email/send-email-changed-notice! emailer (:email user) (keyword (or lang "fi"))
+                                        {:masked-email (mask-email new-email)})
+      {:status "OK"})))
 
 (defn publish-users-drafts! [db {:keys [id] :as user}]
   (let [drafts (->> (db/get-users-drafts db user)
@@ -141,8 +325,7 @@
 (def password-reset-valid-seconds
   "Life of a password-reset link: 24h.
 
-  A reset link is a full login token in an email: whoever holds it can take the
-  account over. Unlike a magic login or an invitation it is requested at a known
+  Whoever holds a reset link can take the account over. Unlike a magic login or an invitation it is requested at a known
   moment by someone sitting at the keyboard, so there is no reason for it to
   outlive the day, and 7 days of exposure in a mailbox bought nothing.
 
@@ -154,9 +337,9 @@
   "Builds a `url?token=<terse login token>` link and the copy figure that goes
   with it.
 
-  `valid-seconds` defaults to `magic-link-valid-seconds` (7 days) so the three
-  callers that want that span are untouched by omission. Password reset passes
-  `password-reset-valid-seconds`."
+  `valid-seconds` defaults to `magic-link-valid-seconds` (7 days). Password
+  reset doesn't use this: its link carries a password-reset token, which can't
+  log anyone in (see `send-password-reset-link!`)."
   [url user & {:keys [valid-seconds]
                :or {valid-seconds magic-link-valid-seconds}}]
   (let [token (jwt/create-token user :terse? true :valid-seconds valid-seconds)]
@@ -203,6 +386,13 @@
                      {:from old-status :to status})
     new-user))
 
+(defn- password-fingerprint
+  "A short digest of the account's password HASH, carried in a reset link so the
+  link dies with the password it was issued for. Not reversible into anything
+  useful: it is 64 bits of a SHA-256 of a bcrypt hash."
+  [user]
+  (-> (str (:password user)) buddy-hash/sha256 codecs/bytes->hex (subs 0 16)))
+
 (defn send-password-reset-link!
   "Mails a password-reset link, if `email` belongs to an account.
 
@@ -215,9 +405,12 @@
   address has an account\" rather than claiming a mail was sent."
   [db emailer {:keys [email reset-url]}]
   (if-let [user (db/get-user-by-email db {:email email})]
-    (let [params (create-magic-link reset-url user
-                                    :valid-seconds password-reset-valid-seconds)]
-      (email/send-reset-password-email! emailer email params)
+    (let [token (jwt/create-password-reset-token
+                  {:account-id           (str (:id user))
+                   :email                (:email user)
+                   :password-fingerprint (password-fingerprint user)}
+                  password-reset-valid-seconds)]
+      (email/send-reset-password-email! emailer email {:link (str reset-url "?token=" token)})
       (add-user-event! db user "password-reset-link-sent"))
     (log/infof "Password reset requested for an address with no account")))
 
@@ -234,22 +427,37 @@
   ;; into — otherwise a stolen token outlives the reset by up to 6h and the reset
   ;; achieves nothing against the case it exists for.
   ;;
-  ;; This cannot bounce the caller mid-flow, in either of the two ways this
-  ;; endpoint is reached:
-  ;;
-  ;; - reset link from email: the request is already past mw/auth, so it
-  ;;   completes; the frontend's very next step is to navigate to the login page
-  ;;   (see lipas.ui.forgot-password.events/reset-success), so the link's token
-  ;;   is never used again. A side benefit: the link becomes single-use.
-  ;; - a signed-in user changing their password from their profile: same page,
-  ;;   same navigate-to-login afterwards. Their session token dies here, which is
-  ;;   the intended behaviour for a password change, and the periodic
-  ;;   refresh-login turns it into a clean logout rather than a stuck UI.
+  ;; The caller holds a password-reset token, not a session, so revoking can't
+  ;; bounce it mid-flow; the frontend navigates to the login page next (see
+  ;; lipas.ui.forgot-password.events/reset-success).
   ;;
   ;; Ordering: after the password write, so a failed write leaves nothing
   ;; revoked, and before the event log, which is not authenticated.
   (revocation/revoke! db user)
   (add-user-event! db user "password-reset"))
+
+(defn reset-password-with-token!
+  "Sets a new password from an emailed reset link. The link's token is the only
+  credential accepted: a session can't change the password, or a stolen 6h token
+  would become permanent ownership of the account (set a password, which also
+  logs the owner out). Signed-in users change their password through the same
+  link, mailed to their own address.
+
+  The token names the account's address and password at issue time; both must
+  still match. So a link is single-use (the reset changes the password), an
+  older link dies when a newer one is used, and an email change voids links
+  sent to the old inbox."
+  [db token password]
+  (let [{:keys [account-id email] fingerprint :password-fingerprint :as claims}
+        (jwt/unsign-password-reset-token token)
+        user (when claims (db/get-user-by-id db {:id account-id}))]
+    (when-not (and user
+                   (= "active" (:status user))
+                   (= (str/lower-case (str (:email user))) (str/lower-case (str email)))
+                   (= (password-fingerprint user) fingerprint))
+      (throw (ex-info "Invalid, expired or already used password reset link"
+                      {:type :invalid-password-reset-token})))
+    (reset-password! db user password)))
 
 (def impersonation-token-valid-seconds 3600)
 
@@ -279,11 +487,17 @@
                      {:impersonator-id (str (:id admin))})
     (add-user-event! db admin "impersonated-user"
                      {:target-id (str (:id target))})
-    (merge (dissoc target :password)
-           {:token (jwt/create-token target
-                                     :valid-seconds impersonation-token-valid-seconds
-                                     :extra-claims {:impersonator impersonator})
-            :impersonator impersonator})))
+    ;; Same projection login and refresh apply (org/enrich-org-roles): org
+    ;; membership confers NO stored role, so a token minted from the raw
+    ;; account silently lacks :org/member and :org/manage. An impersonated org
+    ;; member would read as belonging to no organization at all — org endpoints
+    ;; 403, and the org UI does not render.
+    (let [target (org/enrich-org-roles db target)]
+      (merge (dissoc target :password)
+             {:token (jwt/create-token target
+                                       :valid-seconds impersonation-token-valid-seconds
+                                       :extra-claims {:impersonator impersonator})
+              :impersonator impersonator}))))
 
 ;;; Reminders ;;;
 
@@ -632,6 +846,19 @@
                              :lipas-id #{lipas-id}})]
         (db/update-user-permissions! db user)))))
 
+(defn- check-decommission-year
+  "`doc` (a site or a LOI) with :decommission-year only where it belongs.
+
+  A permanent closure must say which year the site was closed: 400 without
+  it. Any other status has no closure year, so a reactivated site drops it."
+  [doc]
+  (if (= db/closed-status (:status doc))
+    (if (some? (:decommission-year doc))
+      doc
+      (throw (ex-info "A permanent closure (out-of-service-permanently) requires :decommission-year"
+                      {:type :decommission-year-required})))
+    (dissoc doc :decommission-year)))
+
 (defn upsert-sports-site!
   ([db user sports-site]
    (upsert-sports-site! db user sports-site false))
@@ -649,7 +876,10 @@
          sports-site (if stored
                        (merge (select-keys stored [:owner-org-id :edit-grants])
                               sports-site)
-                       sports-site)]
+                       sports-site)
+         ;; The PTV audit is not part of the document (see
+         ;; lipas.backend.ptv.audit): drop whatever the client sent back.
+         sports-site (sports-site-db/strip-audit sports-site)]
      ;; 1. Content-edit permission. For an existing site the privilege must hold
      ;;    for BOTH the stored revision (a scoped editor can't touch sites
      ;;    outside their scope, and org-owned-site editors keep edit rights via
@@ -685,12 +915,13 @@
      (when (and lipas-id creating?)
        (check-sports-site-exists! db lipas-id))
      (check-owner-lock! db sports-site)
-     (let [resp (upsert-sports-site!* db user sports-site draft?)]
+     ;; After authorization, so an unauthorized save gets its 403 first.
+     (let [resp (upsert-sports-site!* db user (check-decommission-year sports-site) draft?)]
        (when creating?
          (ensure-permission! db user resp))
        resp))))
 
-(declare index! org-names)
+(declare index! index-context)
 
 (defn- set-site-edit-grants!
   "Append a site revision setting :edit-grants to `grants`, acting on behalf of
@@ -706,7 +937,7 @@
                        :edit-grants (vec (distinct (map str grants)))
                        :acting-org-id (some-> acting-org-id str))
         resp    (upsert-sports-site!* db user updated)]
-    (index! search resp false (org-names db))
+    (index! search resp false (index-context db))
     resp))
 
 (defn- check-edit-grant-authorized!
@@ -756,9 +987,10 @@
 (defn invite-org-member!
   "Org-admin invite (separate from the lipas-admin user-management plane). The
   assignment is hard-validated against the org's catalog BEFORE any side effect.
-  If the email has no account, one is created (active, random password) and the
-  invitee is emailed a magic login link. The member is added to the org document
-  with the (catalog-bounded) assignment. Never touches account.permissions.roles.
+  If the email has no account, one is created (active, random password, name
+  guessed from a firstname.lastname@ address) and the invitee is emailed a
+  magic login link. The member is added to the org document with the
+  (catalog-bounded) assignment. Never touches account.permissions.roles.
   Returns {:user-id .. :new-account? bool}."
   [db emailer org-id {:keys [email] :as assignment} author-id login-url]
   (let [org (org/get-org db org-id)]
@@ -776,7 +1008,11 @@
                          :email  email
                          :org-id (str org-id)})))
       (let [new?     (nil? existing)
-            _        (when new? (add-user! db {:email email :username email}))
+            ;; Guess a name so the new account isn't nameless ("??" avatar);
+            ;; nil for addresses that aren't firstname.lastname@.
+            _        (when new? (add-user! db {:email     email
+                                               :username  email
+                                               :user-data (or (utils/guess-names-from-email email) {})}))
             user     (or existing (db/get-user-by-email db {:email email}))
             org-name (:name org)]
         (org/add-member! db org-id (:id user) assignment author-id)
@@ -847,9 +1083,15 @@
 (defmulti fix-geoms feature-type)
 (defmethod fix-geoms :default [sports-site] sports-site)
 (defmethod fix-geoms "Polygon" [sports-site]
-  (update-in sports-site [:location :geometries]
-             (comp gis/repair-self-intersecting-polygon
-                   gis/dedupe-polygon-coords)))
+  (let [fixed (update-in sports-site [:location :geometries]
+                         (comp gis/repair-self-intersecting-polygon
+                               gis/drop-degenerate-polygons
+                               gis/dedupe-polygon-coords))]
+    (when (empty? (get-in fixed [:location :geometries :features]))
+      (throw (ex-info (str "No polygon of lipas-id " (:lipas-id sports-site)
+                           " encloses any area, so it can't be indexed")
+                      {:lipas-id (:lipas-id sports-site)})))
+    fixed))
 
 (defn compute-renovations
   "Materializes :renovations from legacy :renovation-years entries. For
@@ -896,14 +1138,23 @@
   [db]
   (into {} (map (juxt (comp str :id) :name)) (org/all-orgs db)))
 
+(defn index-context
+  "Data denormalized into every indexed site document, resolved once per
+   (re)index batch — see `enrich*`. Pass it whenever a db handle is in
+   scope; without it the doc lacks the owner org's name (UUID shown until
+   the next full reindex)."
+  [db]
+  {:org-name-by-id (org-names db)})
+
 (defn enrich*
   "Enriches sports-site map with :search-meta key where we add data that
-  is useful for searching. `org-name-by-id` ({org-id-str → name}, see
-  `org-names`) resolves the owner org's display name; without it the
-  indexed doc simply lacks :search-meta :owner-org-name (FE falls back to
-  the UUID) until the next full reindex."
+  is useful for searching. `ctx` (see `index-context`) carries the owner
+  org names, resolved into :search-meta :owner-org-name; without it the
+  indexed doc simply lacks :owner-org-name until the next full reindex.
+  PTV audits are not indexed: the PTV views join them at read time (see
+  lipas.backend.ptv.audit), so a legacy in-document copy is dropped here."
   ([sports-site] (enrich* sports-site nil))
-  ([sports-site org-name-by-id]
+  ([sports-site {:keys [org-name-by-id] :as _ctx}]
    (let [sports-site (fix-geoms sports-site)
          fcoll (-> sports-site :location :geometries)
          geom (-> fcoll :features first :geometry)
@@ -925,8 +1176,10 @@
                       "Polygon" (-> geom2 :coordinates last last))
 
          city-code (-> sports-site :location :city :city-code)
-         province (-> city-code cities :province-id cities/provinces)
-         avi-area (-> city-code cities :avi-id cities/avi-areas)
+         province-id (-> city-code cities :province-id)
+         avi-id (-> city-code cities :avi-id)
+         province (cities/provinces province-id)
+         avi-area (cities/avi-areas avi-id)
 
          type-code (-> sports-site :type :type-code)
          main-category (-> type-code types :main-category types/main-categories)
@@ -981,8 +1234,9 @@
                        :wgs84-end end-coords
                        :geometries (feature-coll->geom-coll (gis/strip-z-fcoll fcoll))
                        :city {:name (-> city-code cities :name)}
-                       :province {:name (:name province)}
-                       :avi-area {:name (:name avi-area)}
+                       ;; Ids are aggregated on by the sports stats grouping
+                       :province {:id province-id :name (:name province)}
+                       :avi-area {:id avi-id :name (:name avi-area)}
                        :simple-geoms (gis/simplify-safe fcoll)}
                       :type
                       {:name (-> type-code types :name)
@@ -992,7 +1246,9 @@
                       :fields
                       {:field-types field-types}
                       :activities activity-keys}]
-     (assoc sports-site :search-meta search-meta))))
+     (-> sports-site
+         (assoc :search-meta search-meta)
+         sports-site-db/strip-audit))))
 
 #_(defn enrich-ice-stadium [{:keys [envelope building] :as ice-stadium}]
     (let [smaterial (-> envelope :base-floor-structure)
@@ -1012,32 +1268,32 @@
 
 (defn enrich-cycling-route
   ([sports-site] (enrich-cycling-route sports-site nil))
-  ([sports-site org-name-by-id]
+  ([sports-site ctx]
    (-> sports-site
        (update-in [:location :geometries] gis/sequence-features)
-       (enrich* org-name-by-id))))
+       (enrich* ctx))))
 
 (defmulti enrich (fn [sports-site & _] (-> sports-site :type :type-code)))
-(defmethod enrich :default [sports-site & [org-name-by-id]]
-  (enrich* sports-site org-name-by-id))
-(defmethod enrich 4412 [sports-site & [org-name-by-id]]
-  (enrich-cycling-route sports-site org-name-by-id))
+(defmethod enrich :default [sports-site & [ctx]]
+  (enrich* sports-site ctx))
+(defmethod enrich 4412 [sports-site & [ctx]]
+  (enrich-cycling-route sports-site ctx))
 #_(defmethod enrich 2510 [sports-site] (enrich-ice-stadium sports-site))
 #_(defmethod enrich 2520 [sports-site] (enrich-ice-stadium sports-site))
 #_(defmethod enrich 3110 [sports-site] (enrich-swimming-pool sports-site))
 #_(defmethod enrich 3130 [sports-site] (enrich-swimming-pool sports-site))
 
 (defn index!
-  "`org-name-by-id` (see `org-names`) denormalizes the owner org's name into
-  :search-meta — pass it whenever a db handle is in scope; without it the doc
-  is indexed without :owner-org-name (UUID shown until the next reindex)."
+  "`ctx` (see `index-context`) denormalizes the owner org's name into the
+  doc — pass it whenever a db handle is in scope; without it the doc is
+  indexed without :owner-org-name (UUID shown until the next reindex)."
   ([search sports-site]
    (index! search sports-site false))
   ([search sports-site sync?]
    (index! search sports-site sync? nil))
-  ([{:keys [indices client]} sports-site sync? org-name-by-id]
+  ([{:keys [indices client]} sports-site sync? ctx]
    (let [idx-name (get-in indices [:sports-site :search])
-         data (enrich sports-site org-name-by-id)]
+         data (enrich sports-site ctx)]
      (search/index! client idx-name :lipas-id data sync?))))
 
 (defn index-legacy-sports-place!
@@ -1162,6 +1418,70 @@
           uid [(assoc org :members [{:user-id uid :roles [(name template-key)]}])])
         roles/conform-roles)))
 
+(defn site-pii-tier
+  "How much of another person's identity this viewer may see on a given site.
+
+  The org-management PII rule (PM + LIPAS, 2026-09-07): org admins and LIPAS
+  admins see full email addresses; plain org members see them masked. \"Org\"
+  here means an org tied to THIS site — its owner org or an org it has granted
+  edit to — which is exactly the `:org-id` set `roles/site-roles-context`
+  builds, matched by the usual set-intersection.
+
+  - `:full`   `:users/manage` (LIPAS admin), or `:org/manage` on a related org
+  - `:masked` `:org/member` on a related org, or anyone who can edit the site
+              themselves. \"Masked\" is per-subject, not blanket — see
+              `pii-renderer`: co-members of the viewer's own org stay in full,
+              because the Jäsenet tab already shows the viewer those exact
+              addresses. The second clause is deliberate: a site can be
+              editable through a role-template catalog or a legacy direct
+              permission WITHOUT having an owner org at all (owner-org-id nil,
+              no grants), and such sites do show up in the Kohteet tab. Without
+              it those rows would silently lose every person entry for the very
+              people maintaining them.
+  - `:none`   everyone else. These endpoints are `:require-privilege nil`, so
+              this covers any authenticated LIPAS user asking about any site;
+              they are outside the PM rule and get the most conservative
+              treatment each surface can offer."
+  [user site]
+  (let [rc      (roles/site-roles-context site)
+        org-ids (:org-id rc)
+        in-org? (fn [privilege]
+                  (and (seq org-ids)
+                       (roles/check-privilege user {:org-id org-ids} privilege)))]
+    (cond
+      (roles/check-privilege user {} :users/manage)       :full
+      (in-org? :org/manage)                               :full
+      (in-org? :org/member)                               :masked
+      (roles/check-privilege user rc :site/create-edit)    :masked
+      :else                                               :none)))
+
+(defn pii-renderer
+  "Returns `(fn [subject-id email] -> string|nil)` rendering ONE person at the
+  viewer's tier.
+
+  At `:masked`, the viewer themselves and anyone sharing one of `org-ids` with
+  them are still shown in full: the viewer already sees those exact addresses
+  unmasked in that org's Jäsenet tab, so masking them here would make the same
+  colleague look different in two tabs while protecting nothing. Outsiders —
+  typically the legacy direct editors, who are usually in no org at all — stay
+  masked.
+
+  `org-ids` is the SITE's orgs (owner + grantees), never every org the viewer
+  happens to belong to: sharing an unrelated org with someone must not unmask
+  them on a site neither org is connected to.
+
+  The co-member lookup costs one query and runs ONLY at the `:masked` tier."
+  [db viewer tier org-ids]
+  (if (= :masked tier)
+    (let [co-members (org/co-member-ids db (:id viewer) org-ids)
+          self       (str (:id viewer))]
+      (fn [subject-id email]
+        (if (or (= self (str subject-id))
+                (contains? co-members (str subject-id)))
+          email
+          (org/mask-email email))))
+    (fn [_subject-id email] (org/apply-pii-tier tier email))))
+
 (defn site-editors
   "\"Who can edit site Z\" (Q2, design-spec §6): owner org + grantee orgs (off
   the site document) ∪ orgs whose role-template catalog grants editing on this
@@ -1170,9 +1490,20 @@
   roles/check-privilege in this site's context (F16) — so catalog
   city/type/site-manager grants are found, and city/type-scoped templates
   are only listed for matching sites. Legacy direct-user scan is the honest
-  unindexed caveat — deferred."
-  [db lipas-id]
+  unindexed caveat — deferred.
+
+  Person entries (the two legacy-user lists) are rendered at `viewer`'s
+  `site-pii-tier`, per subject via `pii-renderer`: full email, masked email
+  (except the viewer's own co-members, who stay full), or dropped entirely. `:username`
+  is NOT returned any more — it is an email address for ~25% of accounts, so
+  shipping it alongside a masked `:email` would have handed back the very
+  identifier the mask removes. Org entries are organisation names, not personal
+  data, and are unaffected."
+  [db lipas-id viewer]
   (let [site         (get-sports-site db lipas-id)
+        pii          (site-pii-tier viewer site)
+        render       (pii-renderer db viewer pii
+                                   (:org-id (roles/site-roles-context site)))
         owner-org-id (some-> site :owner-org-id str)
         grant-ids    (->> (:edit-grants site) (map str) set)
         orgs         (orgs-relevant-to-site db (cons owner-org-id grant-ids))
@@ -1216,16 +1547,18 @@
                                      :lipas-id   (:lipas-id rc)
                                      :activities (:activity rc)})
                                (remove (fn [u] (roles/check-role u :admin))))
+        person       (fn [u] (when-let [e (render (:id u) (:email u))]
+                               {:email e}))
         legacy-users (->> legacy-candidates
                           (filter (fn [u] (roles/check-privilege u rc :site/create-edit)))
-                          (mapv (fn [u] {:email (:email u) :username (:username u)})))
+                          (into [] (keep person)))
         ;; Direct activity-only users: may edit the site's UTP data but not the
         ;; site itself — listed separately so the drawer tags them with the
         ;; same Aktiviteetti label as activity-editor orgs.
         legacy-activity-users (->> legacy-candidates
                                    (remove (fn [u] (roles/check-privilege u rc :site/create-edit)))
                                    (filter (fn [u] (roles/check-privilege u rc :activity/edit)))
-                                   (mapv (fn [u] {:email (:email u) :username (:username u)})))]
+                                   (into [] (keep person)))]
     {:owner-org             owner-org
      :grantee-orgs          (vec grantee-orgs)
      :catalog-editor-orgs   (vec catalog-editor-orgs)
@@ -1238,31 +1571,44 @@
   Reads only event-date/author-id/status — no documents — so it stays light
   even for long-lived sites.
 
-  Two payload modes, branched on `:emails?` (the route gates it on
-  :users/manage), so the FE can branch on which key is present:
-  - :emails? true  → rows {:event-date :status :author} where :author is the
-    editor's email (lipas-admin person view)
-  - otherwise      → rows {:event-date :status :author-role} where
-    :author-role ∈ \"admin\"/\"municipality\"/\"organization\"/\"other\" — a
-    coarse role label, NO person identifier (GDPR, F38; supersedes the F5
-    username mode for this endpoint). The label reflects the author's CURRENT
-    permissions/org membership, not role-at-edit-time (not stored)."
-  ([db lipas-id] (site-edit-history db lipas-id {}))
-  ([db lipas-id {:keys [emails?]}]
-   (let [rows       (db/get-sports-site-edit-history db lipas-id)
+  Three payload modes, branched on `viewer`'s `site-pii-tier`, so the FE can
+  branch on which key is present:
+  - `:full`   → rows {:event-date :status :author} where :author is the
+    editor's email. LIPAS admins and org admins of a related org.
+  - `:masked` → the same {:author} shape, masked (`org/mask-email`) — except
+    when the author shares an org with the viewer, who then sees them in full
+    (`pii-renderer`). Plain org members and other editors of the site (PM rule,
+    2026-09-07).
+  - `:none`   → rows {:event-date :status :author-role} where :author-role ∈
+    \"admin\"/\"municipality\"/\"organization\"/\"other\" — a coarse role label, NO
+    person identifier (GDPR, F38; supersedes the F5 username mode). This route
+    is `:require-privilege nil`, so an authenticated user with no relationship
+    to the site still learns nothing about individuals. The label reflects the
+    author's CURRENT permissions/org membership, not role-at-edit-time (not
+    stored).
+
+  Needs the site document (one extra read) only to resolve the viewer's tier;
+  the history rows themselves still carry no documents."
+  ([db lipas-id] (site-edit-history db lipas-id nil))
+  ([db lipas-id viewer]
+   (let [site       (get-sports-site db lipas-id)
+         pii        (site-pii-tier viewer site)
+         rows       (db/get-sports-site-edit-history db lipas-id)
          author-ids (map :author_id rows)]
-     (if emails?
-       (let [names (org/resolve-account-names db author-ids true)]
-         (mapv (fn [r]
-                 {:event-date (str (:event_date r))
-                  :status     (:status r)
-                  :author     (get names (str (:author_id r)))})
-               rows))
+     (if (= :none pii)
        (let [labels (org/resolve-author-role-labels db author-ids)]
          (mapv (fn [r]
                  {:event-date  (str (:event_date r))
                   :status      (:status r)
                   :author-role (get labels (str (:author_id r)) "other")})
+               rows))
+       (let [names  (org/resolve-account-names db author-ids true)
+             render (pii-renderer db viewer pii
+                                  (:org-id (roles/site-roles-context site)))]
+         (mapv (fn [r]
+                 {:event-date (str (:event_date r))
+                  :status     (:status r)
+                  :author     (render (:author_id r) (get names (str (:author_id r))))})
                rows))))))
 
 (defn search-fields
@@ -1328,8 +1674,113 @@
       (log/error e "Failed to enqueue background jobs after save"
                  {:lipas-id (:lipas-id resp)}))))
 
+(defn ptv-sync-by?
+  "Whether `user`'s save of `site` (a saved revision) writes to PTV: the
+  save would sync or archive it (ptv-data/save-syncs?) and the user manages
+  PTV for the site's municipality (D2). An editor without PTV rights saves
+  to Lipas only; the PTV tool then lists the site as ready to sync, or as
+  waiting to be archived, for a PTV manager."
+  [user site]
+  (and (ptv-data/save-syncs? site)
+       (roles/check-privilege user {:city-code (get-in site [:location :city :city-code])}
+                              :ptv/manage)))
+
+(defn get-ptv-language-usage
+  "LIPAS language code -> how many of the PTV org's published service
+  locations are in it: what removing the language from the org's PTV config
+  deletes from PTV on their next syncs."
+  [db ptv-org-id]
+  (db/get-ptv-language-usage db ptv-org-id))
+
+(defn- ptv-orgs
+  "Every LIPAS org with a PTV config."
+  [db]
+  (filterv #(get-in % [:ptv-data :org-id]) (org/all-orgs db)))
+
+(defn- keep-server-owned-ptv
+  "`sports-site` with the `ptv-data/server-owned-ptv-keys` taken from `prev`
+  (dropped when `prev` has none), whatever the client sent."
+  [prev sports-site]
+  (if (:ptv sports-site)
+    (update sports-site :ptv
+            #(merge (apply dissoc % ptv-data/server-owned-ptv-keys)
+                    (select-keys (:ptv prev) ptv-data/server-owned-ptv-keys)))
+    sports-site))
+
+(defn check-ptv-save!
+  "Hard gate for the `:ptv` part of a user-facing site save. Returns the site
+  to persist (org-id filled in when it can be derived) or throws.
+
+  The client's `:ptv` is not trusted:
+  - Changing PTV settings (see `ptv-data/ptv-edited?`) needs :ptv/manage for
+    the site's city. Untouched `:ptv` passes through, so ordinary editors can
+    keep saving integrated sites (which re-syncs them, as before).
+  - The org-id must be the site's persisted one or the org whose PTV config
+    covers the site — never an arbitrary org that LIPAS would then write to
+    with its own PTV credentials.
+  - The PTV sync's own record (`ptv-data/server-owned-ptv-keys`: publishing
+    status, last sync, PTV ids, error) always comes from `prev`.
+  - A PTV edit that leaves sync on must leave the site syncable
+    (`ptv-data/sync-blockers`), otherwise it's rejected. An untouched-but-
+    unsyncable `:ptv` doesn't block unrelated edits; `sync-ptv!` stores a
+    visible error on the site instead."
+  [db user prev sports-site draft?]
+  (if-not (or (:ptv sports-site) (:ptv prev))
+    sports-site
+    (let [sports-site (keep-server-owned-ptv prev sports-site)
+          edited? (ptv-data/ptv-edited? prev sports-site)
+          city-code (get-in sports-site [:location :city :city-code])
+          orgs (delay (ptv-orgs db))
+          derived-org-id (delay (ptv-data/resolve-org-id
+                                  (update sports-site :ptv dissoc :org-id) @orgs))
+          site (if (and edited?
+                        (get-in sports-site [:ptv :sync-enabled])
+                        (str/blank? (get-in sports-site [:ptv :org-id]))
+                        @derived-org-id)
+                 (assoc-in sports-site [:ptv :org-id] @derived-org-id)
+                 sports-site)
+          org-id (get-in site [:ptv :org-id])]
+      (when (and edited?
+                 (not (roles/check-privilege user {:city-code city-code} :ptv/manage)))
+        (throw (ex-info "Changing PTV settings requires PTV rights for the site's municipality"
+                        {:type :no-permission})))
+      (when (and edited?
+                 (not (str/blank? org-id))
+                 (not= org-id (get-in prev [:ptv :org-id]))
+                 (not= org-id @derived-org-id))
+        (throw (ex-info "PTV org doesn't match the site's municipality"
+                        {:type :ptv-org-mismatch
+                         :org-id org-id})))
+      (when (and edited? (not draft?))
+        (when-let [blockers (not-empty (ptv-data/sync-blockers site))]
+          (throw (ex-info "PTV sync is enabled but the site can't be synced"
+                          {:type :ptv-sync-blocked
+                           :blockers (vec (sort blockers))}))))
+      site)))
+
 ;; TODO refactor upsert-sports-site!, upsert-sports-site!* and
 ;; save-sports-site! to form more sensible API.
+(defn- clamp-future-event-date
+  "`sports-site` with an `:event-date` in the future (per the server clock)
+  replaced by now. The browser dates a user's revision, the server dates the
+  PTV sync's revision written right after it, and the newest revision is the
+  current one. A browser clock running ahead therefore made the user's own,
+  pre-sync revision win over the sync's result (in prod: sites archived in
+  PTV whose current revision still said Published, re-marked incorrect-data
+  by the since-removed invalidation rule of db/upsert-sports-site!).
+  Backdating is untouched."
+  [sports-site]
+  (let [event-date (:event-date sports-site)
+        submitted (try (some-> event-date java.time.Instant/parse)
+                       (catch Exception _ nil))
+        now (java.time.Instant/now)]
+    (if (and submitted (.isAfter submitted now))
+      (do (log/infof "Clamped future event-date of site %s by %d ms (client clock ahead)"
+                     (:lipas-id sports-site)
+                     (- (.toEpochMilli submitted) (.toEpochMilli now)))
+          (assoc sports-site :event-date (utils/timestamp)))
+      sports-site)))
+
 (defn save-sports-site!
   "Saves sports-site to db and search and appends it to outbound
   integrations queue."
@@ -1341,7 +1792,12 @@
    ;; approve! — they call upsert-sports-site!* directly). This fn serves the
    ;; user-facing save endpoint, so strip it here to keep the audit column
    ;; unforgeable via POST /sports-sites (the save schema is :closed false).
-   (let [sports-site (dissoc sports-site :acting-org-id)
+   (let [;; what the user's PTV review was made against, for refusing a sync
+         ;; over a change made in PTV since (see ptv core); not stored
+         reviewed (:reviewed sports-site)
+         sports-site (-> sports-site
+                         (dissoc :acting-org-id :reviewed)
+                         clamp-future-event-date)
 
          ;; Phase 1: All DB operations inside the transaction.
          ;; ES indexing is deliberately outside the transaction so that
@@ -1353,6 +1809,7 @@
                  ;; for diffing which background jobs the edit requires
                  prev (when-let [lipas-id (:lipas-id sports-site)]
                         (get-sports-site tx lipas-id))
+                 sports-site (check-ptv-save! tx user prev sports-site draft?)
                  resp (upsert-sports-site! tx user sports-site draft?)]
 
              ;; Sync the site to PTV if
@@ -1364,11 +1821,8 @@
              {:prev (not-empty prev)
               :resp
               (if (and (not draft?)
-                       (or (:sync-enabled (:ptv resp))
-                           (:delete-existing (:ptv resp)))
-                       ;; TODO: Check privilage :ptv/basic or such
-                       (or (ptv-data/ptv-candidate? resp)
-                           (ptv-data/is-sent-to-ptv? resp)))
+                       ;; only a PTV manager's save reaches PTV (D2)
+                       (ptv-sync-by? user resp))
                 ;; NOTE:  this will create a new sports-site rev.
                 ;; Make it instead update the sports-site already created in the tx?
                 ;; Otherwise each save-sports-site! will create two sports-site revs.
@@ -1377,7 +1831,11 @@
                                  {:sports-site resp
                                   :org-id (:org-id (:ptv resp))
                                   :lipas-id (:lipas-id resp)
-                                  :ptv (:ptv resp)})]
+                                  :ptv (:ptv resp)
+                                  :reviewed reviewed
+                                  ;; as stored before: a sync without a
+                                  ;; review checks PTV holds nothing undecided
+                                  :saved prev})]
                   (log/infof "Sports site updated and PTV integration enabled")
                   ;; sync-ptv! wrote a new revision (success or failure)
                   ;; and returned the event-date it used. Adopt both so
@@ -1398,7 +1856,7 @@
 
      ;; Phase 3: ES indexing after transaction has committed.
      (when-not draft?
-       (index! search resp :sync (org-names db))
+       (index! search resp :sync (index-context db))
        (if (should-be-in-legacy-index? resp)
          (index-legacy-sports-place! search resp :sync)
          (delete-from-legacy-index! search (:lipas-id resp))))
@@ -1445,6 +1903,9 @@
   (let [data (get-sports-sites-by-type-code db type-code {:revs year})]
     (reports/energy-report data)))
 
+(defn- localize-for-report [locale m]
+  (->> m (i18n/localize locale) (reports/localize-status locale)))
+
 (defn sports-sites-report-excel
   [{:keys [indices client]} params fields locale out]
   (let [idx-name (get-in indices [:sports-site :search])
@@ -1457,7 +1918,7 @@
                         (recur (-> page :body :hits :hits
                                    (->>
                                      (map (comp (partial reports/->row fields)
-                                                (partial i18n/localize locale)
+                                                (partial localize-for-report locale)
                                                 :_source))
                                      (into res))))
                         res)))]
@@ -1471,7 +1932,7 @@
         in-chan (search/scroll client idx-name (update params :_source dissoc :excludes))
         locale (or locale :fi)
         headers (mapv #(get-in reports/fields [% locale]) fields)
-        localize (partial i18n/localize locale)
+        localize (partial localize-for-report locale)
         ->row (partial reports/->row fields)]
     (with-open [writer (OutputStreamWriter. out)]
       (.write writer "{\"type\":\"FeatureCollection\",\"features\":[")
@@ -1505,7 +1966,7 @@
         locale (or locale :fi)
         headers (mapv #(get-in reports/fields [% locale]) fields)
         xform (comp (partial reports/->row fields)
-                    (partial i18n/localize locale)
+                    (partial localize-for-report locale)
                     :_source)]
     (with-open [writer (OutputStreamWriter. out)]
       (csv/write-csv writer [headers])
@@ -1546,9 +2007,13 @@
                  {:area_m2_stats {:stats {:field :properties.area-m2}}
                   :length_km_stats {:stats {:field :properties.route-length-km}}}}}}
         aggs-data (-> (search search* query) :body :aggregations :grouping :buckets)]
-    (if (= "location.city.city-code" grouping)
-      (reports/calculate-stats-by-city aggs-data pop-data)
-      (reports/calculate-stats-by-type aggs-data pop-data city-codes))))
+    (case grouping
+      "location.city.city-code" (reports/calculate-stats-by-city aggs-data pop-data)
+      "type.type-code" (reports/calculate-stats-by-type aggs-data pop-data city-codes)
+      "search-meta.location.province.id"
+      (reports/calculate-stats-by-region aggs-data pop-data city-codes :province-id)
+      "search-meta.location.avi-area.id"
+      (reports/calculate-stats-by-region aggs-data pop-data city-codes :avi-id))))
 
 (defn get-front-page-stats
   [db search*]
@@ -1741,7 +2206,11 @@
 (defn upsert-loi!
   [db search user loi]
   (jdbc/with-db-transaction [tx db]
-    (let [result (db/upsert-loi! tx user loi)]
+    (let [loi (check-decommission-year loi)
+          result (db/upsert-loi! tx user loi)
+          ;; A backdated closure makes a closed copy of a later revision the
+          ;; current one (db/upsert-loi!): index that, not the submitted loi.
+          current (or (first (db/get-lois-by-ids tx [(str (:id loi))])) loi)]
       (log/info "Saving LOI with background jobs"
                 {:loi-id (:id loi)
                  :user (:email user)})
@@ -1751,7 +2220,7 @@
                            {:loi-ids [(:id loi)]
                             :operation-type (if (nil? (:id loi)) "create" "update")
                             :initiated-by (:id user)})
-      (index-loi! search loi :sync)
+      (index-loi! search current :sync)
       result)))
 
 ;; Leading-byte signatures of the image formats the UTP image upload accepts.

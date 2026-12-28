@@ -1,6 +1,11 @@
 (ns lipas.ui.map.subs
   (:require [clojure.string :as str]
             [goog.array :as garray]
+            [lipas.data.ptv :as ptv-data]
+            [lipas.data.ptv-review :as ptv-sync]
+            [lipas.polygon-checks :as polygon-checks]
+            [lipas.ui.ptv.review-data :as ptv-review]
+            [lipas.ui.ptv.review-fetch :as review-fetch]
             [re-frame.core :as rf]
             [reagent.ratom :as ratom]))
 
@@ -251,6 +256,24 @@
     (when (= :adding (-> m :mode :name))
       (-> m :mode :geoms))))
 
+(rf/reg-sub ::new-geom-problems
+  ;; Broken polygons of the site being added (lipas.polygon-checks).
+  :<- [::new-geom]
+  (fn [geom _]
+    (polygon-checks/problems geom)))
+
+(rf/reg-sub ::geometry-problems
+  ;; Polygons broken while editing this site (lipas.polygon-checks). Ones
+  ;; already saved broken don't count: the checks are newer than the data.
+  (fn [[_ lipas-id]]
+    [(rf/subscribe [:lipas.ui.sports-sites.subs/latest-rev lipas-id])
+     (rf/subscribe [:lipas.ui.sports-sites.subs/editing-rev lipas-id])])
+  (fn [[latest edit-data] _]
+    (if edit-data
+      (polygon-checks/new-problems (-> latest :location :geometries)
+                                   (-> edit-data :location :geometries))
+      [])))
+
 (rf/reg-sub ::undo
   :<- [::map]
   (fn [m [_ lipas-id]]
@@ -440,17 +463,20 @@
      (rf/subscribe [::mode])
      (rf/subscribe [::undo "new"])
      (rf/subscribe [::redo "new"])
-     (rf/subscribe [::selected-new-sports-site-tab])])
+     (rf/subscribe [::selected-new-sports-site-tab])
+     (rf/subscribe [::new-geom-problems])])
   (fn [[type data is-planning? valid? save-in-progress? admins owners
         prop-types size-categories zoomed? geom mode undo redo
-        selected-tab] _]
+        selected-tab geom-problems] _]
     (let [sub-mode  (mode :sub-mode)]
       {:type            type
        :type-code       (:type-code type)
        :geom-type       (:geometry-type type)
        :data            data
        :is-planning?    is-planning?
-       :save-enabled?   (and valid? (= :finished sub-mode) (not save-in-progress?))
+       :save-enabled?   (and valid? (= :finished sub-mode) (not save-in-progress?)
+                             (empty? geom-problems))
+       :geom-problems   geom-problems
        :admins          admins
        :owners          owners
        :types-props     (reduce (fn [res [k v]]
@@ -565,3 +591,53 @@
   :<- [::restore-site-backup-dialog]
   (fn [m]
     (:error m)))
+
+(rf/reg-sub ::ptv-site-review-data
+  (fn [db [_ lipas-id]]
+    (get-in db (ptv-review/site-path lipas-id))))
+
+(rf/reg-sub ::ptv-review-pending?
+  ;; Lives here like ::ptv-save-blockers. Whether Save waits for the edit's
+  ;; PTV review, still on its way (lipas.ui.ptv.review-fetch): saving
+  ;; before it lands would skip the question about changes made in PTV.
+  (fn [db [_ lipas-id]]
+    (review-fetch/save-waits? db lipas-id)))
+
+(rf/reg-sub ::ptv-site-review
+  ;; Lives here like ::ptv-save-blockers: the site form's PTV sync review
+  ;; (lipas.ui.ptv.review-data/site-form-review) of the edit buffer, or of
+  ;; the latest revision when not editing.
+  (fn [[_ lipas-id]]
+    [(rf/subscribe [:lipas.ui.sports-sites.subs/latest-rev lipas-id])
+     (rf/subscribe [:lipas.ui.sports-sites.subs/editing-rev lipas-id])
+     (rf/subscribe [::ptv-site-review-data lipas-id])])
+  (fn [[latest edit-data fetched] _]
+    (ptv-review/site-form-review fetched latest (or edit-data latest))))
+
+(rf/reg-sub ::ptv-review-open-rows
+  ;; The changes made in PTV that a save would overwrite without asking
+  ;; (no choice made in the review).
+  (fn [[_ lipas-id]]
+    [(rf/subscribe [::ptv-site-review lipas-id])
+     (rf/subscribe [::ptv-review-choices lipas-id])])
+  (fn [[review choices] _]
+    (ptv-sync/open-review-rows (:rows review) choices)))
+
+(rf/reg-sub ::ptv-review-choices
+  (fn [db [_ lipas-id]]
+    (get-in db (ptv-review/choices-path lipas-id))))
+
+(rf/reg-sub ::ptv-save-blockers
+  ;; Lives here, not in lipas.ui.ptv.subs: the site form (:map module) needs it
+  ;; before the lazy :ptv module has loaded.
+  ;; What blocks saving this site's edits because of PTV — same rule as the
+  ;; backend gate (lipas.backend.core/check-ptv-save!): only a PTV edit that
+  ;; leaves sync on can be blocked, so untouched PTV data never blocks
+  ;; unrelated edits. Empty set when nothing blocks (or not editing).
+  (fn [[_ lipas-id]]
+    [(rf/subscribe [:lipas.ui.sports-sites.subs/latest-rev lipas-id])
+     (rf/subscribe [:lipas.ui.sports-sites.subs/editing-rev lipas-id])])
+  (fn [[latest edit-data] _]
+    (if (and edit-data (ptv-data/ptv-edited? latest edit-data))
+      (ptv-data/sync-blockers edit-data)
+      #{})))
