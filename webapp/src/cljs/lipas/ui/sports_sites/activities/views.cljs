@@ -1073,11 +1073,10 @@
             :state        route-form-state
             :compute-itrs-technical
             (fn []
-              (let [route-fids (set (:fids @route-form-state))
-                    features   (:features geoms)
-                    values     (->> features
-                                    (filter #(contains? route-fids (:id %)))
-                                    (map #(get-in % [:properties :itrs-technical])))]
+              (let [features (:features geoms)
+                    values   (->> features
+                                  (filter #(contains? fids (:id %)))
+                                  (map #(get-in % [:properties :itrs-technical])))]
                 (activities-data/itrs-technical-max values)))}]
 
           ;; Buttons
