@@ -413,11 +413,16 @@
          :container true
          :justify-content "space-between"
          :align-items "center"}
+        ;; :xs "auto", as a container is otherwise 100 % wide and pushes the
+        ;; report button to the next row
         [:> Grid {:item true
+                  :xs "auto"
                   :container true
+                  :wrap "nowrap"
                   :align-items "center"
-                  :spacing 1}
-         [:> Grid {:item true}
+                  :spacing 1
+                  :style {:max-width "100%"}}
+         [:> Grid {:item true :style {:min-width 0}}
           [selects/select
            {:items sites
             :value selected-site
