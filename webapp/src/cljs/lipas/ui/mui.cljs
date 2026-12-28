@@ -203,6 +203,10 @@
     ;; like the primary button on LVV's site.
     :secondary {:main turquoise :contrastText indigo}
     :gray1 {:main gray1}
+    ;; MUI's default orange (#ed6c02, 3.1:1) and light blue (#0288d1,
+    ;; 3.9:1) fail AA as text on white. These pass: 5.0:1 and 5.7:1.
+    :warning {:main "#b45309"}
+    :info {:main mid-blue}
     :text {:disabled "rgba(255,255,255,0.88)"}}
    :components
    {:MuiCardHeader {:styleOverrides {:title {:fontSize "2rem"}
@@ -220,8 +224,12 @@
     :MuiButton {:styleOverrides {:root {:borderRadius 0}}}
     ;; Floating buttons take the drop shape: round, bottom-right corner
     ;; square. Default ones are white with an indigo icon.
+    ;; A disabled one is solid grey: MUI's default is see-through, which
+    ;; lets whatever is behind it show through the button.
     :MuiFab {:styleOverrides {:circular {:borderRadius "50% 50% 0 50%"}
-                              :extended {:borderRadius "24px 24px 0 24px"}}
+                              :extended {:borderRadius "24px 24px 0 24px"}
+                              :root {"&.Mui-disabled" {:backgroundColor "#e4e4e4"
+                                                       :color "rgba(0,0,0,0.38)"}}}
              :variants [{:props {:color "default"}
                          :style {:backgroundColor "#fff"
                                  :color primary
