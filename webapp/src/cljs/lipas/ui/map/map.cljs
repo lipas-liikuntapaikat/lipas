@@ -298,16 +298,34 @@
                              :multi false
                              :condition events-condition/pointerMove})
 
-        select (SelectInteraction. #js {:layers #js [(-> layers :overlays :vectors)
-                                                     (-> layers :overlays :lois)]
-                                        :style styles/feature-style-selected})
+        ;; The feature a click selects. :condition gets the event but not
+        ;; the features, :filter the features but not the event.
+        clicked (atom nil)
+        select-layers [(-> layers :overlays :vectors)
+                       (-> layers :overlays :lois)]
+        select (SelectInteraction.
+                 #js {:layers (into-array select-layers)
+                      :condition (fn [^js e]
+                                   (let [click? (events-condition/singleClick e)]
+                                     (when click?
+                                       (reset! clicked
+                                               (-> (.getFeaturesAtPixel
+                                                     (.-map e) (.-pixel e)
+                                                     #js {:layerFilter #(some? (some #{%} select-layers))})
+                                                   map-utils/smallest-area-first
+                                                   first)))
+                                     click?))
+                      :filter (fn [f _layer] (identical? f @clicked))
+                      :style styles/feature-style-selected})
 
         lmap (ol/Map. opts)]
 
     (.on vector-hover "select"
          (fn [^js e]
            (let [coords (some-> e .-mapBrowserEvent .-coordinate)
-                 selected (.-selected e)]
+                 ;; Everything under the pointer: e.selected has only what
+                 ;; came there since the last event
+                 hovered (.getArray (.getFeatures vector-hover))]
 
              ;; Uncommenting this would enable selecting all geoms
              ;; attached to Lipas-ID on hover. However this causes
@@ -324,8 +342,12 @@
 
              (.setPosition popup-overlay coords)
              (==> [::events/show-popup
-                   (when (not-empty selected)
-                     {:data (-> selected map-utils/->geoJSON-clj)})]))))
+                   (when (not-empty hovered)
+                     ;; The popup names the first one: what a click opens
+                     {:data (-> hovered
+                                map-utils/smallest-area-first
+                                into-array
+                                map-utils/->geoJSON-clj)})]))))
 
     (.on loi-hover "select"
          (fn [^js e]
