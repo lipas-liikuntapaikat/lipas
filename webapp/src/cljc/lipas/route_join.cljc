@@ -87,7 +87,8 @@
                    a part doesn't have the detail.
 
   Joining needs a decision on each, also when only one part has it: it would
-  come to cover the other part too, or be lost."
+  come to cover the other part too, or be lost. That goes for ITRS values
+  also when the user has no :itrs/edit privilege: accepted, see docs/itrs.md."
   [first-props second-props {:keys [reversed?]}]
   (for [k detail-keys
         :let [a (not-empty (get first-props k))
