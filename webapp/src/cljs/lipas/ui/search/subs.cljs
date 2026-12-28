@@ -197,6 +197,10 @@
   (fn [db _]
     (-> db :search :results-view)))
 
+(rf/reg-sub ::table-scroll-top
+  (fn [db _]
+    (-> db :search :table-scroll-top)))
+
 (rf/reg-sub ::results-table-columns
   :<- [:lipas.ui.subs/translator]
   (fn [tr _]

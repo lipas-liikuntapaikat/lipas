@@ -27,6 +27,7 @@
             [lipas.ui.search.subs :as subs]
             [lipas.ui.utils :refer [<== ==>] :as utils]
             [malli.core :as m]
+            [re-frame.core :as rf]
             [reagent.core :as r]))
 
 (defn- filter-layout
@@ -387,7 +388,16 @@
         :label-rows-per-page (tr :search/page-size)})
      (dissoc props :tr :change-page-size? :total :page-sizes :page-size))])
 
-(defn results-table [{:keys [on-result-click]}]
+(defn- keep-scroll
+  "A `:ref` for something inside the scrolling side panel. Scrolls the panel
+  to `scroll-top`, and keeps the panel in the `panel` atom."
+  [panel scroll-top]
+  (fn [^js el]
+    (reset! panel (some-> el (.closest ".MuiDrawer-paper")))
+    (when (and @panel scroll-top)
+      (set! (.-scrollTop ^js @panel) scroll-top))))
+
+(defn- results-table* [{:keys [on-result-click content-ref]}]
   (let [tr (<== [:lipas.ui.subs/translator])
         specs (<== [::subs/results-table-specs])
         headers (<== [::subs/results-table-headers])
@@ -405,6 +415,7 @@
      {:container true
       :align-items "center"
       :justify-content "space-between"
+      :ref content-ref
       :style {:padding "0.5em"}}
 
      ;; Pagination
@@ -478,6 +489,17 @@
         :page-size page-size
         :page-sizes page-sizes
         :change-page-size? true}]]]))
+
+(defn results-table [_props]
+  (r/with-let [panel (atom nil)
+               content-ref (keep-scroll panel @(rf/subscribe [::subs/table-scroll-top]))]
+    (fn [{:keys [on-result-click]}]
+      [results-table*
+       {:content-ref content-ref
+        :on-result-click (fn [item]
+                           (when-let [^js el @panel]
+                             (==> [::events/remember-table-scroll (.-scrollTop el)]))
+                           (on-result-click item))}])))
 
 (defn results-list [{:keys [on-result-click]}]
   (let [tr (<== [:lipas.ui.subs/translator])

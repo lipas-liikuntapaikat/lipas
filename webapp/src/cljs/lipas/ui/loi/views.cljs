@@ -267,7 +267,7 @@
         (when (not editing?)
           [:> IconButton
            {:style    {:margin-left "-0.25em"}
-            :on-click #(==> [:lipas.ui.map.events/unselected])}
+            :on-click #(==> [:lipas.ui.map.events/show-loi nil])}
            [:> Icon "close"]])]]]
 
      ;; Status
