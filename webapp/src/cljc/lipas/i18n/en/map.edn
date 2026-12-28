@@ -6,6 +6,7 @@
  :calculate-count "Calculate count automatically",
  :calculate-route-length "Calculate route length",
  :confirm-remove "Are you sure you want to delete selected geometry?",
+ :confirm-remove-hole "Are you sure you want to remove the selected hole? The area will be filled there.",
  :delete-vertices-hint
  "Vertices can be deleted by pressing alt-key and clicking.",
  :download-gpx "Download GPX",
@@ -28,7 +29,7 @@
  :polygon-too-few-points "An area needs at least three different points.",
  :remove "Remove",
  :remove-linestring "Remove route",
- :remove-polygon "Remove area",
+ :remove-polygon "Remove area or hole",
  :retkikartta-checkbox-reminder
  "Remember to tick \"May be shown in ExcursionMap.fi\" later in sports facility properties.",
  :retkikartta-problems-warning

@@ -937,14 +937,14 @@
 
 (defn single-route
   [{:keys [read-only? route-props lipas-id type-code route activity-k
-           locale _label _description _set-field set-field edit-itrs?]}]
+           locale _label _description _set-field edit-itrs?]}]
   ;; Ensure route has an :id - required by schema since commit 63af05df
   (r/with-let [route-form-state (r/atom (if (:id route)
                                           route
                                           (assoc route :id (str (random-uuid)))))
                _ (add-watch route-form-state :lol
                             (fn [_key _atom _old-state new-state]
-                              (set-field [new-state])))]
+                              (==> [::events/edit-only-route lipas-id activity-k new-state])))]
 
     (let [tr           (<== [:lipas.ui.subs/translator])
           field-sorter (<== [::subs/field-sorter activity-k])
@@ -962,7 +962,7 @@
         :state        route-form-state
         :compute-itrs-technical
         (fn []
-          (let [fids     (set (:fids @route-form-state))
+          (let [fids     (set (:fids route))
                 features (:features geoms)
                 values   (->> features
                               (filter #(contains? fids (:id %)))
@@ -971,6 +971,56 @@
 
     (finally
       (remove-watch route-form-state :lol))))
+
+(defn- routes-table
+  "`routes` have their name in the current language as `:_route-name`."
+  [{:keys [routes label on-select]}]
+  (let [tr (<== [:lipas.ui.subs/translator])]
+    [:> Grid {:item true :xs 12}
+     [form-label {:label label}]
+     [tables/table
+      {:headers
+       [[:_route-name (tr :general/name)]
+        [:route-length (tr :utp/length-km)]]
+       :items          (vec routes)
+       :on-mouse-enter (fn [item]
+                         (==> [:lipas.ui.map.events/highlight-features (:fids item)]))
+       :on-mouse-leave (fn [_]
+                         (==> [:lipas.ui.map.events/highlight-features #{}]))
+       :on-select      (fn [route]
+                         (on-select (dissoc route :_route-name)))}]]))
+
+(defn read-only-routes
+  "The routes of an activity as a list, and the details of the one clicked."
+  [{:keys [route-props lipas-id type-code locale label activity-k routes]}]
+  (r/with-let [shown-route (r/atom nil)
+               clear-highlight #(==> [:lipas.ui.map.events/clear-highlight])]
+    (let [tr           (<== [:lipas.ui.subs/translator])
+          field-sorter (<== [::subs/field-sorter activity-k])]
+      (if @shown-route
+        [:<>
+         [:> Button
+          {:variant  "contained"
+           :color    "secondary"
+           :style    {:margin-bottom "1em"}
+           :on-click (fn []
+                       (clear-highlight)
+                       (reset! shown-route nil))}
+          (tr :actions/back)]
+         [route-form
+          {:locale       locale
+           :tr           tr
+           :field-sorter field-sorter
+           :lipas-id     lipas-id
+           :type-code    type-code
+           :read-only?   true
+           :route-props  route-props
+           :state        shown-route}]]
+        [routes-table
+         {:routes    (map #(assoc % :_route-name (get-in % [:route-name locale])) routes)
+          :label     label
+          :on-select #(reset! shown-route %)}]))
+    (finally (clear-highlight))))
 
 (defn multiple-routes
   [{:keys [read-only? route-props lipas-id type-code _display-data _edit-data
@@ -993,23 +1043,15 @@
        (when (= :default mode)
          [:<>
           (when (seq routes)
-            [:> Grid {:item true :xs 12}
-             [form-label {:label label}]
-             [tables/table
-              {:headers
-               [[:_route-name (tr :general/name)]
-                [:route-length (tr :utp/length-km)]]
-               :items          (->> routes
-                                    (mapv (fn [m]
-                                            (assoc m :_route-name (get-in m [:route-name locale])))))
-               :on-mouse-enter (fn [item]
-                                 (==> [:lipas.ui.map.events/highlight-features (:fids item)]))
-               :on-mouse-leave (fn [_]
-                                 (==> [:lipas.ui.map.events/highlight-features #{}]))
-
-               :on-select (fn [route]
-                            (==> [::events/select-route lipas-id (dissoc route :_route-name)])
-                            (reset! route-form-state (dissoc route :fids)))}]])
+            [routes-table
+             {:routes    (for [{:keys [fids] :as route} routes]
+                           (cond-> (assoc route :_route-name (get-in route [:route-name locale]))
+                             (empty? fids)
+                             (update :_route-name str " (" (tr :utp/no-route-parts) ")")))
+              :label     label
+              :on-select (fn [route]
+                           (==> [::events/select-route lipas-id route])
+                           (reset! route-form-state (dissoc route :fids)))}])
 
           (when-not read-only?
             [:> Grid {:item true :xs 12}
@@ -1040,6 +1082,10 @@
        (when (and editing? (= :route-details mode))
          [:<>
 
+          (when (empty? fids)
+            [:> Typography {:variant "body2"}
+             (tr :utp/select-route-parts-on-map)])
+
           [route-form
            {:locale       locale
             :tr           tr
@@ -1052,11 +1098,10 @@
             :state        route-form-state
             :compute-itrs-technical
             (fn []
-              (let [route-fids (set (:fids @route-form-state))
-                    features   (:features geoms)
-                    values     (->> features
-                                    (filter #(contains? route-fids (:id %)))
-                                    (map #(get-in % [:properties :itrs-technical])))]
+              (let [features (:features geoms)
+                    values   (->> features
+                                  (filter #(contains? fids (:id %)))
+                                  (map #(get-in % [:properties :itrs-technical])))]
                 (activities-data/itrs-technical-max values)))}]
 
           ;; Buttons
@@ -1106,15 +1151,12 @@
         routes (if read-only?
                  value
                  (<== [::subs/routes lipas-id activity-k]))
-        default-route-view (if (> (count routes) 1)
-                             :multi
-                             :single)
+        route-count (count routes)
         selected-route-view (<== [::subs/route-view])
-        route-view (if read-only?
-                     default-route-view
-                     (or selected-route-view
-                         default-route-view))
-        route-count (count routes)]
+        route-view (cond
+                     (> route-count 1) :multi
+                     read-only? :single
+                     :else (or selected-route-view :single))]
 
     [:> Grid {:container true :spacing 2 :style {:margin-top "1em"}}
 
@@ -1130,7 +1172,9 @@
      [:> Grid {:item true :xs 12}
       (case route-view
         :single [single-route (assoc props :route (first routes))]
-        :multi  [multiple-routes (assoc props :routes routes)])]]))
+        :multi  (if read-only?
+                  [read-only-routes (assoc props :routes routes)]
+                  [multiple-routes (assoc props :routes routes)]))]]))
 
 (defn lipas-property
   [{:keys [read-only? lipas-id lipas-prop-k label description]}]
