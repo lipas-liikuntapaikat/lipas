@@ -81,6 +81,23 @@
   aggregations."
   {:type "text" :fields {:keyword {:type "keyword"}}})
 
+(def ^:private search-meta-sort-fields
+  "Sort-only keys for the free-text columns of the results table
+  (lipas.utils/->sortable-text). The payload fields themselves can't carry
+  these: a value like \"-\" — what users type into a mandatory field they have
+  nothing to put in — is legal content that must be returned as-is, but
+  sorting on it puts a block of apparently empty rows at the top in ascending
+  order, above the real data, while rows with no value at all sort to the
+  bottom. ->sortable-text yields nil for those, so the field is absent here
+  and both kinds of empty sort to the same end. Single-value, no locale
+  variants, hence one Finnish collation like search-meta.name."
+  {:search-meta.sort.marketing-name (collation-field "fi")
+   :search-meta.sort.www (collation-field "fi")
+   :search-meta.sort.email (collation-field "fi")
+   :search-meta.sort.phone-number (collation-field "fi")
+   :search-meta.sort.address (collation-field "fi")
+   :search-meta.sort.postal-office (collation-field "fi")})
+
 ;; Helper functions for generating explicit ES mappings from prop-types
 
 (defn- prop-type->es-mapping
@@ -165,25 +182,6 @@
          :search-meta.location.size.length-m {:type "long"}}
 
         ;; Search-meta enrichment fields (multilingual and computed)
-        ;;
-        ;; Sort-only keys for the free-text columns of the results table
-        ;; (lipas.utils/->sortable-text). The payload fields themselves can't
-        ;; carry these: a value like "-" — what users type into a mandatory
-        ;; field they have nothing to put in — is legal content that must be
-        ;; returned as-is, but sorting on it puts a block of apparently empty
-        ;; rows at the top in ascending order, above the real data, while rows
-        ;; with no value at all sort to the bottom. ->sortable-text yields nil
-        ;; for those, so the field is absent here and both kinds of empty sort
-        ;; to the same end. Single-value, no locale variants, hence one Finnish
-        ;; collation like search-meta.name.
-        search-meta-sort-fields
-        {:search-meta.sort.marketing-name (collation-field "fi")
-         :search-meta.sort.www (collation-field "fi")
-         :search-meta.sort.email (collation-field "fi")
-         :search-meta.sort.phone-number (collation-field "fi")
-         :search-meta.sort.address (collation-field "fi")
-         :search-meta.sort.postal-office (collation-field "fi")}
-
         ;; Name fields the UI offers as sort columns get an icu_collation_keyword
         ;; `sort` sub-field (see text-with-sort). LIPAS locale `se` is Swedish,
         ;; hence the "sv" ICU collation.
@@ -471,7 +469,8 @@
   document would fail after its DB commit. ES does accept new fields on an
   existing mapping: startup puts these onto existing indices
   (`put-added-fields!`). Keep them identical to `generate-explicit-mapping`."
-  {:decommission-year {:type "integer"}})
+  (merge {:decommission-year {:type "integer"}}
+         search-meta-sort-fields))
 
 (defn put-added-fields!
   "Adds `added-sports-site-fields` to the mapping of existing `index`."
