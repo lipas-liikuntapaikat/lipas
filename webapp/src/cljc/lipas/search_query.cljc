@@ -7,6 +7,7 @@
    mapping lacks as matching nothing, without an error, so a drifted path
    only shows up as missing results."
   (:require [clojure.string :as str]
+            [lipas.data.types :as types]
             [lipas.prop-filters :as prop-filters]
             [lipas.roles :as roles]))
 
@@ -118,6 +119,18 @@
 ;; /actions/search endpoint cannot safely allow. Removed together with the
 ;; scripting guard (lipas.backend.search-guard).
 
+(defn- resolve-type-codes
+  "The type codes to search: the chosen ones, of the chosen geometry types.
+  Nil when neither is chosen. A type's geometry is always the same, so the
+  geometry isn't in the index."
+  [{:keys [type-codes geometry-types]}]
+  (let [geometry-type? (set geometry-types)]
+    (if (empty? geometry-type?)
+      (not-empty type-codes)
+      (into []
+            (filter #(geometry-type? (get-in types/all [% :geometry-type])))
+            (or (not-empty type-codes) (keys types/all))))))
+
 (defn ->es-search-body
   ([params user]
    (->es-search-body params user false))
@@ -127,7 +140,7 @@
          bbox? (and
                  (> zoom 3)
                  (-> filters :bounding-box?))
-         type-codes (-> filters :type-codes not-empty)
+         type-codes (resolve-type-codes filters)
          city-codes (-> filters :city-codes not-empty)
          year-min (-> filters :construction-year-min)
          year-max (-> filters :construction-year-max)
@@ -229,7 +242,7 @@
        (assoc params :query
               {:bool
                {:must
-                (if (not-empty type-codes)
+                (if type-codes
                   {:terms
                    {:type.type-code type-codes}}
                   {:match_all {}})
