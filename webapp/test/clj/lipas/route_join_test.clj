@@ -79,14 +79,14 @@
                                   (distance/distance-m x y))]
                   (and (< (abs (- gap-m (apply min distances))) 0.11)
                        (< (abs (- gap-m (apply distance/distance-m joint))) 0.11)
-           ;; the first part keeps its direction and every position
+                       ;; the first part keeps its direction and every position
                        (= a first-coords)
                        (some #{second-coords} [b (vec (rseq b))])
                        (if first-to-second?
                          (= a (subvec coordinates 0 (count a)))
                          (= a (subvec coordinates (- (count coordinates) (count a)))))
                        (= (count coordinates) (cond-> (+ (count a) (count b)) (zero? gap-m) dec))
-           ;; nothing but the gap is added
+                       ;; nothing but the gap is added
                        (< (abs (- (distance/length-m coordinates)
                                   (distance/length-m a) (distance/length-m b) gap-m))
                           0.3)))))
@@ -99,23 +99,20 @@
       (is (empty? (details {:travel-direction nil} {} false))))
     (testing "reversing a part turns its travel direction"
       (is (empty? (details {:travel-direction "start-to-end"} {:travel-direction "end-to-start"} true)))
-      (is (= [{:key :travel-direction :first "start-to-end" :second "end-to-start" :must-choose? true}]
+      (is (= [{:key :travel-direction :first "start-to-end" :second "end-to-start"}]
              (details {:travel-direction "start-to-end"} {:travel-direction "start-to-end"} true))))
-    (testing "both ways or one way must be chosen"
-      (is (= [{:key :travel-direction :first nil :second "end-to-start" :must-choose? true}]
-             (details {} {:travel-direction "start-to-end"} true))))
-    (testing "a classification only one part has is kept without asking, but told"
-      (let [ds (details {:route-part-difficulty "2-easy"} {:itrs-technical "3"} false)]
-        (is (= [{:key :itrs-technical :first nil :second "3" :must-choose? false}
-                {:key :route-part-difficulty :first "2-easy" :second nil :must-choose? false}]
-               ds))
-        (is (= [:second :first] (map #(sut/chosen % {}) ds)))
-        (is (= [:first :first] (map #(sut/chosen % {:itrs-technical :first}) ds)))
-        (is (sut/decided? ds {}))))
-    (testing "different classifications must be chosen between"
-      (let [ds (details {:itrs-technical "2"} {:itrs-technical "3"} false)]
-        (is (not (sut/decided? ds {})))
-        (is (sut/decided? ds {:itrs-technical :second}))))))
+    (testing "what only one part has differs too"
+      (is (= [{:key :travel-direction :first nil :second "end-to-start"}]
+             (details {} {:travel-direction "start-to-end"} true)))
+      (is (= [{:key :itrs-technical :first nil :second "3"}
+              {:key :route-part-difficulty :first "2-easy" :second nil}]
+             (details {:route-part-difficulty "2-easy"} {:itrs-technical "3"} false))))
+    (testing "everything that differs must be chosen by hand"
+      (let [ds (details {:itrs-technical "2" :route-part-difficulty "2-easy"} {:itrs-technical "3"} false)
+            undecided (fn [choices] (map :key (sut/undecided ds choices)))]
+        (is (= [:itrs-technical :route-part-difficulty] (undecided nil)))
+        (is (= [:route-part-difficulty] (undecided {:itrs-technical :second})))
+        (is (= [] (undecided {:itrs-technical :second :route-part-difficulty :first})))))))
 
 (defn- fcoll [& features]
   {:type "FeatureCollection"
@@ -132,7 +129,8 @@
                     ["first" [a b c] {:name "Reitti" :itrs-technical "3" :route-part-difficulty "2-easy"
                                       ;; from c to b, against the joined part
                                       :travel-direction "end-to-start"}])
-             (sut/join before "first" "second" {:itrs-technical :second :travel-direction :second}))))
+             (sut/join before "first" "second" {:itrs-technical :second :travel-direction :second
+                                                :route-part-difficulty :first}))))
     (testing "a value can be chosen away"
       (is (= {:name "Reitti" :itrs-technical "2"}
              (-> (sut/join before "first" "second"
@@ -173,10 +171,10 @@
                   (and (not-any? #{"second"} (all-fids joined))
                        (every? #(= (count %) (count (set %)))
                                (map :fids (mapcat :routes (vals joined))))
-           ;; every route has the same parts as before, under their new ids
+                       ;; every route has the same parts as before, under their new ids
                        (= (map #(set (replace {"second" "first"} (vec (:fids %)))) (mapcat :routes (vals activities)))
                           (map #(set (:fids %)) (mapcat :routes (vals joined))))
-           ;; and nothing else changes
+                       ;; and nothing else changes
                        (= (update-vals activities #(cond-> % (:routes %) (update :routes (partial map (fn [r] (dissoc r :fids))))))
                           (update-vals joined #(cond-> % (:routes %) (update :routes (partial map (fn [r] (dissoc r :fids)))))))))))
 
@@ -199,9 +197,9 @@
     (testing "the parts stay in the order the route had them"
       (is (= (routes [] [] [] ["second" "first" "z"])
              (sut/split-references (routes [] [] [] ["first" "z"]) (sut/route-fids before) "first" "second"))))
-    (testing "every reference is to a feature there is"
-      (is (set/subset? (set (all-fids (sut/split-references after (sut/route-fids before) "first" "second")))
-                       (set feature-ids))))))
+    (testing "a form open meanwhile may have brought the second part back"
+      (is (= (routes ["first" "second" "x"])
+             (sut/split-references (routes ["first" "second" "x"]) {} "first" "second"))))))
 
 (deftest partial-routes-test
   (let [activities {:cycling {:routes [{:route-name {:fi "Molemmat"} :fids ["first" "second"]}
@@ -216,3 +214,133 @@
     (is (empty? (sut/partial-routes {:cycling {:routes [{:fids ["first"]}]}} "first" "second"))
         "the only route has the whole site")
     (is (empty? (sut/partial-routes nil "first" "second")))))
+
+;;; Undo history ;;;
+
+;; The map as the events in lipas.ui.map.events keep it: the ids of the
+;; current features, the undo history and the activities.
+
+(defn- change [{:keys [features] :as state} new-features]
+  (-> state
+      (assoc :features new-features)
+      (update-in [:history :undo-stack] conj features)
+      (update :history sut/forget-redo)))
+
+(defn- move [{:keys [features] :as state} from to]
+  (if-let [new-features (peek (get-in state [:history from]))]
+    (let [[history activities] (sut/sync-joins (-> (:history state)
+                                                   (update from pop)
+                                                   (update to conj features))
+                                               (:activities state))]
+      (assoc state :features new-features :history history :activities activities))
+    state))
+
+(defn- nth-of [coll n]
+  (when (seq coll) (nth (vec (sort coll)) (mod n (count coll)))))
+
+(defn- step
+  [{:keys [features activities] :as state} [op & [a b]]]
+  (let [a (or a 0)
+        b (or b 0)
+        part-1 (nth-of features a)
+        part-2 (nth-of (disj features part-1) b)]
+    (case op
+      :draw (-> (change state (conj features (str "f" (:drawn state))))
+                (update :drawn inc))
+      :delete (if part-1 (change state (disj features part-1)) state)
+      :join (if part-2
+              (-> state
+                  (assoc :activities (sut/join-references activities part-1 part-2))
+                  (update :history sut/add-join activities part-1 part-2)
+                  (change (disj features part-2)))
+              state)
+      :undo (move state :undo-stack :redo-stack)
+      :redo (move state :redo-stack :undo-stack)
+      ;; as when the form of a route is accepted
+      :edit-route (let [fids (into #{} (keep #(nth-of features %)) [a b])]
+                    (cond-> state
+                      (seq fids) (assoc-in [:activities :cycling :routes (mod a 3)]
+                                           {:id (mod a 3) :fids fids}))))))
+
+(def ^:private start
+  {:features #{"a" "b" "c"}
+   :drawn 0
+   :history {:undo-stack '() :redo-stack '()}
+   :activities {:cycling {:routes [{:id 0 :fids ["a" "b"]} {:id 1 :fids ["b" "c"]} {:id 2 :fids ["c"]}]}}})
+
+(defn- steps [& ops]
+  (gen/vector (gen/tuple (gen/elements ops) gen/nat gen/nat) 0 25))
+
+(defn- fid-sets [state]
+  (map (comp set :fids) (get-in state [:activities :cycling :routes])))
+
+(deftest undoing-past-the-drawing-of-a-part-test
+  (let [draw-b-and-join (fn [state]
+                          (-> (step state [:draw])
+                              (step [:join 0 1])))
+        route #(assoc-in % [:activities :cycling :routes] [{:id 0 :fids ["a"]}])
+        fids #(get-in % [:activities :cycling :routes 0 :fids])
+        undone (-> {:features #{"a"}
+                    :drawn 0
+                    :history {:undo-stack '() :redo-stack '()}
+                    :activities {:cycling {:routes []}}}
+                   draw-b-and-join
+                   (step [:undo])
+                   (step [:undo])
+                   route)]
+    (is (= #{"a"} (:features undone)))
+    (testing "drawing the part again doesn't touch a route added meanwhile"
+      (is (= ["a"] (fids (step undone [:redo])))))
+    (testing "nor does joining again, or undoing that"
+      (let [rejoined (-> undone (step [:redo]) (step [:redo]))]
+        (is (= ["a"] (fids rejoined)))
+        (is (= ["a"] (fids (step rejoined [:undo]))))))))
+
+(defspec history-restores-references 500
+  ;; Each state of the map has its references, however it is reached
+  (prop/for-all [ops (steps :draw :delete :join :join :undo :undo :redo)]
+                (loop [state start
+                       seen {0 (:activities start)}
+                       [op & ops] ops]
+                  (if-not op
+                    true
+                    (let [new-state (step state op)
+                          depth (count (get-in new-state [:history :undo-stack]))
+                          moved? (#{:undo :redo} (first op))]
+                      (and (or (not moved?)
+                               (= (map (comp set :fids) (get-in seen [depth :cycling :routes]))
+                                  (fid-sets new-state)))
+                           (recur new-state (assoc seen depth (:activities new-state)) ops)))))))
+
+(defspec history-with-route-edits 500
+  (prop/for-all [ops (steps :draw :delete :join :join :undo :undo :redo :redo :edit-route :edit-route)]
+                (loop [state start
+                       [op & ops] ops]
+                  (if-not op
+                    true
+                    (let [new-state (step state op)
+                          there-and-back (case (when (not= state new-state) (first op))
+                                           :undo (step new-state [:redo])
+                                           :redo (step new-state [:undo])
+                                           nil)]
+                      (and
+                        ;; no route gets a reference to a part that isn't there ...
+                        (every? true?
+                                (map (fn [before after]
+                                       (set/subset? (set/difference after before) (:features new-state)))
+                                     (fid-sets state) (fid-sets new-state)))
+                        ;; ... or loses one to a part that is and was there
+                        (or (= :edit-route (first op))
+                            (every? true?
+                                    (map (fn [before after]
+                                           (empty? (set/difference (set/intersection before (:features state) (:features new-state))
+                                                                   after
+                                                                   ;; undoing a join may give the route the other part instead
+                                                                   (into #{} (map :first-id) (get-in state [:history :joins])))))
+                                         (fid-sets state) (fid-sets new-state))))
+                        ;; or the same one twice
+                        (every? #(or (empty? %) (apply distinct? %))
+                                (map :fids (get-in new-state [:activities :cycling :routes])))
+                        (or (nil? there-and-back)
+                            (= (fid-sets state) (fid-sets there-and-back)))
+                        (recur new-state ops)))))))

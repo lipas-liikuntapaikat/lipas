@@ -83,11 +83,11 @@
   "The details the parts don't agree on, in the order of `detail-keys`:
 
   :first, :second  the parts' values; travel directions in terms of the
-                   joined part, so reversed with the second part
-  :must-choose?    whether joining needs a decision. A classification that
-                   only one part has doesn't: it goes to the whole joined
-                   part unless something else is chosen. No travel direction
-                   does say something, that the part goes both ways."
+                   joined part, so reversed with the second part. nil when
+                   a part doesn't have the detail.
+
+  Joining needs a decision on each, also when only one part has it: it would
+  come to cover the other part too, or be lost."
   [first-props second-props {:keys [reversed?]}]
   (for [k detail-keys
         :let [a (not-empty (get first-props k))
@@ -96,19 +96,14 @@
         :when (not= a b)]
     {:key k
      :first a
-     :second b
-     :must-choose? (boolean (or (= :travel-direction k) (and a b)))}))
+     :second b}))
 
-(defn chosen
-  "Which part's value a differing `detail` gets, :first or :second, or nil
-  when nobody has decided yet. `choices` maps detail keys to parts."
-  [{:keys [key must-choose?] a :first} choices]
-  (or (get choices key)
-      (when-not must-choose?
-        (if a :first :second))))
-
-(defn decided? [details choices]
-  (every? #(chosen % choices) details))
+(defn undecided
+  "The differing `details` nobody has decided on yet. `choices` maps the keys
+  of details to the part, :first or :second, whose value the joined part
+  gets."
+  [details choices]
+  (remove #(get choices (:key %)) details))
 
 ;;; Features ;;;
 
@@ -127,14 +122,15 @@
 
 (defn- join-properties [first-props second-props details choices]
   (reduce (fn [props {:keys [key] :as detail}]
-            (if-let [value (get detail (chosen detail choices))]
+            (if-let [value (get detail (get choices key))]
               (assoc props key value)
               (dissoc props key)))
           (merge second-props first-props)
           details))
 
 (defn join
-  "`fcoll` with the feature `second-id` joined to `first-id`."
+  "`fcoll` with the feature `second-id` joined to `first-id`. `choices` as in
+  `undecided`, which must have nothing left."
   [fcoll first-id second-id choices]
   (let [{:keys [coordinates details]} (preview fcoll first-id second-id)
         second-props (:properties (feature fcoll second-id))]
@@ -203,7 +199,7 @@
                       [first-id second-id])]
         (if (and before (= (set fids) (set (join-fids before first-id second-id))))
           before
-          (into [] (mapcat #(if (= first-id %) parts [%])) fids))))))
+          (into [] (comp (mapcat #(if (= first-id %) parts [%])) (distinct)) fids))))))
 
 (defn partial-routes
   "The activity routes that have only one of the parts, as
@@ -216,3 +212,62 @@
         :let [parts (keep {first-id :first second-id :second} fids)]
         :when (= 1 (count (distinct parts)))]
     {:route-name route-name :part (first parts)}))
+
+;;; Undo history ;;;
+
+;; The map keeps the undo history of an edit as
+;;
+;; :undo-stack, :redo-stack   geometries before and after the current ones
+;; :joins                     the joins among those changes, oldest first
+;;
+;; The stacks don't have the references to the parts, so undoing and redoing
+;; a join has to change them here. Whether a join is in effect is known from
+;; its place in the stack, not from which parts there are: the second part
+;; is also missing before it was drawn.
+
+(defn forget-redo
+  "`history` after a new change: what had been undone can't be redone."
+  [history]
+  (-> history
+      (assoc :redo-stack '())
+      (update :joins #(into [] (remove :undone?) %))))
+
+(defn add-join
+  "`history` when `second-id` is about to be joined to `first-id`.
+  `activities` are the ones before it."
+  [history activities first-id second-id]
+  (-> (forget-redo history)
+      (update :joins conj {:first-id first-id
+                           :second-id second-id
+                           :depth (count (:undo-stack history))
+                           :fids-before (route-fids activities)
+                           :undone? false})))
+
+(defn- undo-join [activities {:keys [first-id second-id fids-before]}]
+  (split-references activities fids-before first-id second-id))
+
+(defn- redo-join [activities {:keys [first-id second-id]}]
+  (join-references activities first-id second-id))
+
+(defn sync-joins
+  "Does to the references what undoing or redoing did to the geometries.
+  Returns [history activities]."
+  [{:keys [undo-stack joins] :as history} activities]
+  (let [in-effect? #(< (:depth %) (count undo-stack))
+        ;; the last one is undone first
+        activities (->> (rseq (vec joins))
+                        (remove #(or (:undone? %) (in-effect? %)))
+                        (reduce undo-join activities))
+        [joins activities] (reduce
+                             (fn [[joins activities] join]
+                               (if (and (:undone? join) (in-effect? join))
+                                 ;; routes may have changed since it was undone
+                                 [(conj joins (assoc join
+                                                     :undone? false
+                                                     :fids-before (route-fids activities)))
+                                  (redo-join activities join)]
+                                 [(conj joins (assoc join :undone? (not (in-effect? join))))
+                                  activities]))
+                             [[] activities]
+                             joins)]
+    [(cond-> history (seq joins) (assoc :joins joins)) activities]))

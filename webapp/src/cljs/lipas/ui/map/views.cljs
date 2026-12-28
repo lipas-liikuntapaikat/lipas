@@ -66,6 +66,7 @@
             [lipas.ui.components.text-fields :as text-fields]
             [lipas.ui.lazy :as lazy]
             [lipas.ui.loi.views :as loi]
+            [lipas.ui.map.editing :as editing]
             [lipas.ui.map.events :as events]
             [lipas.ui.map.import :as import]
             [lipas.ui.map.join-views :as join-views]
@@ -2342,7 +2343,7 @@
       ;; Closable left sidebar drawer
       [:> Drawer
        {:variant "persistent"
-        :PaperProps {:style {:width drawer-width}}
+        :PaperProps {:id editing/drawer-id :style {:width drawer-width}}
         :SlideProps {:direction "down"}
         :open drawer-open?}
 

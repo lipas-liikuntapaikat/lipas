@@ -17,7 +17,6 @@
             [lipas.data.activities :as activities-data]
             [lipas.distance :as distance]
             [lipas.route-join :as route-join]
-            [lipas.ui.components.layouts :as layouts]
             [lipas.ui.map.editing :as editing]
             [lipas.ui.map.events :as events]
             [lipas.ui.map.styles :as styles]
@@ -74,8 +73,8 @@
 (defn- detail-choice
   "One detail of the parts side by side, to choose between."
   [{:keys [tr detail choices first-to-second?]}]
-  (let [{k :key :keys [must-choose?]} detail
-        chosen (route-join/chosen detail choices)
+  (let [k (:key detail)
+        chosen (get choices k)
         label (detail-label tr k)]
     [:> Box {:role "group" :aria-label label}
      [:> Typography {:variant "subtitle2" :component "div"} label]
@@ -103,10 +102,7 @@
                             [part-badge part]
                             (tr :map.join/part (part-number part))]
                            [:> Typography {:variant "body2" :sx #js {:mt 0.5}}
-                            (value-label tr first-to-second? k (get detail part))]])}]]))]
-     (when-not must-choose?
-       [:> Typography {:variant "caption" :component "div" :sx #js {:mt 0.5}}
-        (tr :map.join/only-in-part (part-number (if (:first detail) :first :second)))])]))
+                            (value-label tr first-to-second? k (get detail part))]])}]]))]]))
 
 (defn- preview-info
   "What joining the parts does to the route."
@@ -135,8 +131,7 @@
   [{:keys [tr preview choices]}]
   (let [{:keys [details first-to-second?]} preview]
     [:<>
-     (when (some :must-choose? details)
-       [:> Typography {:variant "body2"} (tr :map.join/details-differ)])
+     [:> Typography {:variant "body2"} (tr :map.join/details-differ)]
      (when (next details)
        (into [:> Stack {:direction "row" :spacing 1}]
              (for [part [:first :second]]
@@ -152,33 +147,68 @@
                              :choices choices
                              :first-to-second? first-to-second?}]))]))
 
+(def ^:private panel-width 420)
+
+(defn- container
+  "Beside the drawer when there is room for the map too, otherwise over the
+  upper part of the screen, drawer included, with the map below."
+  [{:keys [tr drawer-width full-width-drawer?]} content]
+  (let [drawer-px (if (and drawer-width (not full-width-drawer?))
+                    (js/parseInt drawer-width)
+                    0)
+        fits-beside (str "@media (min-width: "
+                         (+ drawer-px panel-width 16 editing/min-map-width-beside-join-panel)
+                         "px)")]
+    [:> Paper
+     {:id editing/join-panel-id
+      :className "no-print"
+      :elevation 5
+      :role "region"
+      :aria-label (tr :map.join/title)
+      :sx (clj->js {:position "fixed"
+                    :top "4.5em"
+                    :left (str "max(0.5em, min(" drawer-px "px + 1em, 100vw - " panel-width "px - 0.5em))")
+                    ;; over the drawer, under dialogs
+                    :zIndex 1250
+                    :boxSizing "border-box"
+                    :width panel-width
+                    :maxWidth "calc(100vw - 1em)"
+                    :maxHeight "55vh"
+                    :overflowY "auto"
+                    :p 2
+                    fits-beside {:maxHeight "calc(100vh - 11em)"}})}
+     content]))
+
 (defn panel
   "`drawer-width` is that of the side panel, or nil when it is closed."
   [{:keys [drawer-width]}]
   (when-let [{:keys [preview choices] first-id :first :as join} (<== [::subs/join-tool])]
     (let [tr (<== [:lipas.ui.subs/translator])
-          undecided (remove #(route-join/chosen % choices) (:details preview))
-          left (if drawer-width (str "calc(" drawer-width " + 1em)") "0.5em")]
-      [layouts/floating-container
-       {:top "4.5em" :left left :background-color "transparent"}
-       [:> Paper
-        {:id editing/join-panel-id
-         :elevation 5
-         :role "region"
-         :aria-label (tr :map.join/title)
-         :sx #js {:width 420
-                  :maxWidth "calc(100vw - 1em)"
-                  :maxHeight #js {:xs "55vh" :sm "calc(100vh - 11em)"}
-                  :overflowY "auto"
-                  :p 2}}
-        [:> Stack {:spacing 1.5}
-         [:> Typography {:variant "h6" :component "h2"} (tr :map.join/title)]
+          undecided (route-join/undecided (:details preview) choices)
+          full-width-drawer? (= "100%" drawer-width)]
+      [container {:tr tr
+                  :drawer-width drawer-width
+                  :full-width-drawer? full-width-drawer?}
+       [:> Stack {:spacing 1.5}
+        [:> Typography {:variant "h6" :component "h2"} (tr :map.join/title)]
 
-         (if preview
-           [:<>
-            [preview-info (assoc join :tr tr)]
-            (when (seq (:details preview))
-              [details-form (assoc join :tr tr)])
+        (when full-width-drawer?
+          [:> Box
+           [:> Button {:variant "contained" :size "small"
+                       :on-click #(==> [::events/toggle-drawer])}
+            (tr :map.join/show-map)]])
+
+        (if preview
+          [:<>
+           [preview-info (assoc join :tr tr)]
+           (when (seq (:details preview))
+             [details-form (assoc join :tr tr)])
+           ;; In view also when the rest has to be scrolled
+           [:> Stack {:spacing 1
+                      :sx #js {:position "sticky"
+                               :bottom 0
+                               :py 1
+                               :bgcolor "background.paper"}}
             (when (seq undecided)
               [:> Typography {:variant "caption" :component "div" :role "status"}
                (tr :map.join/choose-first
@@ -191,14 +221,14 @@
               (tr :map.join/join)]
              [:> Button {:variant "outlined"
                          :on-click #(==> [::events/cancel-join])}
-              (tr :actions/cancel)]]]
+              (tr :actions/cancel)]]]]
 
-           [:<>
-            [:> Typography {:variant "body2" :role "status"}
-             (if first-id
-               (tr :map.join/select-second)
-               (tr :map.join/select-first))]
-            [:> Box
-             [:> Button {:variant "outlined" :size "small"
-                         :on-click #(==> [::events/close-join-tool])}
-              (tr :map.join/close)]]])]]])))
+          [:<>
+           [:> Typography {:variant "body2" :role "status"}
+            (if first-id
+              (tr :map.join/select-second)
+              (tr :map.join/select-first))]
+           [:> Box
+            [:> Button {:variant "outlined" :size "small"
+                        :on-click #(==> [::events/close-join-tool])}
+             (tr :map.join/close)]]])]])))

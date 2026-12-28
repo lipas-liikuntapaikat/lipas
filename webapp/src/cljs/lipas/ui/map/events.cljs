@@ -323,48 +323,30 @@
     [:new-sports-site :data :activities]
     [:sports-sites edit-id :editing :activities]))
 
-(defn- update-part-references
-  "Updates what refers to the parts of the route being edited with `f`:
-  its activity routes. What was last selected on the map for one of them is
-  forgotten, as the next one to be added would start from it."
-  [db edit-id f]
+(defn- set-activities
+  "Sets the activities of the site being edited, if it has any, after the
+  parts of its route have changed. Forgets what was last selected on the map
+  for one of their routes, as the next one to be added would start from it."
+  [db edit-id activities]
   (let [path (activities-path edit-id)]
     (cond-> (assoc-in db [:map :mode :selected-features] #{})
-      (get-in db path) (update-in path f))))
+      (get-in db path) (assoc-in path activities))))
 
-(defn- sync-joins
-  "Undoing or redoing the joining of two route parts must do the same to
-  what refers to them. A join was undone when the part it removed is back in
-  `geoms`, and redone when that is gone again."
-  [db edit-id geoms]
-  (let [joins-path [:map :temp edit-id :joins]]
-    (reduce-kv
-      (fn [db i {:keys [first-id second-id fids-before undone?]}]
-        (let [back? (some? (route-join/feature geoms second-id))]
-          (if (= back? undone?)
-            db
-            (-> db
-                (assoc-in (conj joins-path i :undone?) back?)
-                (update-part-references
-                  edit-id
-                  (if back?
-                    #(route-join/split-references % fids-before first-id second-id)
-                    #(route-join/join-references % first-id second-id)))))))
+(defn- sync-joins [db edit-id]
+  (let [history-path [:map :temp edit-id]
+        history (get-in db history-path)
+        [new-history activities] (route-join/sync-joins history (get-in db (activities-path edit-id)))]
+    (if (= history new-history)
       db
-      (get-in db joins-path []))))
-
-(defn- forget-redo
-  "The undo `history` of an edit after a new change."
-  [history]
-  (-> history
-      (assoc :redo-stack '())
-      (update :joins #(into [] (remove :undone?) %))))
+      (-> db
+          (assoc-in history-path new-history)
+          (set-activities edit-id activities)))))
 
 ;; Callback from OpenLayers
 (rf/reg-event-fx ::undo-done
   (fn [{:keys [db]} [_ lipas-id geoms]]
     (let [path [:sports-sites lipas-id :editing :location :geometries]]
-      {:db (cond-> (sync-joins db lipas-id geoms)
+      {:db (cond-> (sync-joins db lipas-id)
              true (update-in [:map :mode] merge {:geoms geoms
                                                  :join nil
                                                              ;; Restore the previous sub-mode
@@ -389,7 +371,7 @@
       {:db (-> db
                (update-in [:map :temp lipas-id :undo-stack] conj old-geoms)
                (assoc-in [:map :mode :geoms] geoms)
-               (update-in [:map :temp lipas-id] forget-redo)
+               (update-in [:map :temp lipas-id] route-join/forget-redo)
                (assoc-in path new-geoms))
        :dispatch-n
        [[::show-problems (map-utils/find-problems new-geoms)]]})))
@@ -400,7 +382,7 @@
           curr-geoms (-> db :map :mode :geoms)]
       {:db (cond-> db
              curr-geoms (update-in [:map :temp "new" :undo-stack] conj curr-geoms)
-             true (update-in [:map :temp "new"] forget-redo)
+             true (update-in [:map :temp "new"] route-join/forget-redo)
              true (update-in [:map :mode] merge {:name :adding
                                                  :geoms geoms
                                                  :sub-mode :editing}))
@@ -413,7 +395,7 @@
           curr-geoms (-> db :map :mode :geoms)]
       {:db (-> db
                (assoc-in [:map :mode :geoms] geoms)
-               (update-in [:map :temp "new"] forget-redo)
+               (update-in [:map :temp "new"] route-join/forget-redo)
                (update-in [:map :temp "new" :undo-stack] conj curr-geoms))
        :dispatch-n [[::show-problems (map-utils/find-problems geoms)]]})))
 
@@ -493,18 +475,12 @@
     (let [{:keys [name lipas-id geoms join]} (-> db :map :mode)
           {first-id :first second-id :second choices :choices} join
           edit-id (if (= :adding name) "new" lipas-id)
+          activities (get-in db (activities-path edit-id))
           joined (route-join/join geoms first-id second-id choices)]
       {:db (-> db
                (assoc-in [:map :mode :join] nil)
-               (update-in [:map :temp edit-id] forget-redo)
-               (update-in [:map :temp edit-id :joins] conj
-                          {:first-id first-id
-                           :second-id second-id
-                           :fids-before (route-join/route-fids (get-in db (activities-path edit-id)))
-                           :undone? false})
-               (update-part-references
-                 edit-id
-                 #(route-join/join-references % first-id second-id)))
+               (update-in [:map :temp edit-id] route-join/add-join activities first-id second-id)
+               (set-activities edit-id (route-join/join-references activities first-id second-id)))
        :dispatch (if (= "new" edit-id)
                    [::update-new-geom joined]
                    [::update-geometries lipas-id joined])})))

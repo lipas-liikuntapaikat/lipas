@@ -420,7 +420,6 @@
    {:keys [first-coords second-coords first-to-second? details joint gap-m] :as preview}]
   (let [props #(:properties (route-join/feature geoms %))
         direction (some #(when (= :travel-direction (:key %)) %) details)
-        chosen (some-> direction (route-join/chosen choices))
         ->line (fn [coords travel-direction style]
                  (doto (map-utils/->ol-feature
                          (clj->js {:type "Feature"
@@ -430,7 +429,7 @@
         ->part (fn [part number coords joined-end]
                  (->line coords
                          (if direction
-                           (get direction (or chosen part))
+                           (get direction (get choices :travel-direction part))
                            (:travel-direction (props first-id)))
                          (styles/join-part-style-fn part number joined-end)))]
     (if preview
@@ -446,6 +445,22 @@
                  (styles/join-part-style-fn :first 1 nil))]))))
 
 (def join-panel-id "join-panel")
+(def drawer-id "map-drawer")
+
+(def min-map-width-beside-join-panel
+  "On narrower screens the map is seen below the panel."
+  280)
+
+(defn- covered-until
+  "How far from its left edge the map is covered by the element `id`."
+  [^js lmap id]
+  (let [^js area (.getBoundingClientRect (.getTargetElement lmap))
+        ^js element (some-> (.getElementById js/document id) .getBoundingClientRect)]
+    (if (and element
+             ;; the drawer is above the map when it's closed
+             (< (.-top area) (.-bottom element)))
+      (max 0 (- (.-right element) (.-left area)))
+      0)))
 
 (defn- show-joint!
   "Moves the map to the place where two parts would be joined, unless it is
@@ -453,14 +468,11 @@
   narrow screen."
   [{:keys [^js lmap] :as map-ctx} {:keys [joint]}]
   (let [[width height] (.getSize lmap)
-        ^js panel (.getElementById js/document join-panel-id)
-        panel-right (if panel
-                      (- (.-right (.getBoundingClientRect panel))
-                         (.-left (.getBoundingClientRect (.getTargetElement lmap))))
-                      0)
-        [top right bottom left :as padding] (if (< 400 (- width panel-right))
-                                              [80 60 100 (+ 40 panel-right)]
-                                              [(* 0.65 height) 40 100 40])
+        panel-right (covered-until lmap join-panel-id)
+        [top right bottom left :as padding]
+        (if (<= min-map-width-beside-join-panel (- width panel-right))
+          [80 60 100 (+ 40 panel-right)]
+          [(* 0.65 height) 40 100 (+ 40 (covered-until lmap drawer-id))])
         coords (map #(map-utils/wgs84->epsg3067 (clj->js (take 2 %))) joint)
         in-view? (fn [coord]
                    (let [[x y] (.getPixelFromCoordinate lmap coord)]
