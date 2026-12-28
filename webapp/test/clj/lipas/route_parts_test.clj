@@ -58,6 +58,21 @@
                  undo
                  fids))))))
 
+(deftest split-test
+  (let [before (site ["a" "x"] (routes ["x" "a"] ["a"] ["x"] #{"a"}))
+        split (change before ["a" "b" "x"] {"a" ["a" "b"]})]
+    (is (= [["x" "a" "b"] ["a" "b"] ["x"] #{"a" "b"}] (update (fids split) 3 set)))
+    (is (= (:activities before) (:activities (undo split))))
+    (is (= (:activities split) (:activities (redo (undo split)))))
+    (testing "joined back"
+      (let [joined (change split ["a" "x"] (route-join/became "a" "b"))]
+        (is (= (map set (fids before)) (map set (fids joined))))
+        (is (= (:activities split) (:activities (undo joined))))))
+    (testing "undone after the routes have been edited, one with either half gets the whole part"
+      (let [edited (edit-routes split ["b"] ["x" "b"] ["x" "a" "b"] ["x"])]
+        (is (= [["a"] ["x" "a"] ["x" "a"] ["x"]] (fids (undo edited))))
+        (is (= (:activities edited) (:activities (redo (undo edited)))))))))
+
 (deftest remove-test
   (let [before (site ["a" "b"] (routes ["b" "a"] ["b"] ["a"] nil))
         removed (change before ["a"])]
@@ -134,6 +149,7 @@
       :draw (change state (conj ids new-id))
       :delete (cond-> state part-1 (change (disj ids part-1)))
       :replace (change state [new-id])
+      :split (cond-> state part-1 (change (conj ids new-id) {part-1 [part-1 new-id]}))
       :join (cond-> state part-2 (change (disj ids part-2) (route-join/became part-1 part-2)))
       :undo (undo state)
       :redo (redo state)
@@ -170,7 +186,7 @@
 
 (defspec every-state-has-its-references 500
   ;; ... however it is reached
-  (prop/for-all [ops (steps :draw :delete :replace :join :join :undo :undo :undo :redo :redo)]
+  (prop/for-all [ops (steps :draw :delete :replace :split :split :join :join :undo :undo :undo :redo :redo)]
                 (loop [state start
                        seen {0 (:activities start)}
                        [op & ops] ops]
@@ -183,8 +199,26 @@
                            (or (not moved?) (= (get seen depth) (:activities new-state)))
                            (recur new-state (assoc seen depth (:activities new-state)) ops)))))))
 
+(defspec split-and-join-gives-back-the-original 200
+  (prop/for-all [ops (steps :draw :delete :split :join :undo :redo :edit-route)
+                 a gen/nat]
+                (let [state (reduce step (step start [:draw 0 0]) ops)
+                      ids (feature-ids state)
+                      part (when (seq ids) (nth (vec ids) (mod a (count ids))))
+                      ;; cut in many, joined in any order
+                      halves [part "n1" "n2" "n3"]
+                      split (fn [state [from new-id]]
+                              (change state (conj (feature-ids state) new-id) {from [from new-id]}))
+                      join (fn [state second-id]
+                             (change state (disj (feature-ids state) second-id) (route-join/became part second-id)))]
+                  (or (nil? part)
+                      (let [cut (reduce split state (map vector halves (rest halves)))
+                            joined (reduce join cut ["n2" "n1" "n3"])]
+                        (and (= (fid-sets state) (fid-sets joined))
+                             (= (:activities state) (:activities (nth (iterate undo joined) 6)))))))))
+
 (defspec with-route-edits 500
-  (prop/for-all [ops (steps :draw :delete :replace :join :join :undo :undo :undo :redo :redo :edit-route :edit-route)]
+  (prop/for-all [ops (steps :draw :delete :replace :split :split :join :join :undo :undo :undo :redo :redo :edit-route :edit-route)]
                 (loop [state start
                        [op & ops] ops]
                   (or (nil? op)
@@ -192,13 +226,13 @@
                             there-and-back (when (not= state new-state)
                                              (case (first op)
                                                :undo (redo new-state)
-                                               (:redo :draw :delete :replace :join) (undo new-state)
+                                               (:redo :draw :delete :replace :split :join) (undo new-state)
                                                nil))]
                         (and (valid? new-state)
                              ;; no route with parts is lost or left without them
                              ;; unless they were removed
                              (= 3 (count (fids new-state)))
-                             (or (not= :join (first op))
+                             (or (not (#{:split :join} (first op)))
                                  (= (map empty? (fids state)) (map empty? (fids new-state))))
                              (or (= :edit-route (first op))
                                  (others-untouched? state new-state))

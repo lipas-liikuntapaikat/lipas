@@ -552,13 +552,25 @@
                     (fn [f] (aset f "id" (str (random-uuid)))))
     splitted))
 
-(defn split-at-coords [ol-feature coords]
+(defn split-at-coords
+  "`ol-feature`, a line, cut in two at the point of it closest to `coords`,
+  or nil if that is one of its ends. Both halves have all its properties,
+  and the first one keeps its id."
+  [^js ol-feature coords]
   (let [point #js {:type "Point" :coordinates coords}
         line (.writeFeatureObject geoJSON ol-feature)
-        nearest (turf-nearest-point-on-line line point)]
-    (-> line
-        (split-by-features nearest)
-        ->ol-features)))
+        nearest (turf-nearest-point-on-line line point)
+        halves (-> line
+                   (split-by-features nearest)
+                   ->ol-features)]
+    (when (< 1 (count halves))
+      (map-indexed (fn [idx ^js half]
+                     (doto (.clone ol-feature)
+                       (.setGeometry (.getGeometry half))
+                       (.setId (if (zero? idx) (.getId ol-feature) (.getId half)))
+                       ;; not that of the hover
+                       (.setStyle nil)))
+                   halves))))
 
 (defn fix-kinks* [f]
   (let [kinks (turf-kinks f)]

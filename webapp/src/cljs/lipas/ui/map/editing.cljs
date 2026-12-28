@@ -104,40 +104,31 @@
     (assoc-in map-ctx [:interactions :delete] interaction)))
 
 (defn enable-splitting!
-  [{:keys [^js lmap layers] :as map-ctx} geoms on-modify]
+  "A click cuts a line in two. `on-split` is called with the geometries and
+  with which part became which (see `lipas.route-parts`)."
+  [{:keys [^js lmap layers] :as map-ctx} geoms on-split]
   (let [^js layer (-> layers :overlays :edits)
         source (.getSource layer)
         _ (.clear source)
         features (-> geoms clj->js map-utils/->ol-features)
         _ (.addFeatures source features)
         split (Select. #js {:layers #js [layer]
-                            :style styles/hover-style})
-        source (.getSource layer)]
+                            :style styles/hover-style})]
     (.addInteraction lmap split)
     (.on split "select"
          (fn [^js e]
-           (let [selected (.-selected e)
+           (let [^js f (first (.-selected e))
                  euref (.. e -mapBrowserEvent -coordinate)
-                 wgs (proj/toLonLat euref "EPSG:3067")]
-             (when (not-empty selected)
-               (doseq [f selected]
-                 (when-let [splitted (map-utils/split-at-coords f wgs)]
-                   ;; Attempting to preserve natural order with splitted geoms
-                   (let [fs #js[]]
-                     (doseq [f1 (.getFeatures source)]
-                       (if (= f1 f)
-                         (do
-                           (when-let [pt1 (first splitted)]
-                             (.push fs pt1))
-                           (when-let [pt2 (second splitted)]
-                             (.push fs pt2)))
-                         (.push fs f1)))
-                     (.clear source)
-                     (.addFeatures source fs))))
-
-               (doto (.getFeatures split)
-                 (.clear))
-               (on-modify (map-utils/->geoJSON-clj (.getFeatures source)))))))
+                 wgs (proj/toLonLat euref "EPSG:3067")
+                 halves (some-> f (map-utils/split-at-coords wgs))]
+             (.clear (.getFeatures split))
+             (when halves
+               ;; in the place of the one that was split
+               (let [fs (into-array (mapcat #(if (identical? f %) halves [%]) (.getFeatures source)))]
+                 (.clear source)
+                 (.addFeatures source fs)
+                 (on-split (map-utils/->geoJSON-clj (.getFeatures source))
+                           {(.getId f) (mapv (fn [^js half] (.getId half)) halves)}))))))
     (-> map-ctx
         map-utils/enable-edits-hover!
         (assoc-in [:interactions :split] split))))
@@ -536,7 +527,8 @@
       :drawing-hole (-> map-ctx
                         (set-view-only-edit-mode! mode)
                         (start-drawing-hole! on-modify))
-      :splitting (enable-splitting! map-ctx geoms on-modify)
+      :splitting (enable-splitting! map-ctx geoms (fn [f became]
+                                                    (==> [::events/update-new-geom f became])))
       :joining (set-joining-mode! map-ctx mode)
       :simplifying (simplify-edits! map-ctx mode)
       :undo (or (==> [::events/undo-done "new" undo-geoms]) map-ctx)
@@ -743,7 +735,8 @@
                          ;;(continue-editing! on-modifyend)
                      (enable-delete! on-modifyend))
        :splitting (-> map-ctx
-                      (enable-splitting! geoms on-modifyend))
+                      (enable-splitting! geoms (fn [f became]
+                                                 (==> [::events/update-geometries lipas-id f became]))))
        :joining (set-joining-mode! map-ctx mode)
        :undo (undo-edits! map-ctx mode)
        :importing (refresh-edits! map-ctx mode)
