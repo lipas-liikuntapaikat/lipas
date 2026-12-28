@@ -5,6 +5,7 @@
             [lipas.data.ptv-review :as ptv-sync]
             [lipas.polygon-checks :as polygon-checks]
             [lipas.route-join :as route-join]
+            [lipas.ui.map.db :as db]
             [lipas.ui.ptv.review-data :as ptv-review]
             [lipas.ui.ptv.review-fetch :as review-fetch]
             [re-frame.core :as rf]
@@ -73,6 +74,11 @@
   (fn [m _]
     (:focus m)))
 
+(rf/reg-sub ::view-link
+  :<- [::map]
+  (fn [m _]
+    (:view-link m)))
+
 (rf/reg-sub ::popup
   :<- [::map]
   (fn [m _]
@@ -87,7 +93,7 @@
          (nil? detail))           "100%"
     (and (not (#{"xs" "sm"} media-width))
          (= :analysis mode-name)) "700px"
-    :else                         "530px"))
+    :else                         (str db/side-panel-width "px")))
 
 (rf/reg-sub ::drawer-width
   :<- [:lipas.ui.search.subs/search-results-view]

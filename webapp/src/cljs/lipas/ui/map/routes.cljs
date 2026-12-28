@@ -17,7 +17,15 @@
      :controllers
      [{:start
        (fn [_]
-         (==> [:lipas.ui.map.events/show-sports-site* nil]))}]}]
+         (==> [:lipas.ui.map.events/show-sports-site* nil]))}
+      ;; A link to a view of the map (lipas.view-link)
+      {:identity
+       (fn [match]
+         (not-empty (:query-params match)))
+       :start
+       (fn [params]
+         (when params
+           (==> [:lipas.ui.map.events/open-view-link params])))}]}]
 
    ["/loi/:loi-id"
     {:name       :lipas.ui.routes.map/loi-view

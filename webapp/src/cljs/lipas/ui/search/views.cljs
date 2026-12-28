@@ -9,6 +9,7 @@
             ["@mui/material/IconButton$default" :as IconButton]
             ["@mui/material/Stack$default" :as Stack]
             ["@mui/material/TablePagination$default" :as TablePagination]
+            ["@mui/material/TextField$default" :as TextField]
             ["@mui/material/ToggleButton$default" :as ToggleButton]
             ["@mui/material/ToggleButtonGroup$default" :as ToggleButtonGroup]
             ["@mui/material/Tooltip$default" :as Tooltip]
@@ -622,6 +623,35 @@
           :on-click #(==> [::events/save-current-search @name'])}
          (tr :actions/save)]]])))
 
+(defn- copy-link-button [{:keys [tr]}]
+  [:> Tooltip {:title (tr :search/copy-link-tooltip)
+               ;; The button's name is its text
+               :describe-child true}
+   [:> Button
+    {:size "small"
+     :start-icon (r/as-element [:> Icon "link"])
+     :on-click #(==> [:lipas.ui.map.events/copy-view-link])}
+    (tr :search/copy-link)]])
+
+(defn- link-dialog
+  "The link for copying by hand"
+  [{:keys [tr]}]
+  (let [url (<== [:lipas.ui.map.subs/view-link])
+        close #(==> [:lipas.ui.map.events/show-view-link nil])]
+    [:> Dialog {:open (some? url) :on-close close :full-width true}
+     [:> DialogContent
+      [:> Typography {:sx {:mb 2}} (tr :search/copy-link-by-hand)]
+      [:> TextField
+       {:value (or url "")
+        :full-width true
+        :multiline true
+        :auto-focus true
+        :on-focus (fn [^js e] (.select (.-target e)))
+        :slot-props #js {:htmlInput #js {:readOnly true
+                                         :aria-label (tr :search/copy-link)}}}]]
+     [:> DialogActions
+      [:> Button {:on-click close} (tr :actions/close)]]]))
+
 (defn search-view [{:keys [tr on-result-click]}]
   (let [total (<== [::subs/search-results-total-count])
         result-view (<== [::subs/search-results-view])
@@ -637,6 +667,8 @@
 
      (when (= result-view :table)
        [save-dialog])
+
+     [link-dialog {:tr tr}]
 
      [:> Stack
       {:sx {:px 2
@@ -673,7 +705,7 @@
          :spacing 1
          :justify-content "space-between"
          :direction "row"
-         :style {:padding-top "0.5em" :padding-bottom "0.5em"}}
+         :style {:padding-top "0.5em" :padding-bottom "0.5em" :flex-wrap "wrap"}}
 
         ;; Results ocunt
         [:> Typography
@@ -716,9 +748,10 @@
                         (swap! ugly-forcer inc))}
            (tr :search/clear-filters)])
 
-        ;; Change result view (list | table)
-
-        [:> Stack {:direction "row"}
+        ;; Copy link, change result view (list | table)
+        ;; On the right also when there's no room for them on the first row
+        [:> Stack {:direction "row" :align-items "center" :style {:margin-left "auto"}}
+         [copy-link-button {:tr tr}]
          [:> Tooltip {:title (tr :search/list-view)}
           [:> IconButton {:on-click #(==> [::events/set-results-view :list])}
            [:> Icon {:color (if (= :list result-view)

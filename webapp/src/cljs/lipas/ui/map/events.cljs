@@ -7,15 +7,20 @@
             [lipas.data.ptv-review :as ptv-sync]
             [lipas.gpx :as gpx]
             [lipas.polygon-checks :as polygon-checks]
+            [lipas.roles :as roles]
             [lipas.route-join :as route-join]
             [lipas.route-parts :as route-parts]
             [lipas.search-views :as search-views]
+            [lipas.ui.map.db :as map-db]
             [lipas.ui.map.hooks :as hooks]
             [lipas.ui.map.utils :as map-utils]
             [lipas.ui.ptv.review-data :as ptv-review]
             [lipas.ui.ptv.review-fetch :as review-fetch]
+            [lipas.ui.search.db :as search-db]
             [lipas.ui.utils :refer [==>] :as utils]
-            [re-frame.core :as rf]))
+            [lipas.view-link :as view-link]
+            [re-frame.core :as rf]
+            [reitit.frontend.easy :as rfe]))
 
 (defn wgs84->epsg3067 [wgs84-coords]
   (let [proj (proj/get "EPSG:3067")
@@ -218,6 +223,122 @@
           true       (assoc-in [:map :drawer-open?] drawer-open?)
           lipas-id   (assoc-in [:map :last-shown-lipas-id] lipas-id)
           different? (assoc-in [:map :selected-sports-site-tab] 0))))))
+
+;; Links to a view of the map ;;
+
+(defn- default-search [db]
+  (if (:logged-in? db) search-db/default-db-logged-in search-db/default-db))
+
+(defn- link-opts [db]
+  (let [statuses (set (keys (get-in db [:sports-sites :statuses])))]
+    {:default-statuses (get-in (default-search db) [:filters :statuses])
+     ;; As the status filter offers them (lipas.ui.search.subs/statuses)
+     :visible-statuses (cond-> statuses
+                         (not (roles/check-privilege
+                                (get-in db [:user :login])
+                                {:city-code ::roles/any
+                                 :type-code ::roles/any
+                                 :activity ::roles/any
+                                 :lipas-id ::roles/any
+                                 :org-id ::roles/any}
+                                :site/edit-any-status))
+                         (disj "incorrect-data"))}))
+
+(defn- beside-panel
+  "How many meters the middle of the whole map is to the left of the middle
+  of the part that the side panel leaves visible. That's the point in a
+  link: a window of another size, such as a phone's, has another middle of
+  the whole map. The panel counts also when the table covers the map, but
+  not on small screens, where it's closed to begin with."
+  [db zoom]
+  (if (small-screen? db)
+    0
+    (* (/ map-db/side-panel-width 2) (/ 8192 (Math/pow 2 zoom)))))
+
+(rf/reg-event-fx ::copy-view-link
+  (fn [{:keys [db]} _]
+    (let [{:keys [string filters results-view]} (:search db)
+          ;; A table returned to from a site is of the area before the site
+          {:keys [center-wgs84 zoom]} (search-views/search-area db)
+          {:keys [lon lat]} (wgs84->epsg3067 [(:lon center-wgs84) (:lat center-wgs84)])
+          lonlat (epsg3067->wgs84-fast #js [(+ lon (beside-panel db zoom)) lat])
+          view {:center {:lon (aget lonlat 0) :lat (aget lonlat 1)}
+                :zoom zoom
+                :string string
+                :filters filters
+                :results-view results-view
+                :basemap (get-in db [:map :basemap :layer])}
+          url (str (.. js/window -location -origin)
+                   (rfe/href :lipas.ui.routes.map/map)
+                   "?"
+                   (view-link/->query (view-link/->params view (link-opts db))))]
+      {:lipas.ui.effects/write-clipboard!
+       {:text url
+        :on-success [::view-link-copied]
+        :on-failure [::show-view-link url]}
+       :tracker/event! ["map" "copy-view-link"]})))
+
+(rf/reg-event-fx ::view-link-copied
+  (fn [{:keys [db]} _]
+    (let [tr (:translator db)]
+      {:dispatch [:lipas.ui.events/set-active-notification
+                  {:message (if (get-in db [:search :filters :edit-permission?])
+                              (tr :search/link-copied-without-permissions)
+                              (tr :search/link-copied))
+                   :success? true}]})))
+
+(rf/reg-event-db ::show-view-link
+  ;; For copying by hand. Nil closes the dialog.
+  (fn [db [_ url]]
+    (assoc-in db [:map :view-link] url)))
+
+(rf/reg-cofx ::history-entry
+  ;; The browser's name for the page of its history that's shown. The same
+  ;; one again after Back, another one for a link followed again. Nil in
+  ;; browsers without the Navigation API.
+  (fn [cofx _]
+    (let [^js navigation (.-navigation js/window)
+          ^js entry (some-> navigation .-currentEntry)]
+      (assoc cofx ::history-entry (some-> entry .-key)))))
+
+(defn- show-place [db {:keys [lon lat]} zoom]
+  (update db :map merge {:center (-> (wgs84->epsg3067 [lon lat])
+                                     (update :lon - (beside-panel db zoom)))
+                         :zoom zoom}))
+
+(rf/reg-event-fx ::open-view-link
+  ;; `params` are the query parameters of the map's address. They stay in
+  ;; the address bar, for a reload or a bookmark, until the user goes on to
+  ;; another page. Coming back with Back mustn't undo what the user has done
+  ;; since, so each link is opened once.
+  [(rf/inject-cofx ::history-entry)]
+  (fn [{:keys [db] ::keys [history-entry]} [_ params]]
+    (let [view (view-link/<-params params (link-opts db))
+          link (or history-entry view)]
+      (when (and view (not (contains? (get-in db [:map :opened-links]) link)))
+        (let [{:keys [center zoom string filters results-view basemap]} view
+              search (-> (default-search db)
+                         (merge (select-keys (:search db) [:request-id :results-fast
+                                                           :selected-results-table-columns]))
+                         (assoc :string string)
+                         (update :filters merge filters)
+                         (cond->
+                           results-view (assoc :results-view results-view)
+                           ;; Without a place, to where the results are
+                           (and (not center) (or string filters)) (assoc :fit-view? true)))]
+          {:db (-> db
+                   (assoc :search search)
+                   (update :map merge (select-keys map-db/default-db [:basemap :selected-overlays]))
+                   (update-in [:map :opened-links] (fnil conj #{}) link)
+                   (cond->
+                     center (show-place center zoom)
+                     basemap (assoc-in [:map :basemap :layer] basemap)
+                     ;; Closed on phones to begin with
+                     (= :table results-view) (assoc-in [:map :drawer-open?] true))
+                   search-views/switch)
+           ;; A map not shown yet searches when it knows its area
+           :fx [(when (get-in db [:map :extent])
+                  [:dispatch [:lipas.ui.search.events/submit-search]])]})))))
 
 ;; Geom editing events ;;
 
