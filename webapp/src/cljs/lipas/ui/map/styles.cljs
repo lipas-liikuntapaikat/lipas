@@ -120,7 +120,7 @@
 
 (defn ->symbol-style
   [m & {hover? :hover selected? :selected planned? :planned planning? :planning
-        closed? :closed}]
+        closed? :closed zoomed-out? :zoomed-out}]
   (let [on-top? (or selected? hover?)
         faded? (and closed? (not on-top?))
         fill-alpha (case (:shape m)
@@ -179,7 +179,11 @@
                              :lineDash stroke-dash
                              :width line-width})
         casing (when (= "linestring" (:shape m))
-                 (->casing-style {:alpha (cond faded? 0.45 on-top? 0.5 :else 0.75)
+                 (->casing-style {:alpha (cond
+                                           faded? 0.45
+                                           on-top? 0.5
+                                           zoomed-out? 0.5
+                                           :else 0.75)
                                   :width (+ line-width 1.5)
                                   :line-dash (when faded? stroke-dash)}))
         line-dash (case (:shape m)
@@ -281,6 +285,21 @@
 (def planning-symbols
   (reduce (fn [m [k v]] (assoc m k (->symbol-style v :planning true))) {} styleset))
 
+;; Where routes are close together their casings add up, so they are lighter
+;; when a lot of them is in view.
+(def zoomed-out-resolution
+  "Meters per pixel. Zoom 10 is 8, and 9 is 16."
+  6)
+
+(def zoomed-out-symbols
+  (reduce (fn [m [k v]] (assoc m k (->symbol-style v :zoomed-out true))) {} styleset))
+
+(def zoomed-out-planned-symbols
+  (reduce (fn [m [k v]] (assoc m k (->symbol-style v :planned true :zoomed-out true))) {} styleset))
+
+(def zoomed-out-planning-symbols
+  (reduce (fn [m [k v]] (assoc m k (->symbol-style v :planning true :zoomed-out true))) {} styleset))
+
 (def closed-symbols
   (reduce (fn [m [k v]] (assoc m k (->symbol-style v :closed true))) {} styleset))
 
@@ -304,10 +323,12 @@
 (defn feature-style [f resolution]
   (let [type-code (.get f "type-code")
         status (.get f "status")
+        zoomed-out? (< zoomed-out-resolution resolution)
         style (get (cond
-                     (= "planning" status) planning-symbols
-                     (= "planned" status) planned-symbols
+                     (= "planning" status) (if zoomed-out? zoomed-out-planning-symbols planning-symbols)
+                     (= "planned" status) (if zoomed-out? zoomed-out-planned-symbols planned-symbols)
                      (status/out-of-service status) closed-symbols
+                     zoomed-out? zoomed-out-symbols
                      :else symbols)
                    type-code)]
     (shift-likely-overlapping! type-code style resolution f)
