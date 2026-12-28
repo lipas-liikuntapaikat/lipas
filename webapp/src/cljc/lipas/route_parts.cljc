@@ -25,13 +25,13 @@
 ;; undoing the change does (`origins`).
 
 (defn- ids [fcoll]
-  (into #{} (keep :id) (:features fcoll)))
+  (into [] (comp (keep :id) (distinct)) (:features fcoll)))
 
 (defn- with-removed
   "`became` with the parts that disappeared without becoming anything."
   [became old-ids new-ids]
   (into (or became {})
-        (comp (remove #(or (new-ids %) (contains? became %)))
+        (comp (remove #(or (contains? became %) ((set new-ids) %)))
               (map (fn [id] [id []])))
         old-ids))
 
@@ -40,47 +40,58 @@
                         {}
                         (for [[old news] became, new news] [old new]))]
     (into origins
-          (comp (remove #(or (old-ids %) (contains? origins %)))
+          (comp (remove #(or (contains? origins %) ((set old-ids) %)))
                 (map (fn [id] [id []])))
           new-ids)))
 
 (defn- update-fids
-  "Calls `f` with the fids, the key and the id of every route of `activities`."
+  "Calls `f` with the fids and the key of every route of `activities`, and
+  whether it is its activity's only one."
   [activities f]
   (into (empty activities)
-        (map (fn [[activity-k activity]]
+        (map (fn [[activity-k {:keys [routes] :as activity}]]
                [activity-k
                 (cond-> activity
-                  (seq (:routes activity))
-                  (update :routes
-                          (fn [routes]
-                            (mapv (fn [{:keys [id fids] :as route}]
-                                    (let [new-fids (f fids [activity-k id])]
-                                      (cond-> route
-                                        (not (and (empty? fids) (empty? new-fids)))
-                                        (assoc :fids new-fids))))
-                                  routes))))]))
+                  (seq routes)
+                  (assoc :routes
+                         (mapv (fn [{:keys [id fids] :as route}]
+                                 (let [new-fids (f fids [activity-k id] (= 1 (count routes)))]
+                                   (cond-> route
+                                     (not (and (empty? fids) (empty? new-fids)))
+                                     (assoc :fids new-fids))))
+                               routes)))]))
         activities))
 
-(defn- route-fids
-  "{[activity-key route-id] fids}"
-  [activities]
-  (into {}
-        (for [[activity-k {:keys [routes]}] activities
-              {:keys [id fids]} routes]
-          [[activity-k id] fids])))
+(defn- snapshot
+  "The ids of the parts, and the fids of the routes as {[activity-key
+  route-id] fids}."
+  [ids activities]
+  {:ids ids
+   :fids (into {}
+               (for [[activity-k {:keys [routes]}] activities
+                     {:keys [id fids]} routes]
+                 [[activity-k id] fids]))})
+
+(defn- every-part?
+  "Does an activity's only route have every part of the site? The form shows
+  it as having them (activities.subs/routes), also when it has none of them:
+  nobody chose any, or the references are broken. When it has just some,
+  they have been chosen in the form for several routes."
+  [fids ids]
+  (or (every? (set fids) ids)
+      (not-any? (set fids) ids)))
 
 (defn- convert
   "`activities` with their routes' references changed as `to` tells. `from`
-  is the same turned around. When going back to where the routes have been,
-  `here` and `there` are their `route-fids` last time on either side: a route
-  that is as it was here becomes what it was there. One that has been changed
+  is the same turned around. `here` and `there` are the `snapshot`s of the
+  two sides, without :fids on the first time over. A route that is as it was
+  here the last time becomes what it was there. One that has been changed
   since then keeps its changes."
   [activities {:keys [to from here there]}]
   (update-fids
     activities
-    (fn [fids route-k]
-      (let [had (get there route-k)
+    (fn [fids route-k only?]
+      (let [had (get (:fids there) route-k)
             ;; Of the parts it was made of, those the route had. If none,
             ;; all: leaving them out would lose a stretch the route does have.
             convert-id (fn [id]
@@ -88,9 +99,17 @@
                            (or (seq (filter (set had) new-ids)) new-ids)))
             ;; e.g. a removed part comes back to the routes that had it
             returning (filter #(= [] (get from %)) had)
-            new-fids (into [] (comp cat (distinct)) [(mapcat convert-id fids) returning])]
+            new-fids (into [] (comp cat (distinct)) [(mapcat convert-id fids) returning])
+            new-fids (if (and only? (or (every-part? fids (:ids here))
+                                        (every-part? new-fids (:ids there))))
+                       (into [] (distinct) (concat (filter (set (:ids there)) new-fids) (:ids there)))
+                       new-fids)]
         (cond
-          (and (contains? here route-k) (= (set fids) (set (get here route-k)))) had
+          (and (contains? (:fids here) route-k)
+               (contains? (:fids there) route-k)
+               (= (set fids) (set (get (:fids here) route-k))))
+          had
+
           (= (set fids) (set new-fids)) fids
           :else new-fids)))))
 
@@ -106,30 +125,39 @@
           new-ids (ids new-geoms)
           became (with-removed became old-ids new-ids)
           origins (origins became old-ids new-ids)
-          new-activities (convert activities {:to became :from origins})
+          parts-changed? (or (seq became) (seq origins))
+          new-activities (cond-> activities
+                           parts-changed?
+                           (convert {:to became :from origins :here {:ids old-ids} :there {:ids new-ids}}))
           history (-> history
                       ;; what had been undone can't be redone any more
                       (assoc :redo-stack '())
                       (update :changes #(into [] (remove :undone?) %)))]
       [(cond-> history
          old-geoms (update :undo-stack conj old-geoms)
-         (and old-geoms (or (seq became) (seq origins)))
+         (and old-geoms parts-changed?)
          (update :changes conj {:depth (count undo-stack)
                                 :became became
                                 :origins origins
-                                :before (route-fids activities)
-                                :after (route-fids new-activities)
+                                :before (snapshot old-ids activities)
+                                :after (snapshot new-ids new-activities)
                                 :undone? false}))
        new-activities])))
 
 (defn- undo-change [activities {:keys [became origins before after] :as change}]
   (let [new-activities (convert activities {:to origins :from became :here after :there before})]
-    [(assoc change :undone? true :before (route-fids new-activities) :after (route-fids activities))
+    [(assoc change
+            :undone? true
+            :before (snapshot (:ids before) new-activities)
+            :after (snapshot (:ids after) activities))
      new-activities]))
 
 (defn- redo-change [activities {:keys [became origins before after] :as change}]
   (let [new-activities (convert activities {:to became :from origins :here before :there after})]
-    [(assoc change :undone? false :before (route-fids activities) :after (route-fids new-activities))
+    [(assoc change
+            :undone? false
+            :before (snapshot (:ids before) activities)
+            :after (snapshot (:ids after) new-activities))
      new-activities]))
 
 (defn sync-references

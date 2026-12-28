@@ -107,22 +107,53 @@
     (is (= undone (change undone ["a"])) "nothing to undo, and redo still works")
     (is (nil? (seq (:undo-stack (:history (change {} ["a"]))))) "the first geometry of a new site")))
 
+(defn- move-twice
+  "Two steps before the references are synced"
+  [{:keys [geoms history activities]} from to]
+  (let [[first-geoms second-geoms] (reverse (take-last 2 (reverse (get history from))))
+        [history activities] (sut/sync-references (-> history
+                                                      (update from (comp pop pop))
+                                                      (update to conj geoms first-geoms))
+                                                  activities)]
+    {:geoms second-geoms :history history :activities activities}))
+
 (deftest many-at-once-test
-  ;; two quick clicks before the references are synced
   (let [before (site ["a" "b" "c"] (routes ["b" "c"] ["b"]))
-        {:keys [geoms history activities]} (-> before
-                                               (change ["a" "c"] (route-join/became "a" "b"))
-                                               (change ["c"]))
-        pop-stack (fn [from to history]
-                    (-> history (update from pop) (update to conj geoms)))
-        [undone activities-1] (-> (iterate (partial pop-stack :undo-stack :redo-stack) history)
-                                  (nth 2)
-                                  (sut/sync-references activities))
-        [_ activities-2] (-> (iterate (partial pop-stack :redo-stack :undo-stack) undone)
-                             (nth 2)
-                             (sut/sync-references activities-1))]
-    (is (= (:activities before) activities-1))
-    (is (= activities activities-2))))
+        after (-> before
+                  (change ["a" "c"] (route-join/became "a" "b"))
+                  (change ["c"]))
+        undone (move-twice after :undo-stack :redo-stack)
+        redone (move-twice undone :redo-stack :undo-stack)]
+    (is (= [["c"] []] (fids after)))
+    (is (= (dissoc before :history) (dissoc undone :history)))
+    (is (= (dissoc after :history) (dissoc redone :history)))))
+
+(deftest only-route-test
+  (let [before (site ["a" "b"] (routes ["b" "a"]))]
+    (testing "has every part"
+      (is (= [["b" "a" "c"]] (fids (change before ["a" "b" "c"]))) "drawn")
+      (is (= [["c" "d"]] (fids (change before ["c" "d"]))) "replaced")
+      (is (= [["a"]] (fids (change before ["a"]))) "deleted")
+      (doseq [new-ids [["a" "b" "c"] ["c"] ["a"] []]
+              :let [changed (change before new-ids)]]
+        (is (= (:activities before) (:activities (undo changed))))
+        (is (= (:activities changed) (:activities (redo (undo changed)))))))
+    (testing "also one made in the form after the change that is undone"
+      (let [made (-> (site ["a" "b"] (routes)) (change ["a"]) (edit-routes #{"a"}))]
+        (is (= [#{"a" "b"}] (map set (fids (undo made)))))
+        (is (= [#{"a"}] (map set (fids (redo (undo made))))))))
+    (testing "and one that had none, or only broken references"
+      (is (= [["a" "b" "c"]] (fids (change (site ["a" "b"] (routes nil)) ["a" "b" "c"]))))
+      (is (= [["a" "b" "c"]] (fids (change (site ["a" "b"] (routes ["gone"])) ["a" "b" "c"]))))
+      (is (= [["b"]] (fids (change (site ["a" "b"] (routes ["a"])) ["b"]))) "or lost the last one"))
+    (testing "but nothing is changed until the parts change"
+      (let [moved (assoc-in (fcoll ["a" "b"]) [:features 0 :geometry] {:type "LineString"})
+            broken (routes ["gone"])]
+        (is (= broken (second (sut/change nil broken (fcoll ["a" "b"]) moved nil))))))
+    (testing "some of the parts have been chosen in the form for several routes"
+      (is (= [["a"]] (fids (change (site ["a" "b"] (routes ["a"])) ["a" "b" "c"])))))
+    (testing "one of several routes doesn't get what is drawn"
+      (is (= [["a" "b"] ["a"]] (fids (change (site ["a" "b"] (routes ["a" "b"] ["a"])) ["a" "b" "c"])))))))
 
 (deftest imported-test
   (let [id #(str "00000000-0000-4000-8000-00000000000" %)
@@ -155,10 +186,14 @@
       :redo (redo state)
       ;; as when the form of a route is accepted
       :edit-route (assoc-in state [:activities :cycling :routes (mod a 3)]
-                            {:id (mod a 3) :fids (into #{} (keep #(nth-of ids %)) [a b])}))))
+                            {:id (mod a 3) :fids (into #{} (keep #(nth-of ids %)) [a b])})
+      ;; an activity with one route, as its form writes it (or it is deleted)
+      :edit-only-route (assoc-in state [:activities :paddling :routes]
+                                 (if (zero? (mod a 3)) [] [{:id "only" :fids (set ids)}])))))
 
 (def ^:private start
-  (site ["a" "b" "c"] (routes ["a" "b"] ["b" "c"] ["c"])))
+  (site ["a" "b" "c"] (assoc (routes ["a" "b"] ["b" "c"] ["c"])
+                             :paddling {:routes [{:id "only" :fids ["c" "a" "b"]}]})))
 
 (defn- steps [& ops]
   (gen/vector (gen/tuple (gen/elements ops) gen/nat gen/nat) 0 30))
@@ -167,7 +202,9 @@
   (mapv set (fids state)))
 
 (defn- valid? [state]
-  (and (every? #(set/subset? % (feature-ids state)) (fid-sets state))
+  (and (every? #(= (feature-ids state) (set (:fids %)))
+               (get-in state [:activities :paddling :routes]))
+       (every? #(set/subset? % (feature-ids state)) (fid-sets state))
        (every? #(or (empty? %) (apply distinct? %)) (fids state))))
 
 (defn- others-untouched?
@@ -218,7 +255,7 @@
                              (= (:activities state) (:activities (nth (iterate undo joined) 6)))))))))
 
 (defspec with-route-edits 500
-  (prop/for-all [ops (steps :draw :delete :replace :split :split :join :join :undo :undo :undo :redo :redo :edit-route :edit-route)]
+  (prop/for-all [ops (steps :draw :delete :replace :split :split :join :join :undo :undo :undo :redo :redo :edit-route :edit-route :edit-only-route)]
                 (loop [state start
                        [op & ops] ops]
                   (or (nil? op)
@@ -234,8 +271,9 @@
                              (= 3 (count (fids new-state)))
                              (or (not (#{:split :join} (first op)))
                                  (= (map empty? (fids state)) (map empty? (fids new-state))))
-                             (or (= :edit-route (first op))
+                             (or (#{:edit-route :edit-only-route} (first op))
                                  (others-untouched? state new-state))
                              (or (nil? there-and-back)
-                                 (= (fid-sets state) (fid-sets there-and-back)))
+                                 (and (= (fid-sets state) (fid-sets there-and-back))
+                                      (= (:geoms state) (:geoms there-and-back))))
                              (recur new-state ops)))))))
