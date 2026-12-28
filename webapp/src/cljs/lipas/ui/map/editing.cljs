@@ -532,6 +532,9 @@
       :joining (set-joining-mode! map-ctx mode)
       :simplifying (simplify-edits! map-ctx mode)
       :undo (or (==> [::events/undo-done "new" undo-geoms]) map-ctx)
+      ;; back to :editing, which draws the geoms anew
+      :importing (do (==> [::events/imported-geoms-shown])
+                     (map-utils/fit-to-fcoll! map-ctx geoms))
       :finished (map-utils/show-feature! map-ctx geoms))))
 
 (defn update-adding-mode!

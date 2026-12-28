@@ -940,6 +940,10 @@
   (fn [db _]
     (assoc-in db [:map :mode :sub-mode] :importing)))
 
+(rf/reg-event-db ::imported-geoms-shown
+  (fn [db _]
+    (assoc-in db [:map :mode :sub-mode] :editing)))
+
 (rf/reg-event-fx ::import-selected-geoms-to-new
   (fn [{:keys [db]} _]
     (let [fcoll (map-utils/strip-z
