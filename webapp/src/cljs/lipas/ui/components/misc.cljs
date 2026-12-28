@@ -87,10 +87,12 @@
     children))
 
 (defn sub-heading [{:keys [label]}]
+  ;; Larger than the field values under it (1rem), so it reads as a heading.
   [:> Typography
    {:variant "subtitle1"
     :style
     {:margin-top    "1.5em"
      :margin-bottom "0.5em"
+     :font-size     "1.25rem"
      :font-weight   "bold"}}
    label])

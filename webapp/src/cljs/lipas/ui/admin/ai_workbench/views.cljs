@@ -535,7 +535,7 @@
         [:> Tooltip {:title "Clear all results" :arrow true}
          [:> IconButton
           {:on-click #(rf/dispatch [::events/clear-results])
-           :color    "default"}
+           :color    "error"}
           [:> Icon "delete_outline"]]]]
        (when error
          [:> Alert {:severity "error" :sx #js {:mt 1}} (str error)])])))

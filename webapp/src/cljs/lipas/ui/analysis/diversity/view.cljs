@@ -179,7 +179,8 @@
                 [:> Grid {:item true :xs 2}
                  [:> MuiTooltip {:title (tr :analysis/delete-category)}
                   [:> IconButton
-                   {:on-click #(==> [::events/delete-category idx])}
+                   {:color "error"
+                    :on-click #(==> [::events/delete-category idx])}
                    [:> Icon "delete"]]]]]]]))]))
 
 (defn overlay-switches []

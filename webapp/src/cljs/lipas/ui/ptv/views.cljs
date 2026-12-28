@@ -3209,7 +3209,11 @@
              :aria-label (tr :ptv.actions/refresh-data)
              :on-click #(==> [::events/fetch-ptv-org-data selected-org])}
             [:> Icon "refresh"]]]])
-       [:> Box {:sx #js {:minWidth 250}}
+       ;; Compact: the organisation name in the tabs' size, not the
+       ;; inputs' larger one.
+       [:> Box {:sx #js {:minWidth 250
+                         "& .MuiInputBase-root" #js {:fontSize "0.875rem"}
+                         "& .MuiInputLabel-root:not(.MuiInputLabel-shrink)" #js {:fontSize "0.875rem"}}}
         [org-selector {:label (tr :ptv.actions/select-org)}]]]
 
       (when loading?
