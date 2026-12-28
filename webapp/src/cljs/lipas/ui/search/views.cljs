@@ -571,11 +571,16 @@
           :label-fn :name
           :label2-fn (fn [search-doc]
                        (when search-doc
-                         (str (-> search-doc :type.name) ", "
-                              (-> search-doc :location.city.name)
+                         (r/as-element
+                           [:<>
+                            (when-let [closed (:closed search-doc)]
+                              [:> Typography {:component "span" :variant "inherit" :color "error"}
+                               closed " · "])
+                            (str (-> search-doc :type.name) ", "
+                                 (-> search-doc :location.city.name)
                                  ;; uncomment for search tuning
                                  ;;" " (-> % :score)
-                              )))
+                                 )])))
           :on-item-click on-result-click}])]]))
 
 (defn search-input
