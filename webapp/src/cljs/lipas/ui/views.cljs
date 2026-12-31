@@ -14,12 +14,15 @@
             [lipas.ui.events :as events]
             [lipas.ui.help.views :as help]
             [lipas.ui.login.events :as login-events]
+            [lipas.ui.login.subs :as login-subs]
+            [lipas.ui.login.views :as login-views]
             [lipas.ui.mui :as mui]
             [lipas.ui.navbar :as nav]
             [lipas.ui.reminders.views :as reminders]
             [lipas.ui.service-notices.subs :as service-notices-subs]
             [lipas.ui.service-notices.views :as service-notices]
             [lipas.ui.subs :as subs]
+            [lipas.ui.unsaved :as unsaved]
             [lipas.ui.user.subs :as user-subs]
             [lipas.ui.utils :refer [<== ==>] :as utils]
             [reagent.core :as r]))
@@ -47,7 +50,9 @@
         [:> Button
          {:variant "contained"
           :size "small"
-          :on-click #(==> [::login-events/exit-impersonation])}
+          ;; leaving impersonation resets app-db, the unsaved edits with it
+          :on-click #(unsaved/leave-edits! (fn [] (==> [::login-events/exit-impersonation]))
+                                           :discard? false)}
          (tr :login/exit-impersonation (:email impersonator))]]])))
 
 (defn main-panel []
@@ -96,7 +101,7 @@
       ;; Visible while impersonating, also on views that hide the navbar (e.g. map).
       [impersonation-banner {:tr tr}]
 
-      ;; Notices about ongoing problems in MML's map services and PTV
+      ;; Notices about ongoing problems in services Lipas depends on
       [mui/mui-theme-provider {:theme mui/jyu-theme-light}
        [service-notices/banners {:tr tr}]]
 
@@ -109,9 +114,6 @@
         {:container true
          :style     (merge {:flex-direction "column" :background-color mui/gray3}
                            (when-not show-nav? {:height "100%"}))}
-
-        ;; Drawer
-        [nav/drawer {:tr tr :logged-in? logged-in?}]
 
         ;; Account menu
         [nav/account-menu {:tr tr :logged-in? logged-in?}]
@@ -137,7 +139,7 @@
                             [:> Icon "close"]])}]
                [:> CardContent
                 [:> Typography {:variant "body2"}
-                 disclaimer]]]])])
+                 (if (keyword? disclaimer) (tr disclaimer) disclaimer)]]]])])
 
         [mui/mui-theme-provider {:theme mui/jyu-theme-light}
 
@@ -153,15 +155,26 @@
        ;; Reminders dialog
          [reminders/dialog]
 
-       ;; AI assistant launcher + panel (privilege-gated inside)
-         [assistant/view]
+       ;; A dead session's login, while edits are open
+         (when (<== [::login-subs/session-relogin])
+           [login-views/relogin-dialog])
 
        ;; Global UI-blocking confirmation dialog
          (when confirmation
-           [dialogs/confirmation-dialog confirmation])
+           [dialogs/confirmation-dialog confirmation])]]]]
 
-       ;; Global ephmeral notifications
-         (when notification
-           [notifications/notification
-            {:notification notification
-             :on-close     #(==> [::events/set-active-notification nil])}])]]]]]))
+     ;; Overlays that stay above everything, full-screen dialogs included.
+     ;; They are position:fixed without a portal, so they live outside the
+     ;; content wrapper: on full-bleed views its contain:layout would trap
+     ;; them in its stacking context, beneath the dialogs that MUI portals to
+     ;; <body> (e.g. PTV's).
+     [mui/mui-theme-provider {:theme mui/jyu-theme-light}
+
+      ;; AI assistant launcher + panel (privilege-gated inside)
+      [assistant/view]
+
+      ;; Global ephemeral notifications
+      (when notification
+        [notifications/notification
+         {:notification notification
+          :on-close     #(==> [::events/set-active-notification nil])}])]]))

@@ -1,5 +1,6 @@
 (ns lipas.ui.search.subs
-  (:require [lipas.roles :as roles]
+  (:require [lipas.data.status :as status]
+            [lipas.roles :as roles]
             [lipas.schema.sports-sites :as sports-sites-schema]
             [lipas.schema.sports-sites.location :as location-schema]
             [lipas.ui.components.selects :as selects]
@@ -53,6 +54,10 @@
 (rf/reg-sub ::types-filter
   (fn [db _]
     (-> db :search :filters :type-codes set)))
+
+(rf/reg-sub ::geometry-types-filter
+  (fn [db _]
+    (-> db :search :filters :geometry-types set)))
 
 (rf/reg-sub ::cities-filter
   (fn [db _]
@@ -161,7 +166,7 @@
                 :admins admins
                 :owners owners
                 :user user}
-          hits (.-hits results)]
+          hits (some-> results .-hits)]
       (when hits
         (->> (.-hits hits)
              (map (partial ->table-entry2 data))
@@ -175,6 +180,7 @@
     {:lipas-id (-> site :lipas-id)
      :score (-> hit :_score)
      :name (cutils/display-name site locale)
+     :closed (status/out-of-service-label (:status site) locale)
      :type.type-code type-code
      :type.name (get-in types [type-code :name locale])
      :location.city.city-code city-code
@@ -185,10 +191,10 @@
   :<- [:lipas.ui.subs/translator]
   :<- [:lipas.ui.sports-sites.subs/active-types]
   :<- [:lipas.ui.sports-sites.subs/cities-by-city-code]
-  (fn [[results tr types cities] _]
+  (fn [[^js results tr types cities] _]
     (let [locale (tr)
           data {:types types :cities cities :locale locale}]
-      (->> (-> results (js->clj :keywordize-keys true) :hits :hits)
+      (->> (-> (some-> results .-hits .-hits) (js->clj :keywordize-keys true))
            (map (partial ->list-entry data))
            (sort-by :score utils/reverse-cmp)
            vec))))
@@ -196,6 +202,10 @@
 (rf/reg-sub ::search-results-view
   (fn [db _]
     (-> db :search :results-view)))
+
+(rf/reg-sub ::table-scroll-top
+  (fn [db _]
+    (-> db :search :table-scroll-top)))
 
 (rf/reg-sub ::results-table-columns
   :<- [:lipas.ui.subs/translator]

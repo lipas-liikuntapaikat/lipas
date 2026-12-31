@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly dump of the LIPAS database into /data/backups
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Unit=lipas-job@backup-db.service
+
+[Install]
+WantedBy=timers.target

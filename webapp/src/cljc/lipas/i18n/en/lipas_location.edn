@@ -1,7 +1,10 @@
 {:address "Address",
+ :avi-area "AVI area"
  :city "City",
  :city-code "City code",
  :headline "Location",
  :neighborhood "Neighborhood",
+ :no-address "A street address cannot be determined for this site"
  :postal-code "Postal code",
- :postal-office "Postal office"}
+ :postal-office "Postal office"
+ :province "Region"}

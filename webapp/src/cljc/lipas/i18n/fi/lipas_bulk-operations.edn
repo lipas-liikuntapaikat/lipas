@@ -1,4 +1,5 @@
 {:check-to-update-field "Valitse päivitettäväksi"
+ :error "Virhe: {1}"
  :field-will-not-change "Tämä kenttä ei muutu"
  :fields-to-update "Päivitettävät tiedot"
  :review-before-update "Tarkista muutokset. Alla olevat tiedot päivitetään {1} liikuntapaikkaan, kun vahvistat päivityksen."
@@ -12,6 +13,7 @@
  :will-update "Päivitetään"
  :fill-from-org "Täytä organisaation yhteystiedoista"
  :fill-from-org-help "Kopioi organisaation yhteystiedot lomakkeelle. Tyhjät kentät tyhjentävät vastaavan tiedon valituista liikuntapaikoista."
+ :load-failed "Tietojen lataaminen epäonnistui"
  :n-sites-selected "Valittu {1} liikuntapaikkaa"
  :select-fields-to-update "Valitse päivitettävät kentät:"
  :select-sites-to-update "Valitse päivitettävät liikuntapaikat"

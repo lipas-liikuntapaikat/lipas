@@ -8,6 +8,7 @@
             [lipas.ui.local-storage]
             [lipas.ui.project-devtools :as project-devtools]
             [lipas.ui.routes :as routes]
+            [lipas.ui.unsaved :as unsaved]
             [lipas.ui.utils :refer [==>] :as utils]
             [lipas.ui.views :as views]
             [re-frame.core :as rf]
@@ -40,6 +41,7 @@
   (rf/dispatch-sync [::help-events/init])
   (dev-setup)
   (qa-setup)
+  (unsaved/start-unload-guard!)
   (mount-root)
 
   ;; TODO remove after platform migration

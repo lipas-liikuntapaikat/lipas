@@ -6,6 +6,7 @@
 test_routes.clj
 /certs/*
 !/certs/README.md
+/acme/
 *.jar
 /geoserver/*
 !/geoserver/README.md

@@ -2,6 +2,7 @@
  :new-email "New email address",
  :change-email-help "We'll send a confirmation link to the new address. The address changes only once the link is opened. After the change, you log in again.",
  :change-email-help-admin "A confirmation link is sent to the user's new address. The address changes only once the link is opened.",
+ :organizations "User's organizations"
  :send-confirmation-link "Send confirmation link",
  :email-change-link-sent "A confirmation link was sent to {1}. The address changes once the link is opened (valid for 24 hours).",
  :current-password "Current password",

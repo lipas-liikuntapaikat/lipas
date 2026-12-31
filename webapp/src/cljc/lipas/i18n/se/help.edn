@@ -6,4 +6,8 @@
  :retry "Försök igen",
  :privacy-policy "Privacy policy"
  :data-model "Datamodell"
- :data-model-excel "Ladda ner beskrivningen av Lipas datamodell i Excel-format via knappen nedan."}
+ :data-model-excel "Ladda ner beskrivningen av Lipas datamodell i Excel-format via knappen nedan.",
+ :download-types-excel "Ladda ner Excel",
+ :open-in-new-tab "Öppna i ny flik",
+ :no-type-properties "Inga typspecifika egenskaper",
+ :types-search-placeholder "Bollplan"}

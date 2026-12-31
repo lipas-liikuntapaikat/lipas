@@ -6,4 +6,8 @@
  :retry "Yritä uudelleen",
  :privacy-policy "Tietosuojailmoitus"
  :data-model "Tietomalli"
- :data-model-excel "Lataa kuvaus Lipaksen tietomallista Excel-muodossa alla olevasta painikkeesta."}
+ :data-model-excel "Lataa kuvaus Lipaksen tietomallista Excel-muodossa alla olevasta painikkeesta.",
+ :download-types-excel "Lataa Excel",
+ :open-in-new-tab "Avaa uuteen välilehteen",
+ :no-type-properties "Ei tyyppikohtaisia ominaisuuksia",
+ :types-search-placeholder "Pallokenttä"}

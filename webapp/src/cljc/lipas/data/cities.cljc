@@ -6,34 +6,34 @@
 ;; https://www.tilastokeskus.fi/meta/luokitukset/avi/001-2019/index.html
 (def avi-areas
   {1
-   {:name {:fi "Etelä-Suomen AVI", :en "Etelä-Suomen AVI", :se "Södra Finland"},
+   {:name {:fi "Etelä-Suomen AVI", :en "Southern Finland", :se "Södra Finland"},
     :provinces #{7 1 9 5 8}},
    2
    {:name
     {:fi "Lounais-Suomen AVI",
-     :en "Lounais-Suomen AVI",
+     :en "Southwestern Finland",
      :se "Sydvästra Finland"},
     :provinces #{4 2}},
    3
-   {:name {:fi "Itä-Suomen AVI", :en "Itä-Suomen AVI", :se "Östra Finland"},
+   {:name {:fi "Itä-Suomen AVI", :en "Eastern Finland", :se "Östra Finland"},
     :provinces #{12 11 10}},
    4
    {:name
     {:fi "Länsi- ja Sisä-Suomen AVI",
-     :en "Länsi- ja Sisä-Suomen AVI",
+     :en "Western and Inland Finland",
      :se "Västra och Inre Finland"},
     :provinces #{15 13 6 14 16}},
    5
    {:name
-    {:fi "Pohjois-Suomen AVI", :en "Pohjois-Suomen AVI", :se "Norra Finland"},
+    {:fi "Pohjois-Suomen AVI", :en "Northern Finland", :se "Norra Finland"},
     :provinces #{17 18}},
    6
-   {:name {:fi "Lapin AVI", :en "Lapin AVI", :se "Lappland"},
+   {:name {:fi "Lapin AVI", :en "Lapland", :se "Lappland"},
     :provinces #{19}},
    7
    {:name
     {:fi "Ahvenanmaan valtionvirasto",
-     :en "Ahvenanmaan valtionvirasto",
+     :en "State Department of Åland",
      :se "Statens ämbetsverk på Åland"},
     :provinces #{21}}})
 
@@ -45,49 +45,49 @@
     {:fi "Päijät-Häme", :en "Päijät-Häme", :se "Päijänne-Tavastland"}},
    1 {:name {:fi "Uusimaa", :en "Uusimaa", :se "Nyland"}},
    4 {:name {:fi "Satakunta", :en "Satakunta", :se "Satakunta"}},
-   15 {:name {:fi "Pohjanmaa", :en "Pohjanmaa", :se "Österbotten"}},
-   21 {:name {:fi "Ahvenanmaa", :en "Ahvenanmaa", :se "Åland"}},
+   15 {:name {:fi "Pohjanmaa", :en "Ostrobothnia", :se "Österbotten"}},
+   21 {:name {:fi "Ahvenanmaa", :en "Åland", :se "Åland"}},
    13
    {:name
-    {:fi "Keski-Suomi", :en "Keski-Suomi", :se "Mellersta Finland"}},
+    {:fi "Keski-Suomi", :en "Central Finland", :se "Mellersta Finland"}},
    6 {:name {:fi "Pirkanmaa", :en "Pirkanmaa", :se "Birkaland"}},
    17
    {:name
     {:fi "Pohjois-Pohjanmaa",
-     :en "Pohjois-Pohjanmaa",
+     :en "North Ostrobothnia",
      :se "Norra Österbotten"}},
    12
    {:name
     {:fi "Pohjois-Karjala",
-     :en "Pohjois-Karjala",
+     :en "North Karelia",
      :se "Norra Karelen"}},
    2
    {:name
     {:fi "Varsinais-Suomi",
-     :en "Varsinais-Suomi",
+     :en "Southwest Finland",
      :se "Egentliga Finland"}},
-   19 {:name {:fi "Lappi", :en "Lappi", :se "Lappland"}},
+   19 {:name {:fi "Lappi", :en "Lapland", :se "Lappland"}},
    11
    {:name
-    {:fi "Pohjois-Savo", :en "Pohjois-Savo", :se "Norra Savolax"}},
+    {:fi "Pohjois-Savo", :en "North Savo", :se "Norra Savolax"}},
    9
    {:name
-    {:fi "Etelä-Karjala", :en "Etelä-Karjala", :se "Södra Karelen"}},
+    {:fi "Etelä-Karjala", :en "South Karelia", :se "Södra Karelen"}},
    5
    {:name
     {:fi "Kanta-Häme", :en "Kanta-Häme", :se "Egentliga Tavastland"}},
    14
    {:name
     {:fi "Etelä-Pohjanmaa",
-     :en "Etelä-Pohjanmaa",
+     :en "South Ostrobothnia",
      :se "Södra Österbotten"}},
    16
    {:name
     {:fi "Keski-Pohjanmaa",
-     :en "Keski-Pohjanmaa",
+     :en "Central Ostrobothnia",
      :se "Mellersta Österbotten"}},
    10
-   {:name {:fi "Etelä-Savo", :en "Etelä-Savo", :se "Södra Savolax"}},
+   {:name {:fi "Etelä-Savo", :en "South Savo", :se "Södra Savolax"}},
    18 {:name {:fi "Kainuu", :en "Kainuu", :se "Kajanaland"}},
    8 {:name {:fi "Kymenlaakso", :en "Kymenlaakso", :se "Kymmenedalen"}}})
 

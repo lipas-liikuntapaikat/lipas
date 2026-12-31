@@ -2,6 +2,11 @@
   (:require [clojure.string :as str]
             [goog.array :as garray]
             [lipas.data.ptv :as ptv-data]
+            [lipas.data.ptv-review :as ptv-sync]
+            [lipas.polygon-checks :as polygon-checks]
+            [lipas.ui.map.db :as db]
+            [lipas.ui.ptv.review-data :as ptv-review]
+            [lipas.ui.ptv.review-fetch :as review-fetch]
             [re-frame.core :as rf]
             [reagent.ratom :as ratom]))
 
@@ -63,25 +68,41 @@
   (fn [m _]
     (:zoom m)))
 
+(rf/reg-sub ::focus
+  :<- [::map]
+  (fn [m _]
+    (:focus m)))
+
+(rf/reg-sub ::view-link
+  :<- [::map]
+  (fn [m _]
+    (:view-link m)))
+
 (rf/reg-sub ::popup
   :<- [::map]
   (fn [m _]
     (:popup m)))
 
+(defn- drawer-width [result-view detail mode-name media-width]
+  (cond
+    (#{"xs"} media-width)         "100%"
+    (and (#{"sm"} media-width)
+         (= :table result-view))  "100%"
+    (and (= :table result-view)
+         (nil? detail))           "100%"
+    (and (not (#{"xs" "sm"} media-width))
+         (= :analysis mode-name)) "700px"
+    :else                         (str db/side-panel-width "px")))
+
 (rf/reg-sub ::drawer-width
   :<- [:lipas.ui.search.subs/search-results-view]
   :<- [::selected-sports-site]
+  :<- [:lipas.ui.loi.subs/selected-loi]
   :<- [::mode-name]
-  (fn [[result-view selected-site mode-name] [_ media-width]]
-    (cond
-      (#{"xs"} media-width)         "100%"
-      (and (#{"sm"} media-width)
-           (= :table result-view))  "100%"
-      (and (= :table result-view)
-           (empty? selected-site))  "100%"
-      (and (not (#{"xs" "sm"} media-width))
-           (= :analysis mode-name)) "700px"
-      :else                         "530px")))
+  :<- [:lipas.ui.subs/screen-size]
+  (fn [[result-view selected-site selected-loi mode-name screen-size] [_ media-width]]
+    (drawer-width result-view (or (not-empty selected-site) selected-loi)
+                  mode-name (or media-width screen-size))))
 
 (rf/reg-sub ::selected-sports-site-tab
   :<- [::map]
@@ -103,6 +124,19 @@
            :edit-data
            @(rf/subscribe [:lipas.ui.sports-sites.subs/editing-rev lipas-id])})))))
 
+(defn- largest-hits
+  "The largest areas and longest routes in view (see
+  lipas.search-query/->largest-aggs) that aren't among `hits`."
+  [^js results hits]
+  (let [ids (into #{} (map (fn [^js hit] (aget (.-_source hit) "lipas-id"))) hits)
+        in-view (some-> results (aget "aggregations") (aget "in-view"))]
+    (into []
+          (comp (mapcat (fn [kind]
+                          (some-> in-view (aget kind) (aget "top") (aget "hits") (aget "hits"))))
+                (remove (fn [^js hit]
+                          (contains? ids (aget (.-_source hit) "lipas-id")))))
+          ["areas" "routes"])))
+
 (rf/reg-sub ::geometries-fast
   ;; NOTE: This is JSON.parse result from the ajax call
   :<- [:lipas.ui.search.subs/search-results-fast]
@@ -111,12 +145,13 @@
   (fn [[^js results lipas-id' tr] _]
     (when results
       (let [locale-str (name (tr))
-            data (or (some-> results .-hits .-hits)
+            hits (or (some-> results .-hits .-hits)
                      #js [])]
-        (->> data
+        (->> (concat (map #(vector % false) hits)
+                     (map #(vector % true) (largest-hits results hits)))
              (keep
-               (fn [^js obj]
-                 (let [obj              (.-_source obj)
+               (fn [[^js hit extra?]]
+                 (let [obj              (.-_source hit)
                        ;; Hmm, consider cljs-bean here? Should be nearly as fast
                        geoms            (or
                                           ;; Full geoms
@@ -152,7 +187,9 @@
                                                                        :name             name
                                                                        :type-code        type-code
                                                                        :status           status
-                                                                       :travel-direction travel-direction})
+                                                                       :travel-direction travel-direction
+                                                                       ;; Not in the results list
+                                                                       :extra            extra?})
                                         geom))}))))
              not-empty)))))
 
@@ -179,7 +216,9 @@
                          "%"  0
                          "px" (js/parseInt drawer-width))
           margin       20]
-      (if (and (#{"xs sm"} screen-size) (not drawer-open?))
+      ;; A closed drawer still counts on larger screens, so that things
+      ;; don't end up under it when it's opened again
+      (if (and (#{"xs" "sm"} screen-size) (not drawer-open?))
         [margin margin margin margin]
         [margin margin margin (+ margin drawer-width)]))))
 
@@ -251,6 +290,24 @@
   (fn [m _]
     (when (= :adding (-> m :mode :name))
       (-> m :mode :geoms))))
+
+(rf/reg-sub ::new-geom-problems
+  ;; Broken polygons of the site being added (lipas.polygon-checks).
+  :<- [::new-geom]
+  (fn [geom _]
+    (polygon-checks/problems geom)))
+
+(rf/reg-sub ::geometry-problems
+  ;; Polygons broken while editing this site (lipas.polygon-checks). Ones
+  ;; already saved broken don't count: the checks are newer than the data.
+  (fn [[_ lipas-id]]
+    [(rf/subscribe [:lipas.ui.sports-sites.subs/latest-rev lipas-id])
+     (rf/subscribe [:lipas.ui.sports-sites.subs/editing-rev lipas-id])])
+  (fn [[latest edit-data] _]
+    (if edit-data
+      (polygon-checks/new-problems (-> latest :location :geometries)
+                                   (-> edit-data :location :geometries))
+      [])))
 
 (rf/reg-sub ::undo
   :<- [::map]
@@ -414,7 +471,10 @@
      :types-props            types-props
      :geom-type              (:geometry-type type)
      :save-in-progress?      save-in-progress?
-     :problems?              (-> mode :problems :data :features seq)
+     :problems?              (and (= "LineString" (:geometry-type type))
+                                  (-> mode :problems :data :features seq))
+     :self-crossing?         (and (= "Polygon" (:geometry-type type))
+                                  (-> mode :problems :data :features seq))
      :portal                 (case (:type-code type)
                                (3110 3130) "uimahallit"
                                (2510 2520) "jaahallit"
@@ -441,17 +501,20 @@
      (rf/subscribe [::mode])
      (rf/subscribe [::undo "new"])
      (rf/subscribe [::redo "new"])
-     (rf/subscribe [::selected-new-sports-site-tab])])
+     (rf/subscribe [::selected-new-sports-site-tab])
+     (rf/subscribe [::new-geom-problems])])
   (fn [[type data is-planning? valid? save-in-progress? admins owners
         prop-types size-categories zoomed? geom mode undo redo
-        selected-tab] _]
+        selected-tab geom-problems] _]
     (let [sub-mode  (mode :sub-mode)]
       {:type            type
        :type-code       (:type-code type)
        :geom-type       (:geometry-type type)
        :data            data
        :is-planning?    is-planning?
-       :save-enabled?   (and valid? (= :finished sub-mode) (not save-in-progress?))
+       :save-enabled?   (and valid? (= :finished sub-mode) (not save-in-progress?)
+                             (empty? geom-problems))
+       :geom-problems   geom-problems
        :admins          admins
        :owners          owners
        :types-props     (reduce (fn [res [k v]]
@@ -462,7 +525,10 @@
        :size-categories size-categories
        :zoomed?         zoomed?
        :geom            geom
-       :problems?       (-> mode :problems :data :features seq)
+       :problems?       (and (= "LineString" (:geometry-type type))
+                             (-> mode :problems :data :features seq))
+       :self-crossing?  (and (= "Polygon" (:geometry-type type))
+                             (-> mode :problems :data :features seq))
        :sub-mode        sub-mode
        :active-step     (cond
                           (= :finished sub-mode) 2
@@ -566,6 +632,41 @@
   :<- [::restore-site-backup-dialog]
   (fn [m]
     (:error m)))
+
+(rf/reg-sub ::ptv-site-review-data
+  (fn [db [_ lipas-id]]
+    (get-in db (ptv-review/site-path lipas-id))))
+
+(rf/reg-sub ::ptv-review-pending?
+  ;; Lives here like ::ptv-save-blockers. Whether Save waits for the edit's
+  ;; PTV review, still on its way (lipas.ui.ptv.review-fetch): saving
+  ;; before it lands would skip the question about changes made in PTV.
+  (fn [db [_ lipas-id]]
+    (review-fetch/save-waits? db lipas-id)))
+
+(rf/reg-sub ::ptv-site-review
+  ;; Lives here like ::ptv-save-blockers: the site form's PTV sync review
+  ;; (lipas.ui.ptv.review-data/site-form-review) of the edit buffer, or of
+  ;; the latest revision when not editing.
+  (fn [[_ lipas-id]]
+    [(rf/subscribe [:lipas.ui.sports-sites.subs/latest-rev lipas-id])
+     (rf/subscribe [:lipas.ui.sports-sites.subs/editing-rev lipas-id])
+     (rf/subscribe [::ptv-site-review-data lipas-id])])
+  (fn [[latest edit-data fetched] _]
+    (ptv-review/site-form-review fetched latest (or edit-data latest))))
+
+(rf/reg-sub ::ptv-review-open-rows
+  ;; The changes made in PTV that a save would overwrite without asking
+  ;; (no choice made in the review).
+  (fn [[_ lipas-id]]
+    [(rf/subscribe [::ptv-site-review lipas-id])
+     (rf/subscribe [::ptv-review-choices lipas-id])])
+  (fn [[review choices] _]
+    (ptv-sync/open-review-rows (:rows review) choices)))
+
+(rf/reg-sub ::ptv-review-choices
+  (fn [db [_ lipas-id]]
+    (get-in db (ptv-review/choices-path lipas-id))))
 
 (rf/reg-sub ::ptv-save-blockers
   ;; Lives here, not in lipas.ui.ptv.subs: the site form (:map module) needs it

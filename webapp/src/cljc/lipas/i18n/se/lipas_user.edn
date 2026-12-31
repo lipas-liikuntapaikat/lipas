@@ -2,6 +2,7 @@
  :new-email "Ny e-postadress",
  :change-email-help "Vi skickar en bekräftelselänk till den nya adressen. Adressen ändras först när länken öppnas. Efter ändringen loggar du in på nytt.",
  :change-email-help-admin "En bekräftelselänk skickas till användarens nya adress. Adressen ändras först när länken öppnas.",
+ :organizations "Användarens organisationer"
  :send-confirmation-link "Skicka bekräftelselänk",
  :email-change-link-sent "Bekräftelselänken har skickats till {1}. Adressen ändras när länken öppnas (giltig i 24 timmar).",
  :current-password "Nuvarande lösenord",
@@ -16,7 +17,7 @@
  :email "E-post",
  :email-example "epost@exempel.fi",
  :firstname "Förnamn",
- :history "Historia",
+ :history "Historik",
  :lastname "Efternamn",
  :no-permissions "Användarnamn till Lipas har inte ännu konfirmerats",
  :password "Lösenord",

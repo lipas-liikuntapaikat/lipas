@@ -6,4 +6,8 @@
  :retry "Try again",
  :privacy-policy "Privacy policy"
  :data-model "Data model"
- :data-model-excel "Download the description of the Lipas data model in Excel format using the button below."}
+ :data-model-excel "Download the description of the Lipas data model in Excel format using the button below.",
+ :download-types-excel "Download Excel",
+ :open-in-new-tab "Open in a new tab",
+ :no-type-properties "No type-specific properties",
+ :types-search-placeholder "Ball field"}

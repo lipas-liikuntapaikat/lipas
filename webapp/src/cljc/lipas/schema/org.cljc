@@ -105,6 +105,11 @@
    [:type-codes {:optional true} [:sequential :int]]
    [:activities {:optional true} [:sequential :string]]])
 
+(def edit-grant-filter
+  "One-off site search for granting an org edit access: the axes of an ownership
+  rule plus site statuses. Never stored (see lipas.backend.org-grants/preview)."
+  (into ownership [[:statuses {:optional true} [:sequential #'common/status]]]))
+
 (def members
   "Each member carries a single `:roles` list drawn from `#{\"admin\"}` ∪ the keys
   of the org's `:role-templates` catalog. `\"admin\"` is the reserved engine role

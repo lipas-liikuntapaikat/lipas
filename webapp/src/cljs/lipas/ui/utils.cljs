@@ -6,6 +6,7 @@
             [goog.crypt.base64 :as b64]
             [goog.date :as gdate]
             [goog.labs.userAgent.browser :as gbrowser]
+            [lipas.hosts :as hosts]
             [lipas.schema.sports-sites :as sports-site-schema]
             [lipas.utils :as utils]
             [malli.core :as m]
@@ -359,10 +360,11 @@
       :query
       (get "token")))
 
-(defn prod? []
-  (let [url (base-url)]
-    (or (str/includes? url "lipas.fi")
-        (str/includes? url "liikuntapaikat.fi"))))
+(defn prod?
+  "True when the app runs under a production host name. Exact match, see
+  `lipas.hosts/production-hosts`."
+  []
+  (hosts/production-host? (.. js/window -location -hostname)))
 
 (defn year-labels-map [start end]
   (->> (range start (inc end))
@@ -482,8 +484,13 @@
 (defn ->mailto [{:keys [email subject body]}]
   (str "mailto:" email "?" (url/map->query {:subject subject :body body})))
 
-(defn now+ [ms]
-  (.toISOString (js/Date. (-> (js/Date.) .getTime (+ ms)))))
+(defn days-from-today
+  "The user's local date `n` days from today, as \"yyyy-mm-dd\"."
+  [n]
+  (let [d   (js/Date.)
+        _   (.setDate d (+ (.getDate d) n))
+        pad #(.padStart (str %) 2 "0")]
+    (str (.getFullYear d) "-" (pad (inc (.getMonth d))) "-" (pad (.getDate d)))))
 
 (defn round-safe
   ([x]

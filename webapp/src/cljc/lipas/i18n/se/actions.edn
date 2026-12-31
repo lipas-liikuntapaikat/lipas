@@ -1,9 +1,10 @@
 {:actions "Åtgärder",
- :add "Tillägg "
+ :add "Lägg till"
  :back "Tillbaka",
  :browse-to-map "Flytta dig till kartan",
  :browse-to-portal "Flytta dig till portalen",
  :cancel "Avbryta",
+ :load-as-file "Ladda ner som fil"
  :show-all "Visa alla",
  :show-less "Visa färre",
  :clear-selections "Ta bort val",
@@ -14,6 +15,7 @@
  :done "Klar"
  :download "Ladda ner",
  :download-excel "Ladda",
+ :drag-to-reorder "Dra för att ändra ordningen",
  :duplicate "Kopiera",
  :edit "Redigera",
  :fill-data "Fyll i informationen",

@@ -249,7 +249,7 @@
    :status "DRAFT"
    :organizations [organization-id]
    :groups [service-category-sports]
-   :contact "lipasinfo@jyu.fi"
+   :contact "lipas@lvv.fi"
    :externalNamespaces []
    :terminologies []})
 

@@ -16,13 +16,13 @@ REST-service for Open data of Finnish sports-places
 
 This repository contains currently only documentation and issue tracking. Source code *may* be available some day in the future.
 
-[Swagger](http://lipas.cc.jyu.fi/api/index.html "Link to Swagger docs") | [Lipas info](https://www.jyu.fi/sport/laitokset/liikunta/liikuntapaikat "Lipas info") | [Lipas web-app](http://lipas.cc.jyu.fi/lipas/ "Link to Lipas web-application")
+[Swagger](https://api.lipas.fi/v1/swagger-ui/index.html "Link to Swagger docs") | [Lipas info](https://lipas.fi "Lipas info") | [Lipas web-app](https://lipas.fi "Link to Lipas web-application")
 
-Lipas is a nationwide, public GIS service for Finnish sport sites. Lipas is maintained by the Faculty of Sport and Health Sciences of the University of Jyväskylä. Our finance comes from the ministry of Culture and education. Lipas system has information on sport sites, routes and recreational areas and economy.
+Lipas is a nationwide, public GIS service for Finnish sport sites. Lipas is maintained by the Finnish Supervisory Agency (Lupa- ja valvontavirasto, LVV). Our finance comes from the ministry of Culture and education. Lipas system has information on sport sites, routes and recreational areas and economy.
 
 ## Endpoints
 
-[Swagger](http://lipas.cc.jyu.fi/api/index.html "Link to Swagger docs") UI contains descriptions of all endpoints. Models in Lipas Swagger spec are not perfect because Swagger 2.0 lacks support for oneOf which makes it near impossible to describe polymorphic GeoJSON entries. Error messages provide more detailed information, which might be helpful when integrating.
+[Swagger](https://api.lipas.fi/v1/swagger-ui/index.html "Link to Swagger docs") UI contains descriptions of all endpoints. Models in Lipas Swagger spec are not perfect because Swagger 2.0 lacks support for oneOf which makes it near impossible to describe polymorphic GeoJSON entries. Error messages provide more detailed information, which might be helpful when integrating.
 
 Optional `lang` parameter provides Swedish and English localization for certain fields (i.e. sports-place name, type and administration fields). Please note that not all data is localized. Default locale is `fi`. In `POST` and `PUT` endpoints `lang` parameter doesn't have significance to input data.
 
@@ -46,7 +46,7 @@ Returns single sports-place with all fields.
 
 ### GET /sports-place-types
 
-Returns list of available sports place types. Also available as [PDF](https://www.jyu.fi/sport/laitokset/liikunta/liikuntapaikat/kayttoohjeet/kayttoohjeet-lipas-2013/LipasTypes_inenglish18012017.pdf "Link to pdf about sports place types").
+Returns list of available sports place types. An up-to-date list, with an Excel download, is in the type browser of the [Lipas help section](https://lipas.fi/?ohje=tietomalli-liikuntapaikkojen-tyyppiluokittelu-ja-kerattavat-tiedot/tyyppiluokkaselain-ja-ladattava-tietomallikuvaus "Link to the sports place type browser").
 
 ### GET /sports-place-types/{type-code}
 
@@ -182,8 +182,8 @@ Points are normal GeoJSON points with one property `pointId`. Property is redund
 
 ## Contact
 
-* lipasinfo@jyu.fi
+* lipas@lvv.fi
 
 ## License
 
-Copyright © Jyväskylän Yliopisto
+Copyright © Lupa- ja valvontavirasto

@@ -144,10 +144,12 @@
             :sx #js {:alignItems "center"
                      :p 1}}
            [:> Icon "lock_open"]
+           ;; The role is the row's name; its context (body1) follows.
            [:> Typography
             {:variant "body2"
              :sx #js {:ml 1
-                      :mr 2}}
+                      :mr 2
+                      :fontWeight 600}}
             (tr (keyword :lipas.user.permissions.roles.role-names role))]
            (for [[k vs] (dissoc x :role)]
              [:<>

@@ -53,9 +53,11 @@
             ["@mui/material/useMediaQuery$default" :as useMediaQuery]
             ["react-markdown$default" :as ReactMarkdown]
             [clojure.string :as str]
+            [lipas.ui.components.text-fields :as tf]
             [lipas.ui.help.events :as events]
             [lipas.ui.help.subs :as subs]
             [lipas.ui.lazy :as lazy]
+            [lipas.ui.mui :as mui]
             [lipas.ui.user.subs :as user-subs]
             [lipas.ui.utils :as utils :refer [==>]]
             [re-frame.core :as rf]
@@ -79,7 +81,7 @@
      (for [type (sort-by :type-code types)]
        [:> Accordion {:key (:type-code type) :TransitionProps #js{:unmountOnExit true}}
         [:> AccordionSummary {:expandIcon (r/as-element [:> ExpandMoreIcon])}
-         [:> Typography {:variant "body2"}
+         [:> Typography {:variant "body2" :sx {:font-weight 600}}
           (str (:type-code type) " - " (get-in type [:name locale]))]]
 
         [:> AccordionDetails
@@ -147,7 +149,7 @@
                       (get-in prop [:description locale] "-")]]])]]]
 
               [:> Typography {:variant "body1" :color "text.secondary"}
-               "No specific properties defined"])
+               (tr :help/no-type-properties)])
 
             ;; If the property has enum options, display them
             (for [prop (filter #(contains? #{"enum" "enum-coll"} (:data-type %)) (:props type))]
@@ -231,7 +233,7 @@
                       :variant "outlined"
                       :size "small"
                       :label (tr :search/search)
-                      :placeholder "Pallokenttä"
+                      :placeholder (tr :help/types-search-placeholder)
                       :value search-term
                       :onChange #(let [value (.. % -target -value)]
                                    (set-search-term! value)
@@ -244,7 +246,7 @@
        [:> Button {:variant "contained"
                    :color "secondary"
                    :onClick #(==> [:lipas.ui.events/download-types-excel])}
-        "Lataa Excel"]]]
+        (tr :help/download-types-excel)]]]
 
      ;; Breadcrumbs navigation
      [:> Breadcrumbs {:sx #js{:mb 2 :pl 2}}
@@ -392,24 +394,25 @@
 
 (r/defc PdfCard
   [{:keys [url title caption]}]
-  [:> Paper {:variant "outlined" :sx #js{:overflow "hidden"}}
-   [:> Stack {:direction "row" :spacing 1 :alignItems "center"
-              :sx #js{:px 2 :py 1 :bgcolor "action.hover"}}
-    [:> PdfIcon {:color "action"}]
-    [:> Typography {:variant "subtitle1" :sx #js{:fontWeight 700 :flexGrow 1}}
-     (if (empty? title) "PDF" title)]
-    [:> Tooltip {:title "Avaa uuteen välilehteen"}
-     [:> IconButton {:component "a" :href url :target "_blank" :rel "noopener"
-                     :size "small"}
-      [:> OpenInNewIcon {:fontSize "small"}]]]]
-   [:iframe
-    {:style {:width "100%" :height "70vh" :border 0 :display "block"}
-     :src url
-     :title (or title "PDF")
-     :allow-full-screen true}]
-   (when-not (empty? caption)
-     [:> Typography {:variant "body2" :color "text.secondary" :sx #js{:p 1.5}}
-      caption])])
+  (let [tr @(rf/subscribe [:lipas.ui.subs/translator])]
+    [:> Paper {:variant "outlined" :sx #js{:overflow "hidden"}}
+     [:> Stack {:direction "row" :spacing 1 :alignItems "center"
+                :sx #js{:px 2 :py 1 :bgcolor "action.hover"}}
+      [:> PdfIcon {:color "action"}]
+      [:> Typography {:variant "subtitle1" :sx #js{:fontWeight 700 :flexGrow 1}}
+       (if (empty? title) "PDF" title)]
+      [:> Tooltip {:title (tr :help/open-in-new-tab)}
+       [:> IconButton {:component "a" :href url :target "_blank" :rel "noopener"
+                       :size "small"}
+        [:> OpenInNewIcon {:fontSize "small"}]]]]
+     [:iframe
+      {:style {:width "100%" :height "70vh" :border 0 :display "block"}
+       :src url
+       :title (or title "PDF")
+       :allow-full-screen true}]
+     (when-not (empty? caption)
+       [:> Typography {:variant "body2" :color "text.secondary" :sx #js{:p 1.5}}
+        caption])]))
 
 (r/defc BlockView
   [{:keys [block]}]
@@ -512,11 +515,13 @@
      [:> Grid {:item true :xs 12 :md 6 :lg 4}
       [:> Card {:sx #js{:height "100%"}}
        [:> CardActionArea {:onClick #(on-select slug)
-                           :sx #js{:height "100%"
-                                   :display "flex"
-                                   :flexDirection "column"
-                                   :alignItems "stretch"
-                                   :justifyContent "flex-start"}}
+                           :sx (merge {:height "100%"
+                                       :display "flex"
+                                       :flexDirection "column"
+                                       :alignItems "stretch"
+                                       :justifyContent "flex-start"}
+                                      ;; Each card is a link: underline its title.
+                                      (mui/hover-sx "& h2"))}
         [:> CardContent
          [:> Typography {:variant "h6"
                          :component "h2"
@@ -664,7 +669,8 @@
         :placeholder (tr :search/search)
         :value search-term
         :onChange #(==> [::events/set-search-term (.. % -target -value)])
-        :InputProps #js{:startAdornment
+        :InputProps #js{:inputComponent tf/patched-input
+                        :startAdornment
                         (r/as-element
                           [:> InputAdornment {:position "start"}
                            [:> SearchIcon {:fontSize "small"}]])}}]]

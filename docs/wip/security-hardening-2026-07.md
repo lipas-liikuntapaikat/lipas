@@ -728,7 +728,7 @@ municipal NAT don't consume each other's allowance):
 | `translate-to-other-langs` | 600/h | one explicit button press per call |
 | `generate-ptv-service-descriptions` | 600/h | "generate all" loops over 28 sub-categories |
 | `assistant-chat` | 300/h | raised from the private limiter's 30/h |
-| `assistant-escalate` | 5/day | **deliberately not raised** — it mails lipasinfo through the job queue rather than calling a model, so it bounds an ops-inbox flood, not a bill |
+| `assistant-escalate` | 5/day | **deliberately not raised** — it mails Lipas support through the job queue rather than calling a model, so it bounds an ops-inbox flood, not a bill |
 
 **These were multiplied by 10 after the first pass, on the maintainer's call.**
 The original numbers were sized to what normal use produces; the revised ones

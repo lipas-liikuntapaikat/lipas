@@ -23,6 +23,7 @@
    "marketing-name"
    "name-localized"
    "construction-year"
+   "decommission-year"
    "renovation-years"
    "renovations"
    "owner"
@@ -152,7 +153,7 @@ Additional non-facility entities in LIPAS, that complement the sports facility d
               :contact
               {:name "Support, feature requests and bug reports"
                :url "https://github.com/lipas-liikuntapaikat/lipas/issues"
-               :email "lipasinfo@jyu.fi"}
+               :email "lipas@lvv.fi"}
 
               :license
               {:name "Creative Commons Attribution 4.0 International"

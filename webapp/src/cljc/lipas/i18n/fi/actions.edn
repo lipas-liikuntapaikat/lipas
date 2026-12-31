@@ -14,6 +14,7 @@
  :done "Valmis"
  :download "Lataa",
  :download-excel "Lataa",
+ :drag-to-reorder "Muuta järjestystä raahaamalla",
  :duplicate "Kopioi",
  :edit "Muokkaa",
  :fill-data "Täytä tiedot",

@@ -7,11 +7,11 @@
 (def document-statuses
   {"draft"
    {:fi "Ehdotus"
-    :se nil
+    :se "Utkast"
     :en "Draft"}
    "published"
    {:fi "Julkaistu"
-    :se nil
+    :se "Publicerad"
     :en "Published"}})
 
 (def statuses status/statuses)

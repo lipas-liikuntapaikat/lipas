@@ -24,17 +24,19 @@
   [{:keys [tr value on-change]}]
   (let [locale (tr)
         items  (<== [::subs/fields])]
-    ^{:key value}
-    [autocompletes/autocomplete
-     {:value       value
-      :label       (tr :search/search-more)
-      :multi?      true
-      :items       items
-      :label-fn    (comp locale second)
-      :value-fn    first
-      :spacing     1
-      :items-label (tr :reports/selected-fields)
-      :on-change   on-change}]))
+    [:<>
+     (when (seq value)
+       [:> Typography {:variant "body2"}
+        (tr :reports/selected-fields)])
+     ^{:key value}
+     [autocompletes/autocomplete
+      {:value     value
+       :label     (tr :search/search-more)
+       :multi?    true
+       :items     items
+       :label-fn  (comp locale second)
+       :value-fn  first
+       :on-change on-change}]]))
 
 (defn format-selector
   [{:keys [value on-change]}]
@@ -136,7 +138,7 @@
 
         ;; Quick selects
         [:> Grid {:item true :xs 12}
-         [:> Typography {:variant "body2" :style {:margin-top "1em"}}
+         [:> Typography {:variant "body2" :style {:font-weight 600 :margin-top "1em"}}
           (tr :reports/shortcuts)]]
 
         (into

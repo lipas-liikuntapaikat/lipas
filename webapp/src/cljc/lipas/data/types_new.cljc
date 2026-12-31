@@ -4071,8 +4071,7 @@
      ["kuntoilulaite"
       "ulkokuntoilupiste"
       "kuntoilupiste"
-      "kuntoilupaikka"
-      "kuntoportaat"]},
+      "kuntoilupaikka"]},
     :name
     {:fi "Ulkokuntoilupaikka",
      :se "Konditionspark för utomhusaktiviteter",

@@ -120,7 +120,7 @@
 
        ;; Region selector
        [:> Grid {:item true :xs 12}
-        [:> Typography {:variant "body2"} (tr :stats/filter-cities)]
+        [:> Typography {:variant "body2" :sx {:font-weight 600}} (tr :stats/filter-cities)]
         [region-selector
          {:value     cities
           :on-change #(==> [::events/select-cities %])}]]
@@ -204,9 +204,8 @@
 
      ;; Chart
      (when (= "chart" view)
-       (let [on-click (fn [evt]
-                        (when-let [m (charts/->payload evt)]
-                          (==> [::events/select-filters m grouping])))]
+       (let [on-click (fn [m]
+                        (==> [::events/select-filters m grouping]))]
 
          ;; Comparison chart
          (if (= "comparison" chart-type)

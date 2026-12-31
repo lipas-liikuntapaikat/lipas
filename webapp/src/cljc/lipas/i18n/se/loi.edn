@@ -1,5 +1,8 @@
-{:category "Kategori",
+{:add-new "Lägg till annat objekt"
+ :category "Kategori",
+ :edit "Redigera objektet"
  :headline "Annat objekt",
+ :no-name "Inget namn"
  :status "Status",
  :type "Objekttyp",
  :type-and-category-disclaimer

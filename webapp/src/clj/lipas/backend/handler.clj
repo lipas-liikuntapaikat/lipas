@@ -7,11 +7,13 @@
             [lipas.backend.assistant :as assistant]
             [lipas.backend.auth :as auth]
             [lipas.backend.bulk-operations.core :as bulk-ops]
+            [lipas.backend.control-chars :as control-chars]
             [lipas.backend.core :as core]
             [lipas.backend.help :as help]
             [lipas.backend.jwt :as jwt]
             [lipas.backend.middleware :as mw]
             [lipas.backend.org :as org]
+            [lipas.backend.org-grants :as org-grants]
             [lipas.backend.org-takeover :as org-takeover]
             [lipas.backend.ptv.handler :as ptv-handler]
             [lipas.backend.ptv.workbench :as workbench-handler]
@@ -82,6 +84,14 @@
    ;; Untrusted ES query body rejected by lipas.backend.search-guard —
    ;; client error, never a 500.
    :invalid-search-query (exception-handler 400 :invalid-search-query)
+   ;; NUL or ESC in user input, rejected by lipas.backend.control-chars —
+   ;; :paths tells the client where they are.
+   :control-characters (fn [^Exception e _request]
+                         (-> {:status 400
+                              :body {:message (.getMessage e)
+                                     :type :control-characters
+                                     :paths (:paths (ex-data e))}}
+                             mw/add-cors-headers))
    ;; Uploaded file whose magic bytes are not PNG/JPEG/WebP, rejected by
    ;; lipas.backend.core/upload-utp-image! — client error, never a 500.
    :invalid-image (exception-handler 400 :invalid-image)
@@ -109,6 +119,8 @@
    ;; e.g. archiving an already archived site note — conflict with its state
    :invalid-note-status (exception-handler 409 :invalid-note-status)
    :sports-site-not-found (exception-handler 404 :sports-site-not-found)
+   ;; permanent closure saved without its year — core/check-decommission-year
+   :decommission-year-required (exception-handler 400 :decommission-year-required)
 
    :qbits.spandex/response-exception (exception-handler 500 :internal-server-error :print-stack)
 
@@ -634,7 +646,7 @@
            :parameters {:body [:map
                                [:org-id org-schema/org-id]
                                [:statuses {:optional true}
-                                [:vector (into [:enum] site-notes/all-statuses)]]]}
+                                [:vector (into [:enum] site-notes/listed-statuses)]]]}
            :handler (fn [req]
                       (let [{:keys [org-id statuses]} (-> req :parameters :body)]
                         {:status 200
@@ -691,6 +703,18 @@
                                                   (-> req :identity :id))
                       {:status 200
                        :body {:message "PTV configuration updated successfully"}})}}]
+
+      ;; How many of the org's published service locations each language
+      ;; version is in: what removing a language from the PTV config deletes
+      ;; from PTV on their next syncs (lipas-admin only, as editing it).
+        ["/actions/get-ptv-language-usage"
+         {:post
+          {:no-doc true
+           :require-privilege :users/manage
+           :parameters {:body [:map [:ptv-org-id :string]]}
+           :handler (fn [req]
+                      {:status 200
+                       :body (core/get-ptv-language-usage db (-> req :parameters :body :ptv-org-id))})}}]
 
       ;; --- Org-management rollout: which orgs' members get the org UI.
       ;; LIPAS-admin only; the admin page's rollout tab is the one place it
@@ -795,8 +819,9 @@
                       {:status 200 :body {}})}}]
 
       ;; --- Site notes: any member of an org-management org may write a note
-      ;; on a site the org owns, and archive/restore its notes. Notes
-      ;; are append-only; status changes are logged, never overwritten. ---
+      ;; on a site the org owns, archive/restore its notes, and delete archived
+      ;; ones. Notes are append-only; status changes are logged, never
+      ;; overwritten, and a deleted note stays in the database. ---
         ["/actions/create-site-note"
          {:post
           {:no-doc true
@@ -947,6 +972,45 @@
                                                       :lipas-ids lipas-ids
                                                       :owner owner)}))}}]
 
+      ;; --- Edit grants in bulk. LIPAS admins grant an org edit access to sites
+      ;; that have no owner org; the org's admin may waive any access it was
+      ;; granted (authority-shedding ⇒ self-service, like release). ---
+        ["/actions/preview-org-edit-grants"
+         {:post
+          {:no-doc true
+           :require-privilege :users/manage
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:site-filter org-schema/edit-grant-filter]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id site-filter]} (-> req :parameters :body)]
+                        {:status 200
+                         :body (org-grants/preview db org-id site-filter)}))}}]
+        ["/actions/grant-org-edit-access"
+         {:post
+          {:no-doc true
+           :require-privilege :users/manage
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:lipas-ids [:vector {:min 1} #'sports-site-schema/lipas-id]]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id lipas-ids]} (-> req :parameters :body)]
+                        (if (org/get-org db org-id)
+                          {:status 200
+                           :body (org-grants/grant! db search org-id (:identity req) lipas-ids)}
+                          {:status 404 :body {:error "Organization not found"}})))}}]
+        ["/actions/waive-org-edit-access"
+         {:post
+          {:no-doc true
+           :require-privilege (org-gate db :org/manage)
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:lipas-ids [:vector {:min 1} #'sports-site-schema/lipas-id]]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id lipas-ids]} (-> req :parameters :body)]
+                        {:status 200
+                         :body (org-grants/waive! db search org-id (:identity req) lipas-ids)}))}}]
+
       ;; --- Take-over approvals: lipas-admin reviews requested claims ---
         ["/actions/list-org-takeover-requests"
          {:post
@@ -1086,7 +1150,7 @@
         ["/actions/register"
          {:post
           {:no-doc true
-           ;; Self-registration step 2: creates the account and mails lipasinfo.
+           ;; Self-registration step 2: creates the account and mails Lipas support.
            ;; Gated by the email-verification token from step 1; the email is
            ;; read from the token, and only the coerced `:parameters` are used —
            ;; never the raw body — so nothing the client adds (permissions,
@@ -1817,7 +1881,7 @@
           {:no-doc true
            :require-privilege :ai-assistant/use
            ;; Was `assistant/escalation-rate-limit` (5 per 24 h per user).
-           ;; Mails lipasinfo through the job queue, so the budget bounds an
+           ;; Mails Lipas support through the job queue, so the budget bounds an
            ;; ops-inbox flood rather than a model bill.
            :rate-limit {:key :user :window-ms rate-limit/day-ms :max 5}
            :parameters {:body [:map
@@ -1905,6 +1969,9 @@
                      exceptions-mw
                    ;; decoding request body
                      muuntaja/format-request-middleware
+                   ;; rejecting NUL and ESC in user input, once the body is
+                   ;; decoded and before coercion
+                     control-chars/middleware
                    ;; coercing response bodys
                      coercion/coerce-response-middleware
                    ;; coercing request parameters

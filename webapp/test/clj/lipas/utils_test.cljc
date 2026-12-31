@@ -18,6 +18,28 @@
   (testing "handles normal strings without special characters"
     (is (= (utils/->sortable-name "Normal String") "normal string"))))
 
+(deftest sortable-text-test
+  (testing "keeps real content, trimmed"
+    (is (= "Keskuskatu 1" (utils/->sortable-text "Keskuskatu 1")))
+    (is (= "Moksunsalontie" (utils/->sortable-text "  Moksunsalontie ")))
+    (is (= "Suokatu 42 (hallinto)" (utils/->sortable-text " Suokatu 42 (hallinto)"))))
+  (testing "nil for values with nothing sortable in them"
+    (is (nil? (utils/->sortable-text nil)))
+    (is (nil? (utils/->sortable-text "")))
+    (is (nil? (utils/->sortable-text "   ")))
+    ;; what users type into a mandatory field they have nothing to put in
+    (is (nil? (utils/->sortable-text "-")))
+    (is (nil? (utils/->sortable-text "--")))
+    (is (nil? (utils/->sortable-text " - ")))
+    (is (nil? (utils/->sortable-text ".")))
+    (is (nil? (utils/->sortable-text "-,-")))
+    (is (nil? (utils/->sortable-text "?"))))
+  (testing "leaves ambiguous single tokens alone - they might be real content"
+    (is (= "x" (utils/->sortable-text "x")))
+    (is (= "Ei" (utils/->sortable-text "Ei"))))
+  (testing "a value that merely starts with punctuation is content"
+    (is (= "-tie 5" (utils/->sortable-text "-tie 5")))))
+
 (deftest index-by-test
   (testing "index-by with single argument (idx-fn)"
     (let [data [{:id 1 :name "John"} {:id 2 :name "Jane"}]
@@ -371,3 +393,16 @@
 
 (comment
   (clojure.test/run-tests *ns*))
+
+(deftest index-in-order-test
+  (let [values (mapv #(hash-map :n %) (range 200))
+        state (utils/index-in-order values)
+        order #(mapv :n (vals %))]
+    (is (= (range 200) (order state)))
+    (is (every? (fn [[id m]] (= id (:id m))) state))
+    (testing "a changed row stays in its place"
+      (is (= (range 200) (order (assoc-in state [(key (nth (seq state) 50)) :x] 1)))))
+    (testing "a new row comes last"
+      (is (= 200 (last (order (assoc state (gensym) {:n 200}))))))
+    (testing "rows can be put in a new order"
+      (is (= (reverse (range 200)) (order (utils/index-in-order (reverse (vals state)))))))))

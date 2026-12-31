@@ -15,6 +15,10 @@
 ;; invisible to a fi-based run, and being absent from the fallback they cannot
 ;; render for anyone.
 
+;; The scripts have no ns form, so linting several of them in one go (as the
+;; pre-commit hook does) counts them all as `user` and their requires as
+;; duplicates.
+#_{:clj-kondo/ignore [:duplicate-require]}
 (require '[clojure.edn :as edn]
          '[clojure.java.io :as io]
          '[clojure.string :as str]
@@ -183,6 +187,15 @@
               ;; Matches :ns followed by something that is NOT a literal string or keyword
               ;; Catches: (keyword :accessibility f)
               (->> (re-seq #"\(keyword\s+:([\w.\-]+)\s+(?![:\"])[a-z(]" flat)
+                   (map (fn [[_ ns]] [ns :all])))
+              ;; (keyword :ns) / (keyword "ns") with the name threaded in, or
+              ;; (partial keyword :ns) — the key arrives from elsewhere.
+              ;; Catches: (->> row :geometry-type (keyword :type) tr)
+              ;; Missing this once deleted :type/Point, :type/LineString and
+              ;; :type/Polygon, which the type helper table still renders.
+              (->> (re-seq #"\(keyword\s+[:\"]([\w.\-]+)\"?\s*\)" flat)
+                   (map (fn [[_ ns]] [ns :all])))
+              (->> (re-seq #"\(partial\s+keyword\s+[:\"]([\w.\-]+)" flat)
                    (map (fn [[_ ns]] [ns :all])))
               ;; (keyword (str "ns/" <expr>)) — fully dynamic with string concat
               ;; Catches: (keyword (str "ptv.audit.status/" status))
