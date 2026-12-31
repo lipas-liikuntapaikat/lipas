@@ -178,15 +178,23 @@
   (into (sorted-map) (select-keys row (concat key-columns ["lipas_id"]))))
 
 (defn- newest
-  "The newest of the versions `rows`, the way the *_current views pick it."
+  "The newest of the versions `rows`, the way the *_current views pick it: a
+  draft only counts if there is nothing else."
   [rows]
-  (last (sort-by (juxt #(str (get % "event_date")) #(str (get % "created_at"))) rows)))
+  (let [draft? #(= "draft" (get % "status"))]
+    (->> (or (seq (remove draft? rows)) rows)
+         (sort-by (juxt #(str (get % "event_date")) #(str (get % "created_at"))))
+         last)))
 
-(defn- without-empty-new-columns
-  "`row` without the columns that `before` didn't have and that hold nothing.
-  A new empty column changes no data."
-  [before-columns row]
-  (into {} (remove (fn [[k v]] (and (nil? v) (not (before-columns k))))) row))
+(defn- without-empty-columns
+  "`rows` without the columns that hold nothing and that `other`, the same
+  relation at the other moment, doesn't have. Adding or dropping an empty
+  column changes no data."
+  [rows other]
+  (let [columns (set (column-names other))]
+    (map (fn [row]
+           (into {} (remove (fn [[k v]] (and (nil? v) (not (columns k))))) row))
+         rows)))
 
 (defn- unmatched
   "`rows` without those in `others`, each counted once."
@@ -198,18 +206,36 @@
         (recur (rest rows) left (conj out row)))
       out)))
 
+(defn- pair-rows
+  "[[[before after] ...] removed added]: which of the rows that differ are the
+  same row, changed. Rows are matched by `key-columns`. A date can be part of
+  the key, so versions that are left are matched by what they are versions of
+  and when they were saved."
+  [key-columns history before after]
+  (reduce (fn [[pairs before after] columns]
+            (let [by-columns (fn [rows] (group-by #(select-keys % columns) rows))
+                  old (by-columns before)
+                  now (by-columns after)
+                  same (filter #(= 1 (count (old %)) (count (now %))) (keys old))
+                  left (fn [rows] (remove (comp (set same) #(select-keys % columns)) rows))]
+              [(into pairs (map #(vector (first (old %)) (first (now %)))) same)
+               (left before)
+               (left after)]))
+          [[] before after]
+          (cond-> [key-columns]
+            history (conj (conj (vec history) "created_at")))))
+
 (defn- table-changes [table before after]
   (let [key-columns (or (seq (map :name (filter :pk (:columns before))))
                         (column-names before))
         history (history-key table (column-names before))
-        before-columns (set (column-names before))
-        by-key #(group-by (fn [row] (select-keys row key-columns)) %)
-        after-rows (map #(without-empty-new-columns before-columns %) (:rows after))
-        lost (by-key (unmatched (:rows before) after-rows))
-        found (by-key (unmatched after-rows (:rows before)))
-        pair? (fn [k] (= 1 (count (lost k)) (count (found k))))
+        before-rows (without-empty-columns (:rows before) after)
+        after-rows (without-empty-columns (:rows after) before)
+        [changed removed added] (pair-rows key-columns history
+                                           (unmatched before-rows after-rows)
+                                           (unmatched after-rows before-rows))
         version-of (when history
-                     (group-by #(select-keys % history) (:rows before)))
+                     (group-by #(select-keys % history) before-rows))
         newest-before #(newest (get version-of (select-keys % history)))
         version (fn [row]
                   (when history
@@ -217,14 +243,13 @@
     (concat
       (for [column (remove (set (column-names after)) (column-names before))]
         {:dropped-column (str table "." column)})
-      (for [k (keys lost) :when (pair? k)
-            :let [row (first (lost k))]]
+      (for [[row now] changed]
         (merge {:changed table :row (label key-columns row)}
                (version row)
-               {:values (differences row (first (found k)))}))
-      (for [k (keys lost) :when (not (pair? k)), row (lost k)]
+               {:values (differences row now)}))
+      (for [row removed]
         (merge {:removed table :row (label key-columns row)} (version row)))
-      (for [k (keys found) :when (not (pair? k)), row (found k)
+      (for [row added
             :let [previous (when history (newest-before row))]]
         (if previous
           {:added table
@@ -244,11 +269,11 @@
                       (->> (:columns before)
                            (remove #(#{"json" "jsonb" "geometry"} (:type %)))
                            (map :name)))
-        after-rows (map #(without-empty-new-columns (set (column-names before)) %)
-                        (:rows after))
+        before-rows (without-empty-columns (:rows before) after)
+        after-rows (without-empty-columns (:rows after) before)
         labels (fn [rows] (set (map #(label key-columns %) rows)))
-        lost (labels (unmatched (:rows before) after-rows))
-        found (labels (unmatched after-rows (:rows before)))
+        lost (labels (unmatched before-rows after-rows))
+        found (labels (unmatched after-rows before-rows))
         rows (fn [k labels] (when (seq labels) {k (vec labels)}))
         change (merge (rows :gone (remove found lost))
                       (rows :new (remove lost found))
@@ -401,6 +426,37 @@
 (defn- db-config []
   (update (:db config/default-config) :dbname str "_old_data_test"))
 
+(defrecord ^:private Watched
+  ;; A migration that remembers why it failed. Migratus throws another error in
+  ;; its place: that the transaction it tries to clean up has been aborted.
+           [id name migration cause]
+  migratus-proto/Migration
+  (id [_] id)
+  (migration-type [_] (migratus-proto/migration-type migration))
+  (name [_] name)
+  (tx? [_ direction] (migratus-proto/tx? migration direction))
+  (up [_ config]
+    (try (migratus-proto/up migration config)
+         (catch Throwable e (reset! cause e) (throw e))))
+  (down [_ config] (migratus-proto/down migration config)))
+
+(defn- error-text
+  "What went wrong, the database's own explanation included."
+  [^Throwable e]
+  (->> (iterate #(.getCause ^Throwable %) e)
+       (take-while some?)
+       (mapcat (fn [e]
+                 (if (instance? java.sql.SQLException e)
+                   (cons e (take-while some? (iterate #(.getNextException ^java.sql.SQLException %)
+                                                      (.getNextException ^java.sql.SQLException e))))
+                   [e])))
+       ;; This one only says that a statement failed. The next one says why.
+       (remove #(and (instance? java.sql.BatchUpdateException %)
+                     (.getNextException ^java.sql.SQLException %)))
+       (map #(or (ex-message %) (str (class %))))
+       distinct
+       (str/join "\n")))
+
 (defn- step
   "What `migration` did, from the snapshots around it."
   [migration {:keys [before after known-ids period error result]}]
@@ -441,14 +497,18 @@
         watched-up*
         (fn [store migration]
           (let [before @state
-                [result error] (try [(up* store migration) nil]
+                cause (atom nil)
+                watched (->Watched (migratus-proto/id migration)
+                                   (migratus-proto/name migration)
+                                   migration cause)
+                [result error] (try [(up* store watched) nil]
                                     (catch Throwable e [nil e]))
                 after (snapshot db)]
             (swap! steps conj (step migration {:before before
                                                :after after
                                                :known-ids known-ids
                                                :period (period)
-                                               :error error
+                                               :error (when error (or @cause error))
                                                :result result}))
             (reset! state after)
             (when error (throw error))
@@ -497,6 +557,41 @@
   [changes]
   (boolean (some #(and (:version %) (or (:changed %) (:removed %))) changes)))
 
+(defn- summary
+  "One line for each table, view and sequence that changed."
+  [changes]
+  (let [thing (fn [change]
+                (or (:view change) (:changed change) (:removed change) (:added change)
+                    (:sequence change) (:dropped-table change) (:dropped-view change)
+                    (:dropped-column change)))
+        old #(count (filter (comp #{:old} :version) %))
+        rows (fn [n verb changes]
+               (when (pos? n)
+                 (str n (if (= 1 n) " row " " rows ") verb
+                      (when (pos? (old changes))
+                        (str ", " (old changes) " of them old versions")))))]
+    (str/join
+      (for [[thing changes] (sort-by key (group-by thing changes))
+            :let [with (fn [k] (filter k changes))
+                  views (filter :view changes)
+                  in-views (fn [k] (reduce + (map (comp count k) views)))]]
+        (str "  " thing ": "
+             (->> [(when (some :dropped-table changes)
+                     (str "table dropped, with " (:rows (first changes)) " rows"))
+                   (when (some :dropped-view changes) "view dropped")
+                   (when (some :dropped-column changes) "column dropped")
+                   (when (some :sequence changes) "sequence set to another value")
+                   (if (seq views)
+                     (str/join "; " (remove nil? [(rows (in-views :gone) "gone from the view" nil)
+                                                  (rows (in-views :new) "new in the view" nil)
+                                                  (rows (in-views :changed) "changed in the view" nil)]))
+                     (str/join "; " (remove nil? [(rows (count (with :removed)) "removed" (with :removed))
+                                                  (rows (count (with :changed)) "changed" (with :changed))
+                                                  (rows (count (with :added)) "added" nil)])))]
+                  (remove str/blank?)
+                  (str/join "; "))
+             "\n")))))
+
 (defn changes-file-text
   "The contents of the file that allows the changes of `step`, with the reasons
   of `record`, the present file."
@@ -541,13 +636,14 @@
         blank? (fn [k] (str/blank? (get record k)))]
     (cond
       error
-      [(str "Migration " name " fails on old data:\n\n  " (ex-message error) "\n\n"
-            "The database it ran on is made up, but production has rows like these. The deploy\n"
-            "would stop here. Make the migration cope with such rows."
+      [(str "Migration " name " fails on old data:\n\n"
+            (str/replace (error-text error) #"(?m)^" "  ") "\n\n"
+            "The rows are made up, but old databases have rows like them, and the deploy would stop\n"
+            "here. Make the migration cope with them."
             (when (seq changes)
               (str "\n\nIt also left changes behind when it failed. Use the :conn that Migratus gives\n"
                    "to migrate-up for everything, not :db, so that a failure undoes all of it. Left behind:\n\n"
-                   (pretty changes))))]
+                   (summary changes))))]
 
       (and (empty? changes) (nil? record) (not (changes-rows? step)))
       nil
@@ -560,8 +656,9 @@
             file " with\n\n  {:why \"<why it finds nothing to change>\" :changes []}")]
 
       (and (seq changes) (nil? record))
-      [(str "Migration " name " changes data that was already there. This is what it did to the\n"
-            "made-up old rows:\n\n" (pretty changes) "\n"
+      [(str "Migration " name " changes or adds data:\n\n"
+            (summary changes) "\n"
+            "This is all it did to the made-up old rows:\n\n" (pretty changes) "\n"
             (when (rewrites-history? changes)
               (str "It rewrites stored versions (:version). LIPAS keeps every version as it was saved:\n"
                    "add a new version instead, unless you have a very good reason.\n\n"))

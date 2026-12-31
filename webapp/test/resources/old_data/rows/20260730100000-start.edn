@@ -2,6 +2,9 @@
 ;; prod-20260801-1516. Everything here is invented: people, places, codes.
 ;; Don't copy rows from a real database. See ../README.md.
 ;;
+;; The oddest sites have the same oddities in an old version and in the current
+;; one, so that a change to either shows.
+;;
 ;; Ids end in what they belong to: ...a00001 is account 1, ...100102 is
 ;; version 2 of site 1001.
 [["account"
@@ -588,10 +591,32 @@
    :type_code 204
    :city_code ""
    :document {:lipas-id 1016 :status "active"}}
+  {:id "00000000-0000-4000-8000-000000101602"
+   :created_at "2018-05-22T14:36:03Z"
+   :event_date "2018-05-22T14:36:03Z"
+   :lipas_id 1016
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00001"
+   :type_code 204
+   :city_code ""
+   :document {:lipas-id 1016 :status "active"}}
   ;; 1017: null wherever something else could be.
   {:id "00000000-0000-4000-8000-000000101701"
    :created_at "2018-05-21T14:36:03Z"
    :event_date "2001-01-01T00:00:00Z"
+   :lipas_id 1017
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00001"
+   :type_code 204
+   :city_code "9902"
+   :document {:lipas-id 1017 :event-date nil :status "out-of-service-temporarily" :name nil
+              :name-localized nil :marketing-name nil :type nil :admin nil :owner nil
+              :construction-year nil :renovation-years nil :comment nil :www nil :email nil
+              :phone-number nil :reservations-link nil :location nil :properties nil
+              :activities nil :fields nil :circumstances nil :ptv nil :owner-org-id nil}}
+  {:id "00000000-0000-4000-8000-000000101702"
+   :created_at "2018-05-22T14:36:03Z"
+   :event_date "2018-05-22T14:36:03Z"
    :lipas_id 1017
    :status "published"
    :author_id "00000000-0000-4000-8000-000000a00001"
@@ -612,6 +637,22 @@
    :type_code 204
    :city_code "09902"
    :document {:lipas-id "1018" :event-date "2010-03-28" :status "active" :name " " :name-localized {}
+              :type {:type-code "204"} :admin "" :owner "" :construction-year "1980-luku"
+              :renovation-years [] :comment [] :location {:city {:city-code "9902"}
+                                                          :address {} :postal-code 99020
+                                                          :geometries {}}
+              :properties {:area-m2 "1 200" :surface-material "gravel" :light? "kyllä"
+                           :height-m -1 :stand-capacity-person 12345678901234567890}
+              :activities {} :fields {} :ptv {}}}
+  {:id "00000000-0000-4000-8000-000000101802"
+   :created_at "2018-05-22T14:36:03Z"
+   :event_date "2018-05-22T14:36:03Z"
+   :lipas_id 1018
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00006"
+   :type_code 204
+   :city_code "09902"
+   :document {:lipas-id "1018" :event-date "2018-05-22" :status "active" :name "  Outo  paikka " :name-localized {}
               :type {:type-code "204"} :admin "" :owner "" :construction-year "1980-luku"
               :renovation-years [] :comment [] :location {:city {:city-code "9902"}
                                                           :address {} :postal-code 99020
