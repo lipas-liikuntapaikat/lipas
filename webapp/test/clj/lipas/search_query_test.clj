@@ -6,6 +6,7 @@
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [lipas.backend.search :as search]
             [lipas.data.prop-types :as prop-types]
+            [lipas.data.types :as types]
             [lipas.search-query :as search-query]
             [lipas.test-utils :refer [->json] :as tu]
             [ring.mock.request :as mock]))
@@ -31,6 +32,7 @@
   "Every filter the map search supports, all at once."
   {:statuses #{"active" "out-of-service-temporarily" "planned"}
    :type-codes #{1340 2230}
+   :geometry-types #{"Point" "Polygon"}
    :city-codes #{91 837}
    :bounding-box? true
    :construction-year-min 1990
@@ -80,6 +82,27 @@
     (doseq [{:keys [case body]} (search-bodies)]
       (testing (pr-str case)
         (is (empty? (tu/unmapped-fields mapped body)))))))
+
+(deftest geometry-types-filter-test
+  (let [searched (fn [decay? filters]
+                   (let [body (search-query/->es-search-body
+                                {:filters filters :decay? decay? :locale :fi :zoom 5
+                                 :center {:lon 25.0 :lat 60.2} :distance 1000
+                                 :geom {:type "Point" :coordinates [25.0 60.2]}
+                                 :pagination {:page 0 :page-size 25}}
+                                editor)]
+                     (->> (tree-seq coll? seq body)
+                          (some #(when (map? %) (:type.type-code %))))))]
+    (doseq [decay? [true false]]
+      (testing (if decay? "map search" "area analysis")
+        (is (nil? (searched decay? {})) "no filter")
+        (is (= #{1340 4402} (set (searched decay? {:type-codes #{1340 4402}}))))
+        (is (= [4402] (searched decay? {:type-codes #{1340 4402} :geometry-types #{"LineString"}})))
+        (is (= #{"LineString" "Polygon"}
+               (into #{} (map #(get-in types/all [% :geometry-type]))
+                     (searched decay? {:geometry-types #{"LineString" "Polygon"}}))))
+        (is (= [] (searched decay? {:type-codes #{1340} :geometry-types #{"LineString"}}))
+            "types of another geometry find nothing, not everything")))))
 
 (deftest search-queries-run-against-elasticsearch-test
   ;; Unmapped fields aside, ES also rejects some drift outright (e.g. a sort

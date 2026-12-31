@@ -588,8 +588,11 @@
    segment selection) lives in lipas.ui.sports-sites.views/elevation-profile
    in the :map module; this component sits in the lazy :charts module and
    is rendered through lipas.ui.lazy so the map bundle doesn't carry
-   recharts."
-  [{:keys [data labels on-hover on-leave]}]
+   recharts.
+
+   `elevation-range` is the [min max] of the vertical axis. Give it to
+   draw several segments to the same scale."
+  [{:keys [data labels elevation-range on-hover on-leave]}]
   [:> ResponsiveContainer {:width "100%" :height 300}
    [:> AreaChart
     {:data data
@@ -623,7 +626,7 @@
      {:tick font-styles
       :dataKey :elevation-m
       :unit "m"
-      :domain #js ["dataMin" "dataMax"]
+      :domain (into-array (or elevation-range ["dataMin" "dataMax"]))
       :tickFormatter (fn [x] (utils/round-safe x 0))}]
     [:> Area
      {:dataKey :elevation-m
