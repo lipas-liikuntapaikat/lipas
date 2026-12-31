@@ -412,6 +412,40 @@ for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
   });
 }
 
+test('an edit restored from a backup is saved on the version it is restored to', async () => {
+  const name = 'Selaintesti reitti';
+  await newPage();
+  await openForEdit(name);
+  await fill('Markkinointinimi', 'Varmuuskopiosta');
+  const tools = () => page.locator('button:visible', { hasText: /more_horiz$/ }).last().click();
+  await tools();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: /Lataa varmuuskopio/ }).click()]);
+  const path = await file.path();
+  await inAnotherWindow(name, () => fill('Web-sivu', 'https://toinen.example.invalid'));
+  await openForEdit(name);
+  await tools();
+  await page.getByRole('menuitem', { name: /Palauta varmuuskopio/ }).click();
+  await page.locator('input[type=file]').setInputFiles(path);
+  await page.waitForFunction(() => [...document.querySelectorAll('input')].some((el) => el.value === 'Varmuuskopiosta'));
+  await save();
+  assert.equal((await stored(sites[name])).document['marketing-name'], 'Varmuuskopiosta');
+});
+
+test('a save that was stored although its answer never came can be tried again', async () => {
+  for (const name of ['Selaintesti kenttä', 'Selaintesti reitti']) {
+    await newPage();
+    await openForEdit(name);
+    await fill('Markkinointinimi', 'Kerran');
+    await page.route('**/api/sports-sites', async (r) => { await r.fetch(); await r.abort(); });
+    await press(button('save_icon'));
+    await page.getByText('Tallennus epäonnistui').waitFor();
+    assert.equal((await stored(sites[name])).document['marketing-name'], 'Kerran');
+    await page.unroute('**/api/sports-sites');
+    await save();
+    assert.equal((await stored(sites[name])).document['marketing-name'], 'Kerran');
+  }
+});
+
 test('after giving up a refused edit the next one starts from the newest version', async () => {
   const name = 'Selaintesti kenttä';
   await newPage();
@@ -477,7 +511,8 @@ test("closing a site that someone else has saved since shows the newest version 
   };
   await close(409);
   await page.getByText('Siksi mitään ei tallennettu.').waitFor();
-  await page.getByText('Toisen muutos').locator('visible=true').first().waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('input, textarea')]
+    .some((el) => el.value === 'Toisen muutos')); // shown in a read-only field
   assert.deepEqual(await stored(sites[name]), theirs);
   await close(201);
   const { document } = await stored(sites[name]);

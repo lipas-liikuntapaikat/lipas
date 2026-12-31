@@ -1583,13 +1583,13 @@
 
 (rf/reg-event-fx ::restore-site-backup*
   ;; The backup replaces the whole edit, except what PTV has told about the
-  ;; site. Undo doesn't reach past it: that would bring back the geometries
+  ;; site, and which version the edit was started from. Undo doesn't reach past it: that would bring back the geometries
   ;; alone.
   (fn [{:keys [db]} [_ json lipas-id]]
     (let [edit (get-in db [:sports-sites lipas-id :editing])
           site (-> (js->clj json :keywordize-keys true)
-                   (dissoc :lipas-id :ptv :reviewed)
-                   (merge (select-keys edit [:lipas-id :ptv :reviewed]))
+                   (dissoc :lipas-id :ptv :reviewed :based-on)
+                   (merge (select-keys edit [:lipas-id :ptv :reviewed :based-on]))
                    utils/backup->editable)
           geoms (get-in site [:location :geometries])]
       (if (empty? (:features geoms))

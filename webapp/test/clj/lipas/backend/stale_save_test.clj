@@ -3,8 +3,10 @@
   is refused when the site has a newer one: it would put back everything
   someone else has changed since. Without :based-on a save works as it did
   before the check, for those who call the API themselves."
-  (:require [clojure.test :refer [deftest is testing use-fixtures]]
+  (:require [clojure.java.jdbc :as jdbc]
+            [clojure.test :refer [deftest is testing use-fixtures]]
             [lipas.backend.core :as core]
+            [lipas.backend.db.db :as db]
             [lipas.backend.jwt :as jwt]
             [lipas.backend.ptv.core :as ptv-core]
             [lipas.test-utils :as tu]
@@ -187,6 +189,83 @@
       (is (= 201 (:status (post! user (dissoc (edit saved :comment "4" :event-date (ago 600))
                                               :based-on)))))
       (is (= "3" (:comment (current)))))))
+
+(deftest clock-behind-on-a-closed-site-test
+  (let [user (admin)
+        loaded (seed! user :status closed :decommission-year 2020)]
+    (is (= 201 (:status (post! user (edit loaded :comment "1" :event-date (ago 7200))))))
+    (is (= "1" (:comment (current))))
+    (testing "a new closing year is dated as chosen"
+      (is (= 201 (:status (post! user (edit (current) :decommission-year 2018
+                                            :event-date "2018-12-31T23:59:59.999Z")))))
+      (is (= [2018 "1"] ((juxt :decommission-year :comment) (current)))))))
+
+(deftest retry-of-a-save-that-was-stored-test
+  (let [user (admin)
+        loaded (seed! user)
+        index! core/index!]
+    (with-redefs [core/index! (fn [& _] (throw (ex-info "No search" {})))]
+      (is (= 500 (:status (post! user (edit loaded :comment "1"))))))
+    (is (= "1" (:comment (current))) "stored all the same")
+    (with-redefs [core/index! index!]
+      (testing "with something else added it can't be told from someone else's"
+        (is (refused? (post! user (edit loaded :comment "2")))))
+      (testing "the same again goes through"
+        (is (= 201 (:status (post! user (edit loaded :comment "1")))))
+        (is (= ["1" "1"] (map :comment [(current) (shown)])))
+        (testing "also with new ids for the features"
+          (is (= 201 (:status (post! user (assoc-in (edit loaded :comment "1")
+                                                    [:location :geometries :features 0 :id]
+                                                    (str (random-uuid))))))))
+        (testing "but not with another geometry"
+          (is (refused? (post! user (assoc-in (edit loaded :comment "1")
+                                              [:location :geometries :features]
+                                              [{:type "Feature"
+                                                :geometry {:type "Point" :coordinates [25.1 62.1]}}])))))))))
+
+(deftest retry-of-a-route-save-that-was-stored-test
+  (let [user (admin)
+        fid "0b7f7a52-9f1e-4f0e-8a53-0d8c1f0a7c11"
+        site (-> (tu/make-hiking-route-site lipas-id :name "Reitti")
+                 (assoc-in [:location :city :city-code] 91)
+                 (assoc-in [:location :geometries :features 0 :id] fid)
+                 (assoc :event-date (ago 3600)
+                        :activities {:outdoor-recreation-routes
+                                     {:status "active"
+                                      :routes [{:id "6f1c1c7e-3c1b-4c55-9a43-5d1f7b3e2c01"
+                                                :fids [fid]
+                                                :route-name {:fi "Reitti"}}]}}))
+        _ (core/index! (test-search) (core/upsert-sports-site!* (test-db) user site) :sync)
+        ;; the interface leaves the routes' own copies of the geometries out
+        body (edit (db/get-sports-site (test-db) lipas-id) :comment "1")]
+    (is (= [201 201] [(:status (post! user body))
+                      (:status (post! user (assoc body :event-date (now))))]))
+    (testing "but not with a route changed"
+      (is (refused? (post! user (assoc-in body [:activities :outdoor-recreation-routes :routes 0
+                                                :route-name :fi] "Toinen")))))))
+
+(deftest without-rights-is-403-also-from-an-older-version-test
+  (let [user (admin)
+        loaded (seed! user)
+        stranger (tu/gen-regular-user :db-component (test-db))]
+    (post! user (edit loaded :comment "1"))
+    (is (= 403 (:status (post! stranger (edit loaded :comment "2")))))
+    (is (= 403 (:status (post! stranger (edit (current) :comment "2")))))))
+
+(deftest waiting-for-another-save-ends-test
+  (let [user (admin)
+        loaded (seed! user)]
+    (with-redefs [db/lock-timeout "100ms"]
+      (jdbc/with-db-transaction [tx (test-db)]
+        (db/lock-sports-site! tx lipas-id)
+        (is (= 500 (:status @(future (post! user (edit loaded :comment "1"))))))))
+    (is (= 1 (revisions)))
+    (is (= 201 (:status (post! user (edit loaded :comment "1")))))))
+
+(deftest very-large-lipas-id-test
+  (let [user (admin)
+        loaded (seed! user)]
+    (is (= 404 (:status (post! user (dissoc (edit loaded :lipas-id 99999999999) :based-on)))))))
 
 (deftest refusal-brings-the-search-index-up-to-date-test
   ;; The interface loads sites from the index. If that lags behind, loading

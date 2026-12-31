@@ -10,10 +10,10 @@
  :open-newest-version "Avaa uusin versio",
  :resurrect? "Tahdotko palauttaa liikuntapaikan aktiiviseksi?",
  :site-changed-form
- "Joku on tallentanut tästä liikuntapaikasta uudemman version sen jälkeen, kun avasit sen. Siksi muutoksiasi ei tallennettu. Ne ovat yhä tällä lomakkeella. Avaa uusin versio uuteen välilehteen ja tee muutoksesi siihen. Voit kopioida ne tältä lomakkeelta.",
+ "Tästä liikuntapaikasta on tallennettu uudempi versio sen jälkeen, kun avasit sen. Siksi muutoksiasi ei tallennettu. Ne ovat yhä tällä lomakkeella. Avaa uusin versio uuteen välilehteen ja tee muutoksesi siihen. Voit kopioida kirjoittamasi tiedot tältä lomakkeelta.",
  :site-changed-nothing-saved
- "Joku on tallentanut tästä liikuntapaikasta uudemman version sen jälkeen, kun avasit sen. Siksi mitään ei tallennettu. Uusin versio on nyt näkyvissä. Tarkista se ja yritä uudelleen.",
+ "Tästä liikuntapaikasta on tallennettu uudempi versio sen jälkeen, kun avasit sen. Siksi mitään ei tallennettu. Uusin versio on nyt näkyvissä. Tarkista se ja yritä uudelleen.",
  :site-changed-row
- "Joku on tallentanut tästä liikuntapaikasta uudemman version sen jälkeen, kun aloit muokata riviä. Siksi muutoksiasi ei tallennettu. Ne ovat yhä rivillä. Voit katsoa uusimman version uudessa välilehdessä. Kun tallennat rivin uudelleen, vain muuttamasi kentät tallennetaan, ja muut tiedot pysyvät uusimman version mukaisina.",
+ "Tästä liikuntapaikasta on tallennettu uudempi versio sen jälkeen, kun aloit muokata riviä. Siksi muutoksiasi ei tallennettu. Ne ovat yhä rivillä. Voit katsoa uusinta versiota uudessa välilehdessä. Kun tallennat rivin uudelleen, vain muuttamasi kentät tallennetaan, ja muut tiedot pysyvät uusimman version mukaisina.",
  :site-changed-title "Liikuntapaikkaa on muutettu",
  :yes "Kyllä"}

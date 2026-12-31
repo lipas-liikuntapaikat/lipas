@@ -29,13 +29,19 @@ VALUES (
   :acting_org_id ::uuid
 );
 
+-- :name set-lock-timeout
+-- :command :query
+-- :result :one
+-- :doc Until the end of the transaction
+SELECT set_config('lock_timeout', :timeout, true)
+
 -- :name lock-sports-site
 -- :command :query
 -- :result :one
 -- :doc Waits for and takes the site's lock until the end of the transaction.
 -- :doc The first key keeps it apart from other uses of advisory locks.
 SELECT 1 AS locked
-FROM pg_advisory_xact_lock(hashtext('sports_site'), :lipas_id ::int)
+FROM pg_advisory_xact_lock(hashtext('sports_site'), hashint8(:lipas_id ::bigint))
 
 -- :name get
 -- :command :query

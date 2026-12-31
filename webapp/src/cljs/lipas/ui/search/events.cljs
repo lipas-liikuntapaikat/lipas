@@ -447,8 +447,9 @@
                          (on-done false)
                          (when (sports-site-events/site-changed? error)
                            ;; The next save puts the edited cells on top of
-                           ;; the newest version, once that has been fetched.
-                           [[::start-quick-edit lipas-id]
+                           ;; the newest version. If fetching it fails, that
+                           ;; save is refused too, and it is fetched again.
+                           [[:lipas.ui.sports-sites.events/get lipas-id]
                             [:lipas.ui.sports-sites.events/site-changed lipas-id
                              ((:translator db) :confirm/site-changed-row)]]))]
         {:dispatch-n
