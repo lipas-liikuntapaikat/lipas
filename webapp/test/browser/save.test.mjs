@@ -415,6 +415,7 @@ for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
 test('an edit restored from a backup is saved on the version it is restored to', async () => {
   const name = 'Selaintesti reitti';
   await newPage();
+  const before = await stored(sites[name]);
   await openForEdit(name);
   await fill('Markkinointinimi', 'Varmuuskopiosta');
   const tools = () => page.locator('button:visible', { hasText: /more_horiz$/ }).last().click();
@@ -431,7 +432,7 @@ test('an edit restored from a backup is saved on the version it is restored to',
   await save();
   const { document } = await stored(sites[name]);
   assert.equal(document['marketing-name'], 'Varmuuskopiosta');
-  assert.equal(document.www, undefined, 'the backup replaces the whole site, as its dialog says');
+  assert.equal(document.www, before.document.www, 'the backup replaces the whole site, as its dialog says');
 });
 
 test('a save that was stored although its answer never came can be tried again', async () => {
