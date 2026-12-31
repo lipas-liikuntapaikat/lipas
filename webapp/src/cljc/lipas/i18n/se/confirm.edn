@@ -7,5 +7,13 @@
  :leave-unsaved-title "Vill du lämna utan att spara?",
  :leave-without-saving "Lämna utan att spara",
  :no "Nej",
+ :open-newest-version "Öppna den nyaste versionen",
  :resurrect? "Vill du spara grunddata?",
+ :site-changed-form
+ "En nyare version av idrottsanläggningen har sparats sedan du öppnade den. Därför sparades inte dina ändringar. De finns kvar i det här formuläret. Öppna den nyaste versionen i en ny flik och gör dina ändringar där. Du kan kopiera det du har skrivit från det här formuläret.",
+ :site-changed-nothing-saved
+ "En nyare version av idrottsanläggningen har sparats sedan du öppnade den. Därför sparades ingenting. Nu visas den nyaste versionen. Kontrollera den och försök igen.",
+ :site-changed-row
+ "En nyare version av idrottsanläggningen har sparats sedan du började redigera raden. Därför sparades inte dina ändringar. De finns kvar på raden. Du kan titta på den nyaste versionen i en ny flik. När du sparar raden igen sparas bara de fält du har ändrat, och övriga uppgifter förblir som i den nyaste versionen.",
+ :site-changed-title "Idrottsanläggningen har ändrats",
  :yes "Ja"}

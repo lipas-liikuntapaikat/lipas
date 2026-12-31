@@ -35,7 +35,7 @@
   Without the order of lists, which the JVM loses beyond 8 items."
   [site]
   (-> (reduce (fn [s k] (update s k #(frequencies (remove empty? (map sut/clean %))))) site list-keys)
-      (dissoc :event-date :renovation-years)
+      (dissoc :event-date :based-on :renovation-years)
       (update-in [:location :geometries :features] (partial mapv #(dissoc % :id)))
       (update :activities update-vals
               (fn [activity]
@@ -167,6 +167,23 @@
     (is (= (comparable site)
            (comparable (sut/new-site->revision types/all (sut/make-editable site) now))))))
 
+(deftest save-tells-which-version-it-is-based-on-test
+  (let [old (assoc (tu/make-point-site 1 :name "Old") :event-date "2026-01-15T10:00:00.000Z")
+        new (assoc old :name "New" :status "out-of-service-temporarily"
+                   :event-date "2026-06-01T10:05:00.000Z")
+        site {:history {(:event-date old) old, (:event-date new) new} :latest (:event-date new)}
+        rev (sut/edit->revision types/all (sut/make-editable (sut/make-revision site now)) now)]
+    (testing "the newest one loaded, also when the user's clock is behind it"
+      (is (neg? (compare now (:event-date new))))
+      (is (= "New" (:name rev)))
+      (is (= {:event-date (:event-date new) :status (:status new)} (:based-on rev))))
+    (testing "whatever is edited"
+      (is (= (:based-on rev)
+             (:based-on (sut/edit->revision types/all
+                                            (assoc (sut/make-revision site now) :status "active")
+                                            now)))))
+    (is (= now (:event-date rev)))))
+
 (defn- shown
   "`site` as the API returns it, with the years in both fields."
   [site]
@@ -203,7 +220,7 @@
              :name-localized {:se "Bad" :en "Pool"})))
 
 (deftest quick-edit-changes-only-the-edited-cell-test
-  (let [saved (assoc (shown pool) :event-date now)]
+  (let [saved (assoc (shown pool) :event-date now :based-on (sut/based-on pool))]
     (is (= saved (quick-edit pool {})))
     (is (= (assoc saved :name "Renamed") (quick-edit pool {:name "Renamed"})))
     (is (= (assoc-in saved [:location :address] "Uusi 2")
@@ -218,7 +235,7 @@
         newer (-> newer
                   (update :renovations conj roof)
                   (update :renovation-years conj 2020))]
-    (is (= (assoc newer :name "Renamed" :event-date now)
+    (is (= (assoc newer :name "Renamed" :event-date now :based-on (sut/based-on newer))
            (quick-edit newer pool {:name "Renamed"})))
     (testing "also when the years are what is edited"
       (let [rev (quick-edit newer pool {:renovation-years [2015 2018]})]

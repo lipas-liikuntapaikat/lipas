@@ -4,6 +4,7 @@
             [lipas.search-query :as search-query]
             [lipas.search-views :as search-views]
             [lipas.ui.search.db :as db]
+            [lipas.ui.sports-sites.events :as sports-site-events]
             [lipas.ui.sports-sites.save :as save]
             [lipas.ui.utils :as utils]
             [re-frame.core :as rf]))
@@ -426,7 +427,9 @@
       (assoc-in [:quick-edit lipas-id :fetched?] true))))
 
 (rf/reg-event-fx ::save-edits
-  (fn [{:keys [db]} [_ {:keys [lipas-id] :as row} original-row]]
+  ;; `on-done` is called with whether the row was saved. Until then the table
+  ;; keeps the row open, so a failed save loses nothing.
+  (fn [{:keys [db]} [_ {:keys [lipas-id] :as row} original-row on-done]]
    ;; TODO maybe this would be better implemented in the backend?
 
     (if-let [s (when (and (get-in db [:quick-edit lipas-id :fetched?])
@@ -437,16 +440,29 @@
      ;; the table and commit the new revision to the backend.
       (let [r (save/quick-edit->revision (get-in db [:sports-sites :types])
                                          s original-row row (utils/timestamp))
-            cb (fn [] [[::submit-search]])]
+            on-success (fn [_]
+                         (on-done true)
+                         [[::submit-search]])
+            on-failure (fn [error]
+                         (on-done false)
+                         (when (sports-site-events/site-changed? error)
+                           ;; The next save puts the edited cells on top of
+                           ;; the newest version. If fetching it fails, that
+                           ;; save is refused too, and it is fetched again.
+                           [[:lipas.ui.sports-sites.events/get lipas-id]
+                            [:lipas.ui.sports-sites.events/site-changed lipas-id
+                             ((:translator db) :confirm/site-changed-row)]]))]
         {:dispatch-n
-         [[:lipas.ui.sports-sites.events/commit-rev r false cb]]})
+         [[:lipas.ui.sports-sites.events/commit-rev r false on-success on-failure]]})
 
      ;; If fetching failed we can't create revision and thus save the
      ;; edits.
-      {:dispatch
-       [:lipas.ui.events/set-active-notification
-        {:message ((:translator db) :notifications/save-failed)
-         :success? false}]})))
+      (do
+        (on-done false)
+        {:dispatch
+         [:lipas.ui.events/set-active-notification
+          {:message ((:translator db) :notifications/save-failed)
+           :success? false}]}))))
 
 ;; Save search (for later use) ;;
 

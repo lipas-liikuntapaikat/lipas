@@ -78,8 +78,16 @@ database view (`sports_site_current`) exposes the latest non-draft revision per
 facility, ordered by effective `event_date` and then insertion `created_at`.
 Historical correction and data-migration paths can deliberately update existing
 rows, so this is an append-oriented state-revision model rather than strict event
-sourcing. It does not by itself provide optimistic concurrency or automatic
-rollback.
+sourcing. It does not provide automatic rollback.
+
+A save may say which version it was made from: `:based-on`, that version's
+`:event-date` and `:status`. The site form, quick edit, closing and reopening do.
+If the site has a newer version by then, the save is refused with 409
+`sports-site-changed`, so that it doesn't put back what someone else has changed.
+The same save sent again goes through (the first may have been stored without the
+user hearing of it). A newer version that reuses the same `:event-date` and
+`:status` isn't noticed. Without `:based-on` the save goes over the current
+version. See `lipas.backend.core/save-sports-site!`.
 
 ### 2. Separation of Read and Write Paths
 
@@ -775,7 +783,7 @@ Avoid:
 
 | Decision                    | Rationale                                          | Trade-offs                                        |
 |-----------------------------|----------------------------------------------------|---------------------------------------------------|
-| **Versioned state rows**    | Historical state and effective-date queries        | Storage growth, correction exceptions, no built-in optimistic locking |
+| **Versioned state rows**    | Historical state and effective-date queries        | Storage growth, correction exceptions, stale saves are refused only when they send `:based-on` |
 | **Elasticsearch projections** | Fast search, geo queries, faceted filtering      | Cross-store coherence and index maintenance       |
 | **Integrant for lifecycle** | Explicit dependencies, testable components         | Learning curve, boilerplate                       |
 | **Re-frame for frontend**   | Predictable state, time-travel debugging           | Verbose for simple cases                          |

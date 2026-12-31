@@ -34,30 +34,33 @@
 (defn <-indexed-map [m]
   (->> m vals remove-ids (remove empty?) (into []) not-empty))
 
-(defn prev-or-first [coll x]
-  (let [ordered   (->> (conj coll x) (sort utils/reverse-cmp))
-        head-at-x (drop-while #(not= x %) ordered)]
-    (or (fnext head-at-x) (last (drop-last ordered)))))
-
-(comment
-  (prev-or-first [1 3 5] 4)
-  (prev-or-first ["2005" "2012" "2001"] "2006"))
-
-(defn resolve-prev-rev [history rev-ts]
-  (let [closest (prev-or-first (keys history) rev-ts)]
-    (get history closest)))
-
 (defn same-year? [ts1 ts2]
   (= (subs (str ts1) 0 4)
      (subs (str ts2) 0 4)))
+
+(defn based-on
+  "Which version of the site an edit of `rev` starts from. The backend
+  refuses the save if the site has a newer one by then
+  (`lipas.backend.core/save-sports-site!`)."
+  [rev]
+  (select-keys rev [:event-date :status]))
+
+(defn- newest-rev
+  "The newest of the revisions loaded, whatever the user's clock says."
+  [history]
+  (->> (keys history)
+       (sort utils/reverse-cmp)
+       first
+       (get history)))
 
 (defn make-revision
   ([site]
    (make-revision site (utils/timestamp)))
   ([site event-date]
-   (let [history-with-edits (merge (:history site) (:edits site))
-         prev-rev           (resolve-prev-rev history-with-edits event-date)
-         new-rev            (assoc prev-rev :event-date event-date)]
+   (let [prev-rev (newest-rev (merge (:history site) (:edits site)))
+         new-rev  (assoc prev-rev
+                         :event-date event-date
+                         :based-on (based-on prev-rev))]
      (if (same-year? (:event-date prev-rev) event-date)
        new-rev
        (-> new-rev

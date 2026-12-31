@@ -7,6 +7,8 @@
  :enter-coordinates "Syötä koordinaatit"
  :importing-tooltip "Tuontityökalu valittu",
  :restore-backup-error "Virhe"
+ :restore-backup-helper
+ "Varmuuskopio korvaa kaikki tällä lomakkeella olevat tiedot, myös muutokset, joita muut ovat tallentaneet varmuuskopion lataamisen jälkeen. Tarkista tiedot ennen kuin tallennat.",
  :restore-backup-tooltip "Palauta varmuuskopio",
  :route-part-difficulty-tooltip "Reittiosan vaativuus työkalu valittu",
  :itrs-segment-tooltip "ITRS-luokitustyökalu valittu",

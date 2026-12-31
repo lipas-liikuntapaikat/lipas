@@ -7,6 +7,8 @@
  :enter-coordinates "Enter coordinates"
  :importing-tooltip "Import tool selected",
  :restore-backup-error "Error"
+ :restore-backup-helper
+ "The backup replaces everything on this form, including changes that others have saved since the backup was downloaded. Check the details before you save.",
  :restore-backup-tooltip "Restore backup"
  :route-part-difficulty-tooltip
  "Route section difficulty tool selected",

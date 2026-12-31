@@ -7,6 +7,8 @@
  :enter-coordinates "Ange koordinater"
  :importing-tooltip "Importverktyg valt",
  :restore-backup-error "Fel"
+ :restore-backup-helper
+ "Säkerhetskopian ersätter alla uppgifter i det här formuläret, även ändringar som andra har sparat efter att säkerhetskopian laddades ner. Kontrollera uppgifterna innan du sparar.",
  :restore-backup-tooltip "Återställ säkerhetskopia",
  :route-part-difficulty-tooltip
  "Verktyg för val av svårighetsgrad för ruttsektion valt",

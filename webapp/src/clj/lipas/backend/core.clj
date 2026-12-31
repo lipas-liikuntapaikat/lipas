@@ -1782,6 +1782,10 @@
                            :blockers (vec (sort blockers))}))))
       site)))
 
+(defn- parse-instant [s]
+  (try (some-> s java.time.Instant/parse)
+       (catch Exception _ nil)))
+
 ;; TODO refactor upsert-sports-site!, upsert-sports-site!* and
 ;; save-sports-site! to form more sensible API.
 (defn- clamp-future-event-date
@@ -1795,8 +1799,7 @@
   Backdating is untouched."
   [sports-site]
   (let [event-date (:event-date sports-site)
-        submitted (try (some-> event-date java.time.Instant/parse)
-                       (catch Exception _ nil))
+        submitted (parse-instant event-date)
         now (java.time.Instant/now)]
     (if (and submitted (.isAfter submitted now))
       (do (log/infof "Clamped future event-date of site %s by %d ms (client clock ahead)"
@@ -1805,9 +1808,109 @@
           (assoc sports-site :event-date (utils/timestamp)))
       sports-site)))
 
+(defn- same-version?
+  "Whether `based-on` (see `check-based-on!`) is the version `site` of a site.
+
+  The :event-date tells versions apart, but not alone. The elevation job adds
+  a copy with the same date, which is no change of anyone's. A closure dated
+  before the site's current version also adds a copy with the same date
+  (`db/rebase-onto-closure!`), and that is one: the status tells it."
+  [based-on site]
+  (and (= (:status based-on) (:status site))
+       (or (= (:event-date based-on) (:event-date site))
+           (some-> (parse-instant (:event-date based-on))
+                   (= (parse-instant (:event-date site)))))))
+
+(defn- reindex-if-behind!
+  "Makes sure the search index has `current`, the site's current version.
+
+  The interface loads sites from the index. When a save is refused, the
+  index may still have the version the save was made from (the other save is
+  being indexed right now, or the site was written past the index), and
+  loading the site again would lead to another refusal."
+  [db search current]
+  (try
+    (when-not (same-version? (get-sports-site2 search (:lipas-id current)) current)
+      (index! search current :sync (index-context db)))
+    (catch Exception e
+      (log/error e "Failed to reindex after a refused save" {:lipas-id (:lipas-id current)}))))
+
+(defn- same-content?
+  "Whether saving `sports-site` would leave the site as it is in `current`.
+
+  So it is when the save is tried again after one that was stored although
+  the user was told it failed: the connection broke, or indexing failed.
+
+  What others than the user add to the stored site makes no difference: the
+  elevation job's z coordinates, and the activities' copies of geometries
+  (see `get-sports-site`). Nor do the ids of features, which the interface
+  makes up at every save if there are none, unless activities refer to them."
+  [sports-site current]
+  (let [comparable-feature (fn [site feature]
+                             (cond-> (update-in feature [:geometry :coordinates]
+                                                jobs-registry/coords-2d)
+                               (empty? (:activities site)) (dissoc :id)))
+        comparable (fn [site]
+                     (-> (dissoc site :event-date :search-meta :ptv)
+                         (update-in [:location :geometries :features]
+                                    #(mapv (partial comparable-feature site) %))
+                         enrich-activities))]
+    (and (= (comparable (merge (select-keys current [:owner-org-id :edit-grants])
+                               sports-site))
+            (comparable current))
+         (not (ptv-data/ptv-edited? current sports-site)))))
+
+(defn- check-based-on!
+  "Refuses `sports-site` if it is made from another version of the site than
+  `current`: it would put back everything that has been changed since.
+  `based-on` is the :event-date and :status of the version the edit started
+  from."
+  [db search user based-on sports-site current draft?]
+  (when-not (and (string? (:event-date based-on)) (string? (:status based-on)))
+    (throw (ex-info ":based-on must have the :event-date and :status of the version the edit started from"
+                    {:type :invalid-payload})))
+  ;; No current version: the save is refused later, as before.
+  (when (and (seq current)
+             (not (same-version? based-on current))
+             (not (same-content? sports-site current)))
+    ;; Someone who may not edit the site hears that instead.
+    (check-permissions! db user current draft?)
+    (reindex-if-behind! db search current)
+    (throw (ex-info "The site has been changed since the version this save is based on"
+                    {:type :sports-site-changed
+                     :lipas-id (:lipas-id current)}))))
+
+(defn- date-after-current
+  "`sports-site`, known to be made from the site's current version, dated
+  after it. Versions are ordered by :event-date, so a save from a browser
+  whose clock is behind would otherwise be stored under the version it
+  replaces, and be lost without a word. A closure, or a new year for one, is
+  dated as the user chose (see `db/rebase-onto-closure!`)."
+  [db current {:keys [lipas-id event-date status decommission-year] :as sports-site}]
+  (let [current-date (some-> (db/get-last-modified db [lipas-id])
+                             first :event_date .toInstant)
+        submitted (parse-instant event-date)
+        closes? (and (= db/closed-status status)
+                     (not= [status decommission-year]
+                           ((juxt :status :decommission-year) current)))]
+    (if (and current-date submitted
+             (not closes?)
+             (not (.isAfter submitted current-date)))
+      ;; Milliseconds, like the dates from browsers
+      (let [now (java.time.Instant/ofEpochMilli (System/currentTimeMillis))]
+        (assoc sports-site :event-date
+               (str (if (.isAfter now current-date)
+                      now
+                      (.plusMillis current-date 1)))))
+      sports-site)))
+
 (defn save-sports-site!
   "Saves sports-site to db and search and appends it to outbound
-  integrations queue."
+  integrations queue.
+
+  With :based-on, the :event-date and :status of the version the save was
+  made from, the save is refused (:sports-site-changed) if the site has a
+  newer version. Without it, the save goes over whatever is there."
   ([db search ptv user sports-site]
    (save-sports-site! db search ptv user sports-site false))
   ([db search ptv user sports-site draft?]
@@ -1819,8 +1922,9 @@
    (let [;; what the user's PTV review was made against, for refusing a sync
          ;; over a change made in PTV since (see ptv core); not stored
          reviewed (:reviewed sports-site)
+         based-on (find sports-site :based-on)
          sports-site (-> sports-site
-                         (dissoc :acting-org-id :reviewed)
+                         (dissoc :acting-org-id :reviewed :based-on)
                          clamp-future-event-date)
 
          ;; Phase 1: All DB operations inside the transaction.
@@ -1829,10 +1933,21 @@
          ;; Worst case: data in DB but not in ES, fixable by reindexing.
          {:keys [prev resp]}
          (jdbc/with-db-transaction [tx db]
-           (let [;; The revision this save replaces, read in the same tx,
+           (let [;; Saves of the same site take turns, so that of two made
+                 ;; from the same version the later one sees the earlier.
+                 _ (some->> (:lipas-id sports-site) (db/lock-sports-site! tx))
+                 ;; The revision this save replaces, read in the same tx,
                  ;; for diffing which background jobs the edit requires
                  prev (when-let [lipas-id (:lipas-id sports-site)]
                         (get-sports-site tx lipas-id))
+                 ;; Before the other checks: they compare what was sent to
+                 ;; the current version, and would blame the user for what
+                 ;; someone else has changed.
+                 sports-site (if based-on
+                               (do (check-based-on! tx search user (val based-on)
+                                                    sports-site prev draft?)
+                                   (date-after-current tx prev sports-site))
+                               sports-site)
                  sports-site (check-ptv-save! tx user prev sports-site draft?)
                  resp (upsert-sports-site! tx user sports-site draft?)]
 

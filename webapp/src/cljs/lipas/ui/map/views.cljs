@@ -142,7 +142,9 @@
       :on-close #(==> [::events/close-restore-site-backup-dialog])
       :save-enabled? false
       :cancel-label (tr :actions/close)}
-     [:> Grid {:container true}
+     [:> Grid {:container true :spacing 2}
+      [:> Grid {:item true :xs 12}
+       [:> Typography (tr :map.tools/restore-backup-helper)]]
       [:> Grid {:item true :xs 12}
        [:> Grid {:item true}
         [:input

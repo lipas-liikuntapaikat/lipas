@@ -17,6 +17,7 @@
             [lipas.ui.ptv.review-data :as ptv-review]
             [lipas.ui.ptv.review-fetch :as review-fetch]
             [lipas.ui.search.db :as search-db]
+            [lipas.ui.sports-sites.events :as sports-site-events]
             [lipas.ui.sports-sites.save :as save]
             [lipas.ui.utils :refer [==>] :as utils]
             [lipas.view-link :as view-link]
@@ -833,7 +834,11 @@
           ;; PTV's time: say so until the save's own notification replaces
           ;; this (sports-sites.events/save-success, save-failure)
           syncs? (ptv-review/save-syncs? (ptv-review/app-user db) editing)
-          on-failure (partial on-failure-default {:lipas-id lipas-id})
+          on-failure (fn [error]
+                       (cond-> (on-failure-default {:lipas-id lipas-id})
+                         (sports-site-events/site-changed? error)
+                         (conj [:lipas.ui.sports-sites.events/site-changed lipas-id
+                                (tr :confirm/site-changed-form)])))
           fetched (get-in db (ptv-review/site-path lipas-id))
           review (when syncs?
                    (ptv-review/site-form-review fetched
@@ -970,7 +975,11 @@
         (fn []
           (==> [:lipas.ui.sports-sites.events/resurrect
                 lipas-id
-                on-success-default on-failure-default]))]})))
+                on-success-default
+                (fn [error]
+                  (cond-> (on-failure-default {:lipas-id lipas-id})
+                    (sports-site-events/site-changed? error)
+                    (conj [:lipas.ui.sports-sites.events/get lipas-id])))]))]})))
 
 (rf/reg-event-fx ::start-adding-new-site
   (fn [{:keys [db]} [_ template opts]]
@@ -1574,13 +1583,13 @@
 
 (rf/reg-event-fx ::restore-site-backup*
   ;; The backup replaces the whole edit, except what PTV has told about the
-  ;; site. Undo doesn't reach past it: that would bring back the geometries
-  ;; alone.
+  ;; site, and which version the edit was started from. Undo doesn't reach
+  ;; past it: that would bring back the geometries alone.
   (fn [{:keys [db]} [_ json lipas-id]]
     (let [edit (get-in db [:sports-sites lipas-id :editing])
           site (-> (js->clj json :keywordize-keys true)
-                   (dissoc :lipas-id :ptv :reviewed)
-                   (merge (select-keys edit [:lipas-id :ptv :reviewed]))
+                   (dissoc :lipas-id :ptv :reviewed :based-on)
+                   (merge (select-keys edit [:lipas-id :ptv :reviewed :based-on]))
                    utils/backup->editable)
           geoms (get-in site [:location :geometries])]
       (if (empty? (:features geoms))

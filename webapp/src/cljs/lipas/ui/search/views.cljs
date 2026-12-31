@@ -538,7 +538,7 @@
                                           (conj res true)))
                                       [])
                                     (every? true?))))
-            :on-item-save #(==> [::events/save-edits %1 %2])
+            :on-item-save #(==> [::events/save-edits %1 %2 %3])
             :on-sort-change #(==> [::events/change-sort-order %])
             :on-edit-start #(==> [::events/start-quick-edit (:lipas-id %)])
             :headers headers}])}]]
