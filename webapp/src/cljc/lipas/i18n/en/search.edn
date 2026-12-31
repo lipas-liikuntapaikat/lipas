@@ -12,6 +12,14 @@
  :sorted-first "Rows are sorted by this column first",
  :sorted-then "Rows that are equal are sorted by this column",
  :filters "Filters",
+ :filters-apply-to-both
+ "These filters apply to both sports facilities and other objects.",
+ :filters-lois "Filter other objects",
+ :filters-sports-sites "Filter sports facilities",
+ :hit-in-lois "1 match among other objects.",
+ :hit-in-sports-sites "1 match among sports facilities.",
+ :hits-in-lois "{1} matches among other objects.",
+ :hits-in-sports-sites "{1} matches among sports facilities.",
  :link-copied "Link copied to clipboard",
  :link-copied-without-permissions "Link copied to clipboard. The filter for sites that you can edit isn't part of the link.",
  :list-view "List view",
@@ -24,4 +32,9 @@
  :save-search "Save search"
  :search "Search",
  :search-more "Search more...",
+ :show-hits "Show",
+ :status-filter "Status",
+ :tab-filters-active "Filters in use",
+ :tab-lois "Other objects",
+ :tab-sports-sites "Sports facilities",
  :table-view "Table view"}

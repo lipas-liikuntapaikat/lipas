@@ -7,7 +7,12 @@
   `[:search :pagination]`, `[:search :sort]` and `[:search :results-fast]`
   belong to the view on screen. `switch` puts them aside when the other
   view comes on screen, and brings them back later. The functions here take
-  and return the app db.")
+  and return the app db.
+
+  Users who may see LOIs have two tabs in the search: Liikuntapaikat, which
+  is the above, and Muut kohteet, whose LOIs are always listed beside the
+  map."
+  (:require [lipas.roles :as roles]))
 
 (def defaults
   {:table {:sort {:asc? false :sort-fn :score}
@@ -22,8 +27,28 @@
   (boolean (or (get-in db [:map :mode :lipas-id])
                (get-in db [:loi :selected-loi]))))
 
+(defn can-view-lois?
+  "The LOI search answers only users with :loi/view (activities managers and
+  admins today; everyone once it's in the :default role). LOIs carry no
+  type-code, city-code or activity, so any context will do."
+  [db]
+  (roles/check-privilege (get-in db [:user :login])
+                         {:city-code ::roles/any
+                          :type-code ::roles/any
+                          :activity ::roles/any}
+                         :loi/view))
+
+(defn active-tab
+  "The open tab, `:sports-site` or `:loi`. Users without :loi/view have only
+  Liikuntapaikat."
+  [db]
+  (if (and (= :loi (get-in db [:search :tab])) (can-view-lois? db))
+    :loi
+    :sports-site))
+
 (defn table-chosen? [db]
-  (= :table (get-in db [:search :results-view])))
+  (and (= :table (get-in db [:search :results-view]))
+       (= :sports-site (active-tab db))))
 
 (defn on-screen
   "The view on screen by the current state, `:table` or `:map`. A site
@@ -111,3 +136,33 @@
   (if (and (pos? total) (pos? page-size))
     (quot (dec total) page-size)
     0))
+
+;;; Fitting the map to the results ;;;
+
+;; A search the user starts (a search string, a filter) fits the map to what
+;; it finds: to the open tab's results when they arrive, and to the other
+;; tab's once that tab is opened, e.g. from the hint that it has the hits.
+;; `[:search :pending-fit]` is the set of the kinds of results (`:sports-site`
+;; and `:loi`, as the tabs) still to be fitted to. It's not in the request, as
+;; its reply may never be shown: a newer search, such as one by the map
+;; moving, may replace it before it's done.
+
+(defn ask-fit [db kind]
+  (update-in db [:search :pending-fit] (fnil conj #{}) kind))
+
+(defn forget-fit [db kind]
+  (update-in db [:search :pending-fit] (fnil disj #{}) kind))
+
+(defn forget-other-tabs-fit
+  "For a search that lets the map stay: an earlier fit isn't left waiting
+  for the other tab to be opened. The open tab's is still waiting only when
+  its results haven't arrived yet, and stays."
+  [db]
+  (update-in db [:search :pending-fit]
+             #(into #{} (filter #{(active-tab db)}) %)))
+
+(defn fit-now?
+  "Whether to fit the map to the results of `kind`, which are up to date."
+  [db kind]
+  (and (= kind (active-tab db))
+       (contains? (get-in db [:search :pending-fit] #{}) kind)))
