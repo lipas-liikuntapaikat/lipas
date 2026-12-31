@@ -1,0 +1,4 @@
+{:help
+ "Klicka på de punkter på kartan som du vill mäta avståndet mellan. Dubbelklicka för att avsluta mätningen. Nästa klick börjar en ny. Esc stänger mätverktyget.",
+ :tooltip "Mät avstånd på kartan",
+ :total "Totalt"}

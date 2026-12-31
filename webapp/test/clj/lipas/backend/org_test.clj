@@ -38,6 +38,7 @@
   (let [timestamp (System/currentTimeMillis)
         org1 {:id (java.util.UUID/randomUUID)
               :name (str "Helsinki Sports " timestamp)
+              :access-level "org-management"
               :data {:primary-contact {:phone "+358401234567"
                                        :email "helsinki@sports.fi"
                                        :website "https://helsinkisports.fi"
@@ -49,6 +50,7 @@
 
         org2 {:id (java.util.UUID/randomUUID)
               :name (str "Espoo Athletics " timestamp)
+              :access-level "org-management"
               :data {:primary-contact {:phone "+358509876543"
                                        :email "info@espooathletics.fi"
                                        :website nil
@@ -74,6 +76,7 @@
           token (jwt/create-token admin-user)
           timestamp (System/currentTimeMillis)
           org-data {:name (str "Test Organization " timestamp)
+                    :access-level "ptv-only"
                     :data {:primary-contact {:phone "+358401234567"
                                              :email "test@example.com"
                                              :website "https://test.org"
@@ -118,6 +121,104 @@
                              (mock/body (test-utils/->json {:org-id org-id}))
                              (test-utils/token-header token)))]
       (is (= 200 (:status resp)) "LIPAS admin should be able to view org users"))))
+
+(deftest access-level-gate-test
+  (let [db       (test-db)
+        org-id   (java.util.UUID/randomUUID)
+        _        (backend-org/create-org db {:id org-id :name (str "PTV Only " org-id)})
+        member   (test-utils/gen-org-admin-user org-id :db-component db)
+        admin    (test-utils/gen-admin-user :db-component db)
+        post     (fn [user path body]
+                   (test-app (-> (mock/request :post (str "/api/actions/" path))
+                                 (mock/content-type "application/json")
+                                 (mock/body (test-utils/->json body))
+                                 (test-utils/token-header (jwt/create-token user)))))
+        org-body (fn [level]
+                   {:id org-id :name (str "PTV Only " org-id) :access-level level})]
+
+    (testing "orgs default to PTV-only"
+      (is (= "ptv-only" (:access-level (backend-org/get-org db org-id)))))
+
+    (testing "a PTV-only org's own admin gets none of the org-management endpoints"
+      (is (= 403 (:status (post member "get-org-members" {:org-id org-id}))))
+      (is (= 403 (:status (post member "get-org-sites" {:org-id org-id}))))
+      (is (= 403 (:status (post member "update-org" (org-body "org-management")))))
+      (is (= "ptv-only" (:access-level (backend-org/get-org db org-id)))
+          "...so they can't switch it on themselves either"))
+
+    (testing "only a LIPAS admin may use the rollout switch"
+      (is (= 403 (:status (post member "set-org-access-level"
+                                {:org-id org-id :access-level "org-management"}))))
+      (is (= 404 (:status (post admin "set-org-access-level"
+                                {:org-id (random-uuid) :access-level "org-management"})))))
+
+    (testing "the general org save never changes it, even for a LIPAS admin"
+      (is (= 200 (:status (post admin "update-org" (org-body "org-management")))))
+      (is (= "ptv-only" (:access-level (backend-org/get-org db org-id)))))
+
+    (testing "a LIPAS admin sees PTV-only orgs and switches org management on"
+      (is (= 200 (:status (post admin "get-org-members" {:org-id org-id}))))
+      (is (= 200 (:status (post admin "set-org-access-level"
+                                {:org-id org-id :access-level "org-management"}))))
+      (is (= "org-management" (:access-level (backend-org/get-org db org-id)))))
+
+    (testing "the switch shows in the org's history"
+      (is (some #{{:change "access-level" :from "ptv-only" :to "org-management"}}
+                (mapcat :changes (backend-org/get-history db org-id true)))))
+
+    (testing "the switch applies at once, with the member's existing token"
+      (is (= 200 (:status (post member "get-org-members" {:org-id org-id})))))
+
+    (testing "an org admin's details save leaves the access level alone"
+      (is (= 200 (:status (post member "update-org" (org-body "ptv-only")))))
+      (is (= "org-management" (:access-level (backend-org/get-org db org-id)))))
+
+    (testing "the level can be chosen when a LIPAS admin creates an org"
+      (let [resp (post admin "create-org" {:name (str "Created " org-id)
+                                           :access-level "org-management"})]
+        (is (= 200 (:status resp)))
+        (is (= "org-management"
+               (:access-level (backend-org/get-org db (parse-uuid (str (:id (test-utils/safe-parse-json resp))))))))))
+
+    (testing "get-current-user-orgs exposes the level for the UI gate"
+      (let [orgs (test-utils/safe-parse-json (post member "get-current-user-orgs" {}))]
+        (is (= "org-management"
+               (:access-level (first (filter #(= (str org-id) (str (:id %))) orgs)))))))))
+
+(deftest access-level-backfill-migration-test
+  ;; Runs the migration's SQL against revisions written before the setting
+  ;; existed (no key), plus an org an admin already switched on.
+  (let [db       (test-db)
+        legacy   (random-uuid)
+        switched (random-uuid)
+        insert!  (fn [org-id doc]
+                   (jdbc/execute! db ["INSERT INTO org (org_id, status, document) VALUES (?, 'active', ?)"
+                                      org-id doc]))
+        levels   (fn [org-id]
+                   (->> (jdbc/execute! db ["SELECT document->>'access-level' AS level FROM org
+                                            WHERE org_id = ? ORDER BY event_date, created_at"
+                                           org-id]
+                                       {:builder-fn rs/as-unqualified-maps})
+                        (mapv :level)))
+        backfill (slurp "resources/migrations/20261014120000-org-access-level-backfill.up.sql")]
+    (insert! legacy {:name (str "Legacy " legacy) :type "city"})
+    (insert! legacy {:name (str "Legacy renamed " legacy) :type "city"})
+    (insert! switched {:name (str "Switched " switched) :type "city"})
+    (insert! switched {:name (str "Switched " switched) :type "city" :access-level "org-management"})
+
+    (jdbc/execute! db [backfill])
+
+    (testing "every revision without a level gets ptv-only, history included"
+      (is (= ["ptv-only" "ptv-only"] (levels legacy)))
+      (is (= "ptv-only" (:access-level (backend-org/get-org db legacy)))))
+
+    (testing "a level an admin already set is never overwritten"
+      (is (= ["ptv-only" "org-management"] (levels switched)))
+      (is (= "org-management" (:access-level (backend-org/get-org db switched)))))
+
+    (testing "re-running is a no-op"
+      (jdbc/execute! db [backfill])
+      (is (= ["ptv-only" "org-management"] (levels switched))))))
 
 (deftest get-org-users-test
   (testing "Successfully retrieves organization users"
@@ -429,6 +530,10 @@
                    (catch Exception e (:type (ex-data e))))]
       (is (= :invalid-catalog ex))))
 
+  (testing "An org-scoped role needs no :city-code (the org bounds it)"
+    (let [org-id (catalog-org! {:images {:roles [{:role "images-manager"}]}})]
+      (is (contains? (:role-templates (backend-org/get-org (test-db) org-id)) :images))))
+
   (testing "A present-but-empty context key is allowed (matches nothing; admin fills it later)"
     (let [org-id (catalog-org! {:ptv {:roles [{:role "ptv-manager" :city-code []}]}})]
       (is (contains? (:role-templates (backend-org/get-org (test-db) org-id)) :ptv)))))
@@ -671,6 +776,27 @@
       ;; the new account is a member with the assigned template
       (is (= ["editor"] (->> (backend-org/get-org-users (test-db) org-id)
                              (filter #(= (str (:id account)) (str (:id %)))) first :roles))))))
+
+(deftest org-admin-invite-guesses-name-test
+  ;; Fictional addresses only (GDPR).
+  (let [org-id (catalog-org! editor+ptv-catalog)
+        ts     (System/currentTimeMillis)
+        invite (fn [email]
+                 (core/invite-org-member! (test-db) (test-utils/create-test-emailer) org-id
+                                          {:email email :roles []}
+                                          nil "http://localhost/login")
+                 (:user-data (core/get-user (test-db) email)))]
+    (testing "A new firstname.lastname@ account gets a name guessed from the email"
+      (is (= {:firstname "Maija" :lastname "Esimerkki"}
+             (-> (invite (str "maija.esimerkki" ts "@kunta.example"))
+                 (select-keys [:firstname :lastname])))))
+    (testing "A one-word address gets no name"
+      (is (empty? (select-keys (invite (str "kirjaamo" ts "@kunta.example"))
+                               [:firstname :lastname]))))
+    (testing "An existing account's name is never overwritten"
+      (let [user (test-utils/gen-regular-user :db-component (test-db))]
+        (invite (:email user))
+        (is (= (:user-data user) (:user-data (core/get-user (test-db) (:email user)))))))))
 
 (deftest org-admin-invite-existing-account-magic-link-test
   (testing "Inviting an EXISTING account sends a one-click magic login link (token in URL)"
@@ -1189,9 +1315,10 @@
           history (backend-org/get-history (test-db) org-id)]
       (is (>= (count history) 2) "Create + rename ⇒ at least two revisions")
       (is (= "Renamed Org" (:name (backend-org/get-org (test-db) org-id))))
-      (is (some (fn [rev] (some #(re-find #"Nimi" %) (:changes rev))) history)
+      (is (some #(= ["name" "Renamed Org"] ((juxt :change :to) %))
+                (mapcat :changes history))
           "A revision records the name change")
-      (is (some (fn [rev] (some #(re-find #"luotu" %) (:changes rev))) history)
+      (is (= [{:change "created"}] (:changes (last history)))
           "The first revision is recorded as creation"))))
 
 (deftest org-history-resolves-member-emails-test
@@ -1202,10 +1329,10 @@
                                             {:roles ["editor"]} nil)
           add-line (->> (backend-org/get-history (test-db) org-id)
                         (mapcat :changes)
-                        (filter #(re-find #"Jäsen lisätty" %))
+                        (filter #(= "member-added" (:change %)))
                         first)]
       (is (some? add-line) "An 'added member' line exists")
-      (is (str/includes? add-line (:email member))
+      (is (= (:email member) (:member add-line))
           "The added-member line shows the email")
       (is (not (str/includes? add-line (str (:id member))))
           "The raw user-id UUID must not appear"))))
@@ -1228,9 +1355,14 @@
       (is (= 403 (:status (call regular-tok))) "Non-member may not see history"))))
 
 (deftest org-history-author-privacy-test
-  (testing "Org admins see a coarse role label for revision authors, never the
-            author's email; LIPAS admins (:users/manage) keep the person view
-            (same GDPR rule as site edit history, F38)"
+  (testing "Org admins AND LIPAS admins both see revision authors by email.
+
+            This REVERSES the earlier F38 behaviour, where an org admin saw only
+            a coarse :author-role. That was the conservative placeholder taken
+            \"pending data-protection guidance\" (docs/organizations.md); the PM
+            rule of 2026-09-07 is that guidance — org admins are a `:full` tier
+            viewer. The org history tab is already :org/manage-gated, so nobody
+            below that tier can reach this endpoint at all."
     (let [org-id      (catalog-org! editor+ptv-catalog)
           lipas-admin (test-utils/gen-admin-user :db-component (test-db))
           ;; an authored revision: the lipas-admin adds a member
@@ -1247,17 +1379,13 @@
           oadmin-hist (call (jwt/create-token oadmin))
           admin-hist  (call (jwt/create-token lipas-admin))
           authored    (fn [rows k] (->> rows (keep k) set))]
-      ;; org-admin mode: role labels only, no author identifiers anywhere
-      (is (contains? (authored oadmin-hist :author-role) "admin")
-          "Org admin sees the author's coarse role label")
-      (is (empty? (authored oadmin-hist :author-name))
-          "Org admin response carries no :author-name")
-      (is (not-any? #(str/includes? (str %) (:email lipas-admin))
-                    (map :author-name oadmin-hist))
-          "The lipas-admin author's email never appears for org admins")
+      ;; org-admin mode: person view, same as lipas-admin (PM rule 2026-09-07)
+      (is (contains? (authored oadmin-hist :author-name) (:email lipas-admin))
+          "Org admin sees the author's email")
+      (is (empty? (authored oadmin-hist :author-role))
+          "Org admin response carries no :author-role any more")
       ;; member references in change summaries stay readable (own-org members)
-      (is (some (fn [rev] (some #(str/includes? % (:email member)) (:changes rev)))
-                oadmin-hist)
+      (is (some #(= (:email member) (:member %)) (mapcat :changes oadmin-hist))
           "Member references in change lines keep emails (visible in Jäsenet anyway)")
       ;; lipas-admin mode: unchanged person view
       (is (contains? (authored admin-hist :author-name) (:email lipas-admin))
@@ -1409,7 +1537,7 @@
                                           :edit-grants  [(str grantee-id)]
                                           :activities   {:melonta {}}))
           _                    (core/upsert-sports-site!* (test-db) admin site)
-          editors              (core/site-editors (test-db) lid)]
+          editors              (core/site-editors (test-db) lid admin)]
       (is (= (str owner-id) (:id (:owner-org editors))) "Owner org resolved")
       (is (contains? (set (map :id (:grantee-orgs editors))) (str grantee-id)) "Grantee org listed")
       (is (contains? (set (map :id (:activity-editor-orgs editors))) (str grantee-id))
@@ -1428,7 +1556,7 @@
           editor (test-utils/gen-city-manager-user city :db-component (test-db)) ; direct edit role for the city
           other  (test-utils/gen-city-manager-user 91 :db-component (test-db))   ; different city
           admin2 (test-utils/gen-admin-user :db-component (test-db))             ; admin (must be excluded)
-          emails (set (map :email (:legacy-users (core/site-editors (test-db) lid))))
+          emails (set (map :email (:legacy-users (core/site-editors (test-db) lid admin))))
           ;; exhaustive oracle: scan every active user with the exact matcher
           rc     (roles/site-roles-context (core/get-sports-site (test-db) lid))
           naive  (->> (core/get-users (test-db))
@@ -1466,7 +1594,7 @@
                           :activities {:melonta {}})
                    (assoc-in [:location :city :city-code] city))
           _       (core/upsert-sports-site!* (test-db) admin site)
-          editors (core/site-editors (test-db) lid)]
+          editors (core/site-editors (test-db) lid admin)]
       (is (contains? (set (map :id (:catalog-editor-orgs editors))) (str cm-org-id))
           "Org whose catalog grants city-manager for the site's city is a (full) editor
            (old code never found catalog city/type/site-managers — fails on old)")
@@ -1496,7 +1624,7 @@
                       (assoc-in [:type :type-code] 4412)
                       (dissoc :activities))
           _       (core/upsert-sports-site!* (test-db) admin site)
-          editors (core/site-editors (test-db) lid)]
+          editors (core/site-editors (test-db) lid admin)]
       (is (contains? (set (map :id (:activity-editor-orgs editors))) (str org-id))
           "Org whose catalog grants activities-manager(cycling) is listed even though
            the document has no UTP data yet (fails on old: :activity ctx was nil)")
@@ -1515,7 +1643,7 @@
                                            :db-component (test-db)
                                            :permissions {:roles [{:role "activities-manager"
                                                                   :activity ["cycling"]}]}})
-            editors' (core/site-editors (test-db) lid)]
+            editors' (core/site-editors (test-db) lid admin)]
         (is (contains? (set (map :email (:legacy-activity-users editors')))
                        (:email direct))
             "Direct activity-only user listed as activity editor (fails on old: key absent)")
@@ -1548,7 +1676,10 @@
                                            [city-auth  "2026-01-03T00:00:00.000Z"]
                                            [org-auth   "2026-01-04T00:00:00.000Z"]]]
                         (core/upsert-sports-site!* db author (assoc base :event-date ts)))
-          regular     (test-utils/gen-regular-user :db-component db)
+          ;; roles pinned empty: gen-user generates RANDOM permissions, and a
+          ;; generated city/type role that happened to match this site would
+          ;; lift the viewer out of the :none tier and flake this test
+          regular     (test-utils/gen-regular-user :db-component db :permissions {:roles []})
           admin       (test-utils/gen-admin-user :db-component db)
           call        (fn [user]
                         (let [resp (test-app (-> (mock/request :post "/api/actions/get-site-edit-history")
@@ -1578,6 +1709,288 @@
       (is (not-any? :author-role body2)
           "Admin rows are the person view, not role labels"))))
 
+(defn- pii-fixture
+  "An org-owned site plus one legacy direct editor, and the four viewer tiers
+  that look at it. Returns everything the PII tests need."
+  []
+  (let [db       (test-db)
+        admin    (test-utils/gen-admin-user :db-component db)
+        [org1 _] (create-test-orgs)
+        org-id   (:id org1)
+        city     837
+        lid      9992090
+        site     (-> (test-utils/gen-sports-site)
+                     (assoc :event-date (utils/timestamp) :status "active" :lipas-id lid
+                            :owner-org-id (str org-id))
+                     (assoc-in [:location :city :city-code] city)
+                     (assoc-in [:type :type-code] 1530))
+        _        (core/upsert-sports-site!* db admin site)
+        ;; a direct editor who is ALSO a member of the owning org: the viewer's
+        ;; colleague, whose address they already see in the Jäsenet tab
+        colleague (test-utils/gen-city-manager-user city :db-component db)
+        _         (backend-org/add-member! db org-id (:id colleague) {:roles []} nil)
+        ;; ...and a revision authored by them, so the history has a co-member author
+        _         (core/upsert-sports-site!* db colleague
+                                             (assoc site :event-date "2026-02-02T00:00:00.000Z"))]
+    {:db     db
+     :lid    lid
+     :admin  admin
+     :colleague colleague
+     ;; a direct editor in no org at all — the outsider who must stay masked
+     :direct (test-utils/gen-city-manager-user city :db-component db)
+     :oadmin (test-utils/gen-org-admin-user org-id :db-component db)
+     :member (test-utils/gen-org-user org-id :db-component db :permissions {:roles []})
+     ;; no relationship to the site at all; roles pinned so a randomly
+     ;; generated city/type match can't lift them out of the :none tier
+     :outsider (test-utils/gen-regular-user :db-component db :permissions {:roles []})}))
+
+(defn- post-json [uri body user]
+  (-> (test-app (-> (mock/request :post uri)
+                    (mock/content-type "application/json")
+                    (mock/body (test-utils/->json body))
+                    (test-utils/token-header (jwt/create-token user))))
+      test-utils/safe-parse-json))
+
+(deftest site-editors-pii-tier-test
+  (testing "Who-can-edit renders person entries at the viewer's tier (PM rule
+            2026-09-07): full email for LIPAS/org admins, masked for org
+            members, dropped for viewers unrelated to the site"
+    (let [{:keys [lid admin direct colleague oadmin member outsider]} (pii-fixture)
+          real   (:email direct)
+          masked (backend-org/mask-email real)
+          call   #(post-json "/api/actions/get-site-editors" {:lipas-id lid} %)
+          emails #(set (map :email (:legacy-users %)))]
+      (is (not= real masked) "sanity: the mask actually changes the address")
+
+      (testing "LIPAS admin"
+        (is (contains? (emails (call admin)) real) "sees the full address"))
+
+      (testing "org admin of the owning org"
+        (is (contains? (emails (call oadmin)) real) "sees the full address"))
+
+      (testing "plain org member"
+        (let [body (call member)]
+          (is (contains? (emails body) masked) "sees an outsider's address masked")
+          (is (not (contains? (emails body) real)) "never the outsider's real one")
+          (is (not (str/includes? (pr-str body) real))
+              "and it appears nowhere else in the payload either")))
+
+      (testing "org member sees their OWN org's members in full"
+        ;; the Jäsenet tab already shows them these addresses unmasked; masking
+        ;; the same colleague here would differ between two tabs for nothing
+        (let [body (call member)]
+          (is (contains? (emails body) (:email colleague))
+              "a co-member's address is not masked")
+          (is (not (contains? (emails body) (backend-org/mask-email (:email colleague))))
+              "and is not ALSO present in masked form")))
+
+      (testing "viewer unrelated to the site is refused outright"
+        ;; the route is no longer :require-privilege nil — it is scoped to the
+        ;; site's own orgs, so there is no redacted body to hand back
+        (let [resp (test-app (-> (mock/request :post "/api/actions/get-site-editors")
+                                 (mock/content-type "application/json")
+                                 (mock/body (test-utils/->json {:lipas-id lid}))
+                                 (test-utils/token-header (jwt/create-token outsider))))]
+          (is (= 403 (:status resp)))))
+
+      (testing ":username is gone from every tier"
+        ;; it is an email address for ~25% of accounts, so returning it beside a
+        ;; masked :email would have handed back the identifier the mask removes
+        (doseq [[who body] [[:admin (call admin)] [:member (call member)]]]
+          (is (not (str/includes? (pr-str body) ":username")) (str who)))))))
+
+(deftest site-edit-history-pii-tier-test
+  (testing "Site edit history follows the same three tiers; the unrelated viewer
+            keeps the coarse role label (F38) rather than gaining a masked email"
+    (let [{:keys [lid admin colleague oadmin member outsider]} (pii-fixture)
+          real    (:email admin)
+          masked  (backend-org/mask-email real)
+          call    #(post-json "/api/actions/get-site-edit-history" {:lipas-id lid} %)
+          authors #(set (map :author %))]
+      (is (contains? (authors (call admin)) real)
+          "LIPAS admin sees the author's full address")
+      (is (contains? (authors (call oadmin)) real)
+          "Org admin of the owning org sees the author's full address")
+
+      (let [body (call member)]
+        (is (contains? (authors body) masked)
+            "Plain org member sees an outsider author masked")
+        (is (not (str/includes? (pr-str body) real)) "never that real address")
+        (is (contains? (authors body) (:email colleague))
+            "but a co-member author stays in full"))
+
+      (let [body (call outsider)]
+        (is (every? :author-role body) "Unrelated viewer gets coarse role labels")
+        (is (not-any? :author body) "and no person identifier")
+        (is (not (str/includes? (pr-str body) "@"))
+            "no email-shaped string anywhere — masked or otherwise")))))
+
+(deftest site-edit-history-admin-author-test
+  (testing "A LIPAS admin author is not special: what unmasks them for a plain
+            member is ORG MEMBERSHIP, nothing about being an admin"
+    (let [db       (test-db)
+          [org1 _] (create-test-orgs)
+          org-id   (:id org1)
+          city     839
+          lid      9992095
+          site     (-> (test-utils/gen-sports-site)
+                       (assoc :status "active" :lipas-id lid :owner-org-id (str org-id))
+                       (assoc-in [:location :city :city-code] city)
+                       (assoc-in [:type :type-code] 1530))
+          ;; two LIPAS admins author a revision each; one is ALSO a member of
+          ;; the org whose member is doing the viewing, the other is not
+          admin-member  (test-utils/gen-admin-user :db-component db)
+          _             (backend-org/add-member! db org-id (:id admin-member) {:roles []} nil)
+          admin-outside (test-utils/gen-admin-user :db-component db)
+          _             (core/upsert-sports-site!* db admin-member
+                                                   (assoc site :event-date "2026-03-01T00:00:00.000Z"))
+          _             (core/upsert-sports-site!* db admin-outside
+                                                   (assoc site :event-date "2026-03-02T00:00:00.000Z"))
+          member  (test-utils/gen-org-user org-id :db-component db :permissions {:roles []})
+          authors (set (map :author (post-json "/api/actions/get-site-edit-history"
+                                               {:lipas-id lid} member)))]
+      (is (contains? authors (:email admin-member))
+          "admin who IS a member of the viewer's org: shown in full (co-member rule)")
+      (is (contains? authors (backend-org/mask-email (:email admin-outside)))
+          "admin who is NOT a member: masked like anyone else")
+      (is (not (contains? authors (:email admin-outside)))
+          "and their real address does not appear"))))
+
+(deftest site-edit-history-sole-member-test
+  (testing "Exact lipas-dev scenario: an org whose ONLY member is a plain
+            org-user, a site it owns, and a LIPAS admin author who is not a
+            member of anything. The admin's address must be masked."
+    (let [db       (test-db)
+          [org1 _] (create-test-orgs)
+          org-id   (:id org1)
+          city     841
+          lid      9992097
+          site     (-> (test-utils/gen-sports-site)
+                       (assoc :status "active" :lipas-id lid :owner-org-id (str org-id))
+                       (assoc-in [:location :city :city-code] city)
+                       (assoc-in [:type :type-code] 1530))
+          author   (test-utils/gen-admin-user :db-component db)
+          _        (core/upsert-sports-site!* db author
+                                              (assoc site :event-date "2026-04-01T00:00:00.000Z"))
+          ;; the one and only member, a plain org-user (no reserved "admin" role)
+          member   (test-utils/gen-org-user org-id :db-component db :permissions {:roles []})
+          members  (:members (backend-org/get-org db org-id))
+          ;; conform as the token path does (auth/enrich-org-roles and the
+          ;; token-auth backend both do) — raw generator output carries org-id
+          ;; as a vector, which the set-intersection matcher will not match
+          tier     (core/site-pii-tier
+                     (update-in member [:permissions :roles] roles/conform-roles)
+                     (core/get-sports-site db lid))
+          authors  (set (map :author (post-json "/api/actions/get-site-edit-history"
+                                                {:lipas-id lid} member)))]
+      (is (= 1 (count members)) "sanity: the org has exactly one member")
+      (is (= :masked tier) "a plain sole member resolves to the :masked tier")
+      (is (contains? authors (backend-org/mask-email (:email author)))
+          "the admin author's address is masked")
+      (is (not (contains? authors (:email author)))
+          "and the real address is absent"))))
+
+(deftest impersonation-projects-org-roles-test
+  (testing "An impersonated session carries the target's ORG roles.
+
+            Org membership confers no stored role — it is projected at login
+            (org/enrich-org-roles). impersonate! minted its token from the raw
+            account, so an impersonated org member silently belonged to no
+            organization: org endpoints 403, and with the rollout gate the org
+            UI does not render at all."
+    (let [db       (test-db)
+          [org1 _] (create-test-orgs)
+          org-id   (:id org1)
+          admin    (test-utils/gen-admin-user :db-component db)
+          member   (test-utils/gen-org-user org-id :db-component db :permissions {:roles []})
+          ;; the route passes the id as a JSON string; get-user! lowercases
+          ;; its argument, which blows up on a raw uuid
+          body     (core/impersonate! db admin (str (:id member)))
+          claims   (jwt/unsign (:token body))
+          roles    (update-in claims [:permissions :roles] roles/conform-roles)]
+      (is (= (:email member) (:email claims)) "sanity: impersonating the right user")
+      (is (roles/check-privilege roles {:org-id #{(str org-id)}} :org/member)
+          "the impersonated token grants :org/member on the target's org")
+      (is (some? (:impersonator body)) "and still records the impersonator"))))
+
+(deftest co-membership-is-scoped-to-the-site-test
+  (testing "Sharing an UNRELATED org with someone does not unmask them.
+
+            Reported from lipas-dev: a tester saw a LIPAS admin's full address
+            on a site owned by an org the admin had nothing to do with, because
+            the two happened to share a different org."
+    (let [db          (test-db)
+          [org-a org-b] (create-test-orgs)
+          city        843
+          lid         9992099
+          site        (-> (test-utils/gen-sports-site)
+                          (assoc :status "active" :lipas-id lid
+                                 :owner-org-id (str (:id org-a)))
+                          (assoc-in [:location :city :city-code] city)
+                          (assoc-in [:type :type-code] 1530))
+          ;; author edits the site and shares ONLY org-b with the viewer
+          author      (test-utils/gen-city-manager-user city :db-component db)
+          _           (backend-org/add-member! db (:id org-b) (:id author) {:roles []} nil)
+          _           (core/upsert-sports-site!* db author
+                                                 (assoc site :event-date "2026-05-01T00:00:00.000Z"))
+          ;; viewer is a plain member of BOTH orgs; only org-a owns the site
+          viewer      (test-utils/gen-org-user (:id org-a) :db-component db :permissions {:roles []})
+          _           (backend-org/add-member! db (:id org-b) (:id viewer) {:roles []} nil)
+          viewer      (assoc-in viewer [:permissions :roles]
+                                (backend-org/derive-user-org-roles db (:id viewer)))
+          authors     (set (map :author (post-json "/api/actions/get-site-edit-history"
+                                                   {:lipas-id lid} viewer)))]
+      (is (contains? authors (backend-org/mask-email (:email author)))
+          "masked: the shared org (org-b) has nothing to do with this site")
+      (is (not (contains? authors (:email author)))
+          "the real address does not appear")))
+
+  (testing "sharing the site's OWN org still unmasks"
+    (let [db       (test-db)
+          [org1 _] (create-test-orgs)
+          city     845
+          lid      9992100
+          site     (-> (test-utils/gen-sports-site)
+                       (assoc :status "active" :lipas-id lid :owner-org-id (str (:id org1)))
+                       (assoc-in [:location :city :city-code] city)
+                       (assoc-in [:type :type-code] 1530))
+          author   (test-utils/gen-city-manager-user city :db-component db)
+          _        (backend-org/add-member! db (:id org1) (:id author) {:roles []} nil)
+          _        (core/upsert-sports-site!* db author
+                                              (assoc site :event-date "2026-05-02T00:00:00.000Z"))
+          viewer   (test-utils/gen-org-user (:id org1) :db-component db :permissions {:roles []})
+          authors  (set (map :author (post-json "/api/actions/get-site-edit-history"
+                                                {:lipas-id lid} viewer)))]
+      (is (contains? authors (:email author))
+          "unmasked: they are a colleague in the org that owns this site"))))
+
+(deftest get-site-editors-scope-test
+  (testing "get-site-editors is scoped to the site's own orgs"
+    (let [{:keys [lid admin member outsider]} (pii-fixture)
+          call (fn [user]
+                 (:status (test-app (-> (mock/request :post "/api/actions/get-site-editors")
+                                        (mock/content-type "application/json")
+                                        (mock/body (test-utils/->json {:lipas-id lid}))
+                                        (test-utils/token-header (jwt/create-token user))))))]
+      (is (= 200 (call admin)) "LIPAS admin: unrestricted")
+      (is (= 200 (call member)) "member of the owning org: allowed")
+      (is (= 403 (call outsider)) "no relationship to the site: refused"))))
+
+(deftest mask-email-test
+  (testing "mask-email keeps first/last of the local part and the whole domain"
+    (is (= "v................n@gmail.com"
+           (backend-org/mask-email "valtteri.harmainen@gmail.com")))
+    (is (= "s........a@saarijarvi.fi"
+           (backend-org/mask-email "suvi.puura@saarijarvi.fi")))
+    (is (= "a.c@x.fi" (backend-org/mask-email "abc@x.fi"))))
+  (testing "short local parts keep nothing — there is no recognisable middle"
+    (is (= "..@x.fi" (backend-org/mask-email "ab@x.fi")))
+    (is (= ".@x.fi" (backend-org/mask-email "a@x.fi"))))
+  (testing "input it does not understand is masked whole, never passed through"
+    (is (= "............" (backend-org/mask-email "not-an-email")))
+    (is (nil? (backend-org/mask-email "")))
+    (is (nil? (backend-org/mask-email nil)))))
+
 (deftest enrich-denormalizes-owner-org-name-test
   (testing "Enriched ES doc carries the owner org's name in search-meta (F15)"
     (let [[org1 _] (create-test-orgs)
@@ -1585,7 +1998,7 @@
                        (assoc :event-date (utils/timestamp) :status "active"
                               :lipas-id 9992073
                               :owner-org-id (str (:id org1))))
-          enriched (core/enrich site (core/org-names (test-db)))]
+          enriched (core/enrich site (core/index-context (test-db)))]
       (is (= (:name org1) (get-in enriched [:search-meta :owner-org-name]))
           "Owner org name resolved into search-meta
            (old enrich produced no :owner-org-name — fails on old)")
@@ -1656,16 +2069,21 @@
 ;;; org the actor holds :site/create-edit on. Site-level edit perms are still
 ;;; enforced in core; here we isolate the ownership-claim boundary.
 
-(defn- editor-of-org!
-  "Make a user an org-editor of `org-id` (member assigned the :editor template)
-  and return a token carrying the derived roles, exactly as login bakes them."
-  [org-id]
+(defn- member-of-org!
+  "Make a user a member of `org-id` holding the catalog templates `roles` and
+  return a token carrying the derived roles, exactly as login bakes them."
+  [org-id roles]
   (let [user (test-utils/gen-regular-user :db-component (test-db))]
     (backend-org/add-member! (test-db) org-id (:id user)
-                             {:roles ["editor"]} nil)
+                             {:roles roles} nil)
     (jwt/create-token
       (assoc-in user [:permissions :roles]
                 (backend-org/derive-user-org-roles (test-db) (:id user))))))
+
+(defn- editor-of-org!
+  "Make a user an org-editor of `org-id` (member assigned the :editor template)."
+  [org-id]
+  (member-of-org! org-id ["editor"]))
 
 (defn- post-site [token site]
   (test-app (-> (mock/request :post "/api/sports-sites")
@@ -1833,6 +2251,49 @@
             resp  (post-site cm-91 (assoc-in (fetch) [:location :city :city-code] 91))]
         (is (= 403 (:status resp)))
         (is (= 889 (-> (fetch) :location :city :city-code)) "site was not claimed")))))
+
+(deftest catalog-images-manager-test
+  ;; Image-link editing granted through an org catalog covers only the org's own
+  ;; sites (owner + edit-grants); images elsewhere need a direct grant from a
+  ;; LIPAS admin, which stays city-scoped (handler-test).
+  (let [org-id    (catalog-org! {:editor    {:label "Muokkaaja" :roles [{:role "org-editor"}]}
+                                 :images    {:label "Kuvat" :roles [{:role "images-manager"}]}
+                                 :images-91 {:label "Kuvat 91"
+                                             :roles [{:role "images-manager" :city-code [91]}]}})
+        other-org (:id (first (create-test-orgs)))
+        member    (member-of-org! org-id ["images"])
+        member-91 (member-of-org! org-id ["images-91"])
+        editor    (member-of-org! org-id ["editor"])
+        ;; a distinct URL per save, so every post really changes :images
+        images    (fn [tag] [{:url       (str "https://example.fi/img/" tag ".jpg")
+                              :alt-text  {:fi "alt"}
+                              :copyright {:fi "© 2026 Example"}}])
+        fetch     #(assoc (core/get-sports-site (test-db) %) :event-date (utils/timestamp))
+        owned     (:lipas-id (seed-site-in-city! 889 {:owner-org-id (str org-id)
+                                                      :owner        (owner-enum-for org-id)}))
+        granted   (:lipas-id (seed-site-in-city! 889 {:owner-org-id (str other-org)
+                                                      :owner        (owner-enum-for other-org)
+                                                      :edit-grants  [(str org-id)]}))
+        unmanaged (:lipas-id (seed-site-in-city! 889 {}))]
+
+    (testing "a member holding the images template may change images on the org's own site"
+      (is (= 201 (:status (post-site member (assoc (fetch owned) :images (images "owned"))))))
+      (is (= (images "owned") (:images (core/get-sports-site (test-db) owned)))))
+
+    (testing "...and on a site another org has granted it"
+      (is (= 201 (:status (post-site member (assoc (fetch granted) :images (images "granted")))))))
+
+    (testing "...but not on a site in the same city that the org doesn't manage"
+      (is (= 403 (:status (post-site member (assoc (fetch unmanaged) :images (images "unmanaged")))))))
+
+    (testing "the images template grants no other edits"
+      (is (= 403 (:status (post-site member (assoc (fetch owned) :name "Renamed"))))))
+
+    (testing "an optional city narrows the grant further"
+      (is (= 403 (:status (post-site member-91 (assoc (fetch owned) :images (images "city-91")))))))
+
+    (testing "an org-editor without the images template cannot change images"
+      (is (= 403 (:status (post-site editor (assoc (fetch owned) :images (images "editor")))))))))
 
 (deftest save-preserves-ownership-fields-when-absent-test
   ;; F6: a body that OMITS :owner-org-id / :edit-grants is a pure content edit —
@@ -2089,6 +2550,7 @@
   (let [admin    (test-utils/gen-admin-user :db-component (test-db))
         token    (jwt/create-token admin)
         org-data {:name (str "Author Org " (System/currentTimeMillis))
+                  :access-level "ptv-only"
                   :data {:primary-contact {:email "author@example.com"}}}
         create-resp (test-app (-> (mock/request :post "/api/actions/create-org")
                                   (mock/json-body org-data)
@@ -2172,3 +2634,124 @@
   (clojure.test/run-test-var #'create-org-invalid-data-test)
   (clojure.test/run-test-var #'create-org-success-test)
   (clojure.test/run-test-var #'update-org-ptv-config-test))
+
+;;; --- Edit grants in bulk (lipas.backend.org-grants) ---
+
+(defn- post-action
+  [user path body]
+  (let [resp (test-app (-> (mock/request :post (str "/api/actions/" path))
+                           (mock/json-body body)
+                           (test-utils/token-header (jwt/create-token user))))]
+    (assoc resp :json (test-utils/safe-parse-json resp))))
+
+(defn- set-site!
+  "Append a revision to the site with `attrs` merged in."
+  [admin lipas-id attrs]
+  (core/upsert-sports-site!* (test-db) admin
+                             (merge (core/get-sports-site (test-db) lipas-id)
+                                    {:event-date (utils/timestamp)}
+                                    attrs)))
+
+(defn- grants-of [lipas-id]
+  (set (map str (:edit-grants (core/get-sports-site (test-db) lipas-id)))))
+
+(deftest grant-org-edit-access-test
+  (let [admin    (test-utils/gen-admin-user :db-component (test-db))
+        org-id   (catalog-org! editor+ptv-catalog)
+        other-id (:id (first (create-test-orgs)))
+        editor   (editor-of-org! org-id)
+        [free owned granted] (mapv #(rule-matching-site! admin %) [9996001 9996002 9996003])
+        _        (set-site! admin owned {:owner-org-id (str other-id)})
+        _        (set-site! admin granted {:edit-grants [(str org-id)]})
+        lipas-ids [free owned granted]]
+
+    (testing "before the grant the org's editor can't save the site"
+      (is (= 403 (:status (post-site editor (core/get-sports-site (test-db) free))))))
+
+    (testing "only a LIPAS admin may preview or grant"
+      (let [oa (test-utils/gen-org-admin-user org-id :db-component (test-db))]
+        (is (= 403 (:status (post-action oa "preview-org-edit-grants"
+                                         {:org-id org-id :site-filter {:city-codes [91]}}))))
+        (is (= 403 (:status (post-action oa "grant-org-edit-access"
+                                         {:org-id org-id :lipas-ids [free]}))))
+        (is (empty? (grants-of free)))))
+
+    (testing "the preview lists only grantable sites and counts the rest"
+      (let [{:keys [status json]} (post-action admin "preview-org-edit-grants"
+                                               {:org-id org-id
+                                                :site-filter {:city-codes [91] :owners ["city"]}})
+            by-id (into {} (map (juxt :lipas-id identity)) (:sites json))]
+        (is (= 200 status))
+        (is (contains? by-id free))
+        (is (= {:owner "city" :city-code 91} (select-keys (by-id free) [:owner :city-code])))
+        (is (not (contains? by-id owned)) "has an owner org, whose admin does the sharing")
+        (is (not (contains? by-id granted)) "already granted")
+        (is (= 1 (:owned-count json)))
+        (is (= 1 (:granted-count json)))))
+
+    (testing "statuses narrow the preview but don't make a filter on their own"
+      (let [ids (fn [site-filter]
+                  (->> (post-action admin "preview-org-edit-grants"
+                                    {:org-id org-id :site-filter site-filter})
+                       :json :sites (map :lipas-id) set))]
+        (is (contains? (ids {:city-codes [91] :statuses ["active"]}) free))
+        (is (not (contains? (ids {:city-codes [91] :statuses ["incorrect-data"]}) free)))
+        (is (empty? (ids {:statuses ["active"]})))
+        (is (empty? (ids {})))))
+
+    (testing "granting touches only the site without an owner org and a grant"
+      (let [{:keys [status json]} (post-action admin "grant-org-edit-access"
+                                               {:org-id org-id :lipas-ids lipas-ids})
+            site (core/get-sports-site (test-db) free)]
+        (is (= 200 status))
+        (is (= {:sites-granted 1 :sites-skipped 2} json))
+        (is (= #{(str org-id)} (grants-of free)))
+        (is (nil? (:owner-org-id site)) "still no owner org")
+        (is (= "city" (:owner site)) "the owner label stays")
+        (is (empty? (grants-of owned)))
+        (is (= (str org-id) (str (:acting-org-id (last (revisions free))))))))
+
+    (testing "the org sees the site as shared and its editor can save it"
+      (let [rows (:json (post-action admin "get-org-sites-for-bulk" {:org-id org-id}))
+            row  (first (filter #(= free (:lipas-id %)) rows))]
+        (is (some? row))
+        (is (false? (:owned? row))))
+      (is (= 201 (:status (post-site editor (core/get-sports-site (test-db) free))))))
+
+    (testing "unknown org is a 404"
+      (is (= 404 (:status (post-action admin "grant-org-edit-access"
+                                       {:org-id (random-uuid) :lipas-ids [free]})))))))
+
+(deftest waive-org-edit-access-test
+  (let [admin    (test-utils/gen-admin-user :db-component (test-db))
+        org-id   (catalog-org! editor+ptv-catalog)
+        other-id (:id (first (create-test-orgs)))
+        oa       (test-utils/gen-org-admin-user org-id :db-component (test-db))
+        member   (test-utils/gen-org-user org-id :db-component (test-db))
+        other-oa (test-utils/gen-org-admin-user other-id :db-component (test-db))
+        [unowned shared unrelated] (mapv #(rule-matching-site! admin %) [9996101 9996102 9996103])
+        both     [(str org-id) (str other-id)]
+        _        (set-site! admin unowned {:edit-grants both})
+        _        (set-site! admin shared {:owner-org-id (str other-id) :edit-grants [(str org-id)]})
+        lipas-ids [unowned shared unrelated]
+        waive    (fn [user] (post-action user "waive-org-edit-access"
+                                         {:org-id org-id :lipas-ids lipas-ids}))]
+    (testing "requires :org/manage on the org giving the access up"
+      (is (= 403 (:status (waive member))))
+      (is (= 403 (:status (waive other-oa))))
+      (is (= (set both) (grants-of unowned))))
+
+    (testing "the org's admin gives up its own access, whoever granted it"
+      (let [n-before              (count (revisions unrelated))
+            {:keys [status json]} (waive oa)]
+        (is (= 200 status))
+        (is (= {:sites-waived 2 :sites-skipped 1} json))
+        (is (= #{(str other-id)} (grants-of unowned)) "the other org's grant stays")
+        (is (empty? (grants-of shared)))
+        (is (= (str other-id) (str (:owner-org-id (core/get-sports-site (test-db) shared))))
+            "ownership is untouched")
+        (is (= n-before (count (revisions unrelated))) "a skipped site gets no revision")))
+
+    (testing "the sites leave the org's list"
+      (is (empty? (filter (comp (set lipas-ids) :lipas-id)
+                          (:json (post-action oa "get-org-sites-for-bulk" {:org-id org-id}))))))))

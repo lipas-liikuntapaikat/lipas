@@ -2,6 +2,7 @@
   (:require [ajax.core :as ajax]
             [clojure.string :as str]
             [goog.string.format]
+            [lipas.ui.analysis.diversity.db :as diversity-db]
             [lipas.ui.map.utils :as map-utils]
             [lipas.ui.utils :refer [==>] :as utils]
             [re-frame.core :as rf]))
@@ -279,16 +280,36 @@
        [::select-category-preset (get-in db [:analysis :diversity :selected-category-preset])]})))
 
 (rf/reg-event-db ::select-category-preset
-  (fn [db [_ preset-kw]]
+  ;; `preset-k` is a keyword for a built-in preset, whose category names
+  ;; are resolved in the UI language, or the name of a user-saved preset,
+  ;; whose categories are used as saved.
+  (fn [db [_ preset-k]]
     (let [seasonalities (get-in db [:analysis :diversity :selected-seasonalities])
-          presets       (merge (-> db :analysis :diversity :category-presets)
-                               (-> db :analysis :diversity :user-category-presets))
-          categories    (-> presets
-                            (get-in [preset-kw :categories])
+          categories    (-> (if (contains? diversity-db/category-presets preset-k)
+                              (diversity-db/preset-categories preset-k ((:translator db)))
+                              (get-in db [:analysis :diversity :user-category-presets
+                                          preset-k :categories]))
                             (->seasonal seasonalities))]
       (-> db
           (assoc-in [:analysis :diversity :settings :categories] categories)
-          (assoc-in [:analysis :diversity :selected-category-preset] preset-kw)))))
+          (assoc-in [:analysis :diversity :selected-category-preset] preset-k)))))
+
+(rf/reg-event-db ::localize-categories
+  ;; Translates built-in category names to the UI language, e.g. the
+  ;; Finnish initial defaults or names left over from a language switch.
+  ;; Names the user typed and user-saved presets are left alone.
+  (fn [db _]
+    (let [preset-k (get-in db [:analysis :diversity :selected-category-preset])
+          locale   ((:translator db))]
+      (if (contains? diversity-db/category-presets preset-k)
+        (update-in db [:analysis :diversity :settings :categories]
+                   (fn [categories]
+                     (let [localized (diversity-db/localize-categories categories locale)]
+                       (if (= localized categories)
+                         categories
+                         ;; Built-in presets list their categories by name
+                         (vec (sort-by :name localized))))))
+        db))))
 
 (rf/reg-event-db ::set-category-name
   (fn [db [_ idx name]]

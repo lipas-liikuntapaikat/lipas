@@ -12,7 +12,7 @@ widget on every route, answers grounded in an Elasticsearch knowledge base
 (help CMS + code-derived type/field docs + ingested jyu.fi PDFs and Lipasinfo
 YouTube transcripts), cites sources as in-app `?ohje=` deep links and
 timestamped video URLs, runs read-only data-maintenance queries, and escalates
-to human support (email to lipasinfo@jyu.fi) only after explicit user
+to human support (email to lipas@lvv.fi) only after explicit user
 confirmation.
 
 ## File map
@@ -120,8 +120,8 @@ looks wrong or empty, just resync.
 - **Permissions**: user's roles (official names + scopes) in USER CONTEXT;
   per-site verdicts via `check_site_permission` (real permission engine);
   role semantics as code-derived KB docs (privilege `:doc` strings). The
-  *process* content (how to request rights, org flows) is Lipasinfo-authored
-  KB material — still missing.
+  *process* content (how to request rights, org flows) is KB material
+  authored by Lipas support — still missing.
 - **UI actions are propose-only, closed-vocabulary**: the model calls an
   action tool → backend validates against `lipas.schema.assistant` (canonical
   city/type/lipas-id enums; city *names* resolved server-side; site existence
@@ -151,7 +151,7 @@ looks wrong or empty, just resync.
 - YouTube: 9 of 21 videos have **no captions at all** → `gemini-video-transcript`
   (fileData fileUri) fallback. yt-dlp rate-limits; pace with sleeps.
 - `lipas-utp-pyorailyohjeistus.pdf` is corrupt at the source (bad xref);
-  excluded from ingestion until JYU provides a clean copy.
+  excluded from ingestion until LVV provides a clean copy.
 
 ## Current dev state
 
@@ -160,7 +160,7 @@ looks wrong or empty, just resync.
   docs + 87 ingested: 35 jyu + 52 youtube, 2026-07-09). Help CMS
   content is otherwise **my dev seed**
   (2 sections / 4 pages, incl. "Miten kopioin liikuntapaikan?") — real content
-  should be authored by Lipasinfo via the editor (draft → publish).
+  should be authored by Lipas support via the editor (draft → publish).
 - Multi-intent lesson (seasonal luistelukenttä/pallokenttä case): the
   two-separate-sites rule is answered perfectly out of the box (ingested jyu
   doc has the literal example). But a *latent* second intent (copy feature
@@ -249,7 +249,7 @@ help-cms->docs skip rules).
    via scheduler/publish; **run ingestion against prod DB** (87 entries
    live only in local
    versioned_data) and **carry the fi `ptv-integraatio` help section
-   (15 pages) to prod** after Lipasinfo review — take the section from
+   (15 pages) to prod** after Lipas support review — take the section from
    lipas-dev's `help-v2-fi` tree (so review edits ride along), conj onto
    prod's fi tree, `save-help-data`; real CMS content authoring
    (summaries + hand-tuned
@@ -263,6 +263,6 @@ help-cms->docs skip rules).
    budget-exhausted? rate = max-tool-iterations tuning — currently 8).
 4. Prompt iteration from `assistant_logs` (watch for hedged invention, e.g.
    icon locations not in sources).
-5. Parked: lipasinfo email-history harvesting (PM/DPO); Drive-hosted melonta
+5. Parked: Lipas support email-history harvesting (PM/DPO); Drive-hosted melonta
    guide; se/en translations of help content; v1.5 ideas (public-data tools,
    anchor-seeded openers, related-articles via kNN).

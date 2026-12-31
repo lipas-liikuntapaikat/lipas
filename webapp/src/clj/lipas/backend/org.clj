@@ -32,6 +32,7 @@
   [org]
   {:name            (:name org)
    :type            (or (:type org) "city")
+   :access-level    (or (:access-level org) org-schema/default-access-level)
    :primary-contact (or (:primary-contact org)
                         (get-in org [:data :primary-contact]))
    :instructions    (:instructions org)
@@ -65,6 +66,9 @@
      :data            {:primary-contact (:primary-contact document)}
      :ptv-data        (:ptv-data document)
      :type            (:type document)
+     ;; Stored explicitly on every org (set at creation; existing orgs were
+     ;; backfilled by the org-access-level-backfill migration).
+     :access-level    (:access-level document)
      :primary-contact (:primary-contact document)
      :instructions    (normalize-instructions (:instructions document))
      :role-templates  (:role-templates document)
@@ -98,6 +102,14 @@
     new-doc))
 
 ;;; reads ;;;
+
+(defn org-management-enabled?
+  "True if the org has the org-management UI switched on. Orgs without it run
+  in PTV-only mode: the org exists for PTV and membership-derived roles, but its
+  members get no org-management screens or endpoints. LIPAS admins bypass this
+  (callers check that separately)."
+  [org]
+  (= "org-management" (:access-level org)))
 
 (defn all-orgs [db]
   (->> (jdbc/execute! db ["SELECT org_id, document FROM org_current ORDER BY document->>'name'"]
@@ -150,6 +162,66 @@
       [])))
 
 ;;; account-name resolution (shared by org history + site edit history) ;;;
+
+(defn mask-email
+  "Partially redact an email for viewers who may learn THAT someone has access
+  without learning WHO: `matti.meikalainen@example.fi` becomes
+  `m...............n@example.fi`.
+
+  First and last character of the local part survive so a colleague who already
+  knows the address can still recognise it; the domain is kept whole because it
+  identifies the organisation, not the individual. Local parts of 1-2 characters
+  carry no recognisable middle, so they are masked entirely. Anything without a
+  domain part is masked whole rather than passed through — this function must
+  never return an unredacted identifier for input it does not understand."
+  [email]
+  (when-let [s (some-> email str str/trim not-empty)]
+    (let [[local domain] (str/split s #"@" 2)
+          dots           #(apply str (repeat % \.))]
+      (if (str/blank? domain)
+        (dots (count s))
+        (str (if (<= (count local) 2)
+               (dots (count local))
+               (str (first local) (dots (- (count local) 2)) (last local)))
+             "@" domain)))))
+
+(defn apply-pii-tier
+  "Render one account's person identifier at the viewer's `tier`:
+  `:full` → the email, `:masked` → `mask-email` of it, anything else → nil.
+  Callers MUST drop the surrounding entry when this returns nil rather than
+  falling back to another field — `:username` is an email for ~25% of accounts,
+  so it is not a safe stand-in for a redacted address."
+  [tier email]
+  (case tier
+    :full   email
+    :masked (mask-email email)
+    nil))
+
+(defn co-member-ids
+  "Account ids (as strings) that share one of `org-ids` with `user-id`.
+
+  These are the people whose addresses the user ALREADY sees unmasked in that
+  org's Jäsenet tab (`get-org-users` is gated at `org-member-or-admin?` and
+  returns full `:email`), so masking them elsewhere protects nothing while
+  making the same person look different in two tabs.
+
+  `org-ids` MUST be scoped to the resource being viewed — for a site, its owner
+  org plus any grantees. An earlier version collected members of every org the
+  viewer belonged to, which meant sharing some entirely unrelated org with
+  someone unmasked them on a site neither org had anything to do with. The
+  Jäsenet argument technically still held, but the result was baffling in the
+  UI. Empty `org-ids` ⇒ nobody. One query, the same reverse jsonb-containment
+  `user-orgs` uses."
+  [db user-id org-ids]
+  (let [wanted (set (map str org-ids))]
+    (if-let [uid (and (seq wanted) (utils/->uuid-safe user-id))]
+      (->> (user-orgs db uid)
+           (filter (fn [o] (contains? wanted (str (:id o)))))
+           (mapcat :members)
+           (keep :user-id)
+           (map str)
+           set)
+      #{})))
 
 (defn resolve-account-names
   "Batch-resolve account ids → display label in one query. Returns a map keyed
@@ -231,43 +303,42 @@
   (into {} (map (fn [m] [(str (:user-id m)) m])) (:members doc)))
 
 (defn- diff-org-docs
-  "Human-readable summary of what changed between two consecutive org documents.
+  "What changed between two consecutive org documents, as data the UI
+  renders in the reader's language: one map per change, with `:change`
+  naming it (\"created\", \"name\", \"member-added\", ...) and
+  `:from`/`:to`/`:member` carrying the values the text needs.
   `prev` nil means the org's first revision. `name-of` resolves a member
   user-id (string) to a human-readable label (email/username), falling back to
   the raw id."
   [name-of prev doc]
   (if (nil? prev)
-    ["Organisaatio luotu"]
-    (let [changes (volatile! [])
-          add! (fn [s] (vswap! changes conj s))]
-      (when (not= (:name prev) (:name doc))
-        (add! (str "Nimi: " (:name prev) " → " (:name doc))))
-      (when (not= (:type prev) (:type doc))
-        (add! (str "Tyyppi: " (:type prev) " → " (:type doc))))
-      (when (not= (:primary-contact prev) (:primary-contact doc))
-        (add! "Yhteystiedot päivitetty"))
-      (when (not= (:instructions prev) (:instructions doc))
-        (add! "Ohjeet päivitetty"))
-      (when (not= (:role-templates prev) (:role-templates doc))
-        (add! "Roolimallit päivitetty"))
-      (when (not= (:ownership prev) (:ownership doc))
-        (add! "Omistussääntö päivitetty"))
-      (when (not= (:ptv-data prev) (:ptv-data doc))
-        (add! "PTV-asetukset päivitetty"))
-      (let [pm (member-by-uid prev)
-            dm (member-by-uid doc)
-            added (set/difference (set (keys dm)) (set (keys pm)))
-            removed (set/difference (set (keys pm)) (set (keys dm)))
-            common (set/intersection (set (keys pm)) (set (keys dm)))]
-        (doseq [uid added] (add! (str "Jäsen lisätty: " (name-of uid))))
-        (doseq [uid removed] (add! (str "Jäsen poistettu: " (name-of uid))))
-        (doseq [uid common
-                :let [a (get pm uid) b (get dm uid)]]
-          (when (not= (set (:roles a)) (set (:roles b)))
-            (add! (str "Roolit muuttui: " (name-of uid) " "
-                       (vec (:roles a)) " → " (vec (:roles b)))))))
-      (let [result @changes]
-        (if (seq result) result ["Muutos"])))))
+    [{:change "created"}]
+    (let [changed? (fn [k] (not= (get prev k) (get doc k)))
+          from-to  (fn [change k] {:change change :from (get prev k) :to (get doc k)})
+          pm       (member-by-uid prev)
+          dm       (member-by-uid doc)
+          added    (set/difference (set (keys dm)) (set (keys pm)))
+          removed  (set/difference (set (keys pm)) (set (keys dm)))
+          common   (set/intersection (set (keys pm)) (set (keys dm)))
+          changes  (concat
+                     (when (changed? :name) [(from-to "name" :name)])
+                     (when (changed? :type) [(from-to "type" :type)])
+                     (when (changed? :primary-contact) [{:change "contact"}])
+                     (when (changed? :instructions) [{:change "instructions"}])
+                     (when (changed? :role-templates) [{:change "role-templates"}])
+                     (when (changed? :ownership) [{:change "ownership"}])
+                     (when (changed? :ptv-data) [{:change "ptv"}])
+                     (when (changed? :access-level) [(from-to "access-level" :access-level)])
+                     (for [uid added] {:change "member-added" :member (name-of uid)})
+                     (for [uid removed] {:change "member-removed" :member (name-of uid)})
+                     (for [uid common
+                           :let [a (get pm uid) b (get dm uid)]
+                           :when (not= (set (:roles a)) (set (:roles b)))]
+                       {:change "roles-changed"
+                        :member (name-of uid)
+                        :from   (vec (:roles a))
+                        :to     (vec (:roles b))}))]
+      (if (seq changes) (vec changes) [{:change "other"}]))))
 
 (defn get-history
   "All revisions of an org (newest first), each with a computed summary of the
@@ -340,11 +411,14 @@
     (merge doc (select-keys (marshall org) (filterv present? ks)))))
 
 (def ^:private full-org-details-keys
+  "`:access-level` is deliberately absent: it is set at creation and changed
+  only through `set-access-level!` (the admin rollout view)."
   [:name :type :primary-contact :instructions :ptv-data :ownership])
 
 (def ^:private admin-editable-org-details-keys
   "The org-admin self-service ceiling: details an org-admin may edit. Excludes
-  `:type`/`:ownership` (the take-over ceiling) and `:ptv-data` (lipas-admin
+  `:type`/`:ownership` (the take-over ceiling), `:access-level` (which orgs get
+  the org-management UI is the LIPAS admin's call) and `:ptv-data` (lipas-admin
   only — it has its own `:users/manage`-gated endpoint)."
   [:name :primary-contact :instructions])
 
@@ -370,6 +444,12 @@
   [db org-id org author-id]
   (update-document! db org-id author-id
                     #(merge-org-details % org admin-editable-org-details-keys)))
+
+(defn set-access-level!
+  "Switch the org's org-management UI on (`\"org-management\"`) or off
+  (`\"ptv-only\"`). LIPAS-admin only; appends a revision like any other change."
+  [db org-id access-level author-id]
+  (update-document! db org-id author-id #(assoc % :access-level access-level)))
 
 (defn update-org-ptv-config!
   "Update only the org's PTV configuration."
@@ -436,11 +516,14 @@
   ;; missing context key as "always active" (e.g. a `ptv-manager` spec with no
   ;; `:city-code` ⇒ PTV management everywhere). Require the key to be present
   ;; (an empty value is fine — it simply matches nothing). `:org-id` is excepted;
-  ;; it is injected at projection, never stored in the catalog.
+  ;; it is injected at projection, never stored in the catalog. An org-scoped
+  ;; role is exempt altogether: the injected org-id already bounds it to the
+  ;; org's own sites, so e.g. an `images-manager` spec needs no `:city-code`.
   (doseq [[tname {tmpl-roles :roles}] role-templates
           spec tmpl-roles
-          :let [req (remove #{:org-id}
-                            (:required-context-keys (get roles/roles (keyword (:role spec)))))]
+          :let [role-k (keyword (:role spec))
+                req    (when-not (roles/org-scoped-roles role-k)
+                         (remove #{:org-id} (:required-context-keys (get roles/roles role-k))))]
           :when (seq req)]
     (when-not (every? #(contains? spec %) req)
       (throw (ex-info "Role-template spec is missing a required context key"
@@ -509,10 +592,6 @@
 
 ;;; permission projection (member assignments × catalog -> role data) ;;;
 
-(def org-scoped-roles
-  "Roles whose context is the org itself (org-id injected at projection)."
-  #{:org-editor :org-admin})
-
 (def reserved-roles
   "Engine-level roles a member may hold that are NOT part of the per-org catalog.
   Reserved here (in code) so a catalog edit can never strip them. `:admin` (the
@@ -539,7 +618,7 @@
     (->> (cons baseline assigned)
          (map (fn [spec]
                 (cond-> spec
-                  (org-scoped-roles (keyword (:role spec))) (assoc :org-id org-id-vec)))))))
+                  (roles/org-scoped-roles (keyword (:role spec))) (assoc :org-id org-id-vec)))))))
 
 (defn derive-org-roles
   "Pure projection: for each org the user belongs to, expand that user's member
@@ -559,6 +638,52 @@
   Called at token-creation time (login / refresh) to enrich the user's roles."
   [db user-id]
   (derive-org-roles user-id (user-orgs db user-id)))
+
+(defn with-org-info
+  "Adds read-only org data to `users` (account maps) for the admin user list:
+  `:orgs` the orgs each belongs to (`{:id :name}`) and `:org-roles` the roles
+  those memberships project — the same `derive-org-roles` login uses, in the
+  stored wire shape. Kept apart from `:permissions` on purpose: these roles
+  aren't stored, and the admin save sends `:permissions` back verbatim. Reads
+  the orgs once for all users."
+  [db users]
+  (let [orgs (all-orgs db)
+        orgs-by-member (reduce (fn [acc o]
+                                 (reduce #(update %1 (str (:user-id %2)) (fnil conj []) o)
+                                         acc
+                                         (:members o)))
+                               {}
+                               orgs)]
+    (for [u users
+          ;; distinct: an org whose member list repeats the account (seen
+          ;; in old data) is still one membership
+          :let [member-of (distinct (orgs-by-member (str (:id u)) []))]]
+      (assoc u
+             :orgs (mapv #(hash-map :id (str (:id %)) :name (:name %)) member-of)
+             :org-roles (derive-org-roles (:id u) member-of)))))
+
+(defn enrich-org-roles
+  "Project the user's org-derived roles and merge them into the user's roles.
+  Both existing and derived roles are conformed to the same (keyword/set) shape
+  and deduped, so a legacy account org role and its derived twin collapse.
+  Derived roles live only in the resulting token — never persisted.
+
+  Lives here rather than in `lipas.backend.auth` because `auth` requires
+  `core`, so `core` (which mints impersonation tokens) could never call it
+  there. `auth/enrich-org-roles` delegates to this.
+
+  EVERY path that mints a session token must run this. Org membership confers
+  no stored role — skip it and the session silently loses :org/member and
+  :org/manage, which reads as \"this user is in no organization\" rather than as
+  an error."
+  [db user]
+  (update-in user [:permissions :roles]
+             (fn [roles]
+               (->> (derive-user-org-roles db (:id user))
+                    (concat roles)
+                    roles/conform-roles
+                    distinct
+                    vec))))
 
 (comment
   (all-orgs (:lipas/db integrant.repl.state/system))

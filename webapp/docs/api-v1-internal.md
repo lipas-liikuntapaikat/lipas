@@ -74,6 +74,16 @@ Multimethods in `transform.clj` handle special cases:
 - **Swimming pools (3110, 3130)**: Extract pool dimensions from `:pools` collection
 - **Golf (1650)**: Convert area geometry to point (centroid)
 
+### One Way to Build a Document
+
+`lipas.backend.core/->legacy-sports-place` builds the document for both a save
+and the full reindex, and `in-legacy-index?` decides for both which sites V1
+carries. Don't build one elsewhere: V1's readers would get a site one way after
+a save and another the next morning. `save-and-rebuild-test` compares the two.
+
+`renovationYears` holds the stored `:renovation-years` and the years of the
+major renovations in `:renovations`.
+
 ## Elasticsearch Index
 
 **Index name**: `legacy_sports_sites_current` (alias)
@@ -98,8 +108,12 @@ docker compose run backend-index-search --legacy
 
 Or from REPL:
 ```clojure
-(user/reindex-legacy-search!)
+((requiring-resolve 'lipas.search-indexer/main) (user/db) (user/search) "legacy")
 ```
+
+A site whose document can't be built is logged and left out, and the rest are
+indexed. The log ends with the ids of the sites left out. If there are more than
+10 of them, the reindex fails and V1 keeps the old index.
 
 ## Real-Time Index Sync
 
@@ -107,15 +121,19 @@ When `save-sports-site!` is called, the legacy index is updated synchronously:
 
 ```clojure
 ;; In lipas.backend.core/save-sports-site!
-(if (should-be-in-legacy-index? resp)
+(if (in-legacy-index? resp)
   (index-legacy-sports-place! search resp :sync)
   (delete-from-legacy-index! search (:lipas-id resp)))
 ```
 
 **Indexing rules:**
 - `status: "active"` or `"out-of-service-temporarily"` → indexed
-- `status: "out-of-service-permanently"` or `"incorrect-data"` → deleted from index
+- Any other status, such as `"out-of-service-permanently"` → deleted from index
 - Draft saves → no sync
+- The document can't be built → logged and deleted from index; the save succeeds
+
+Only `save-sports-site!` updates the index. What other code writes, such as bulk
+edits, reaches V1 at the next full reindex.
 
 ## Routing
 
@@ -153,6 +171,7 @@ Link: </rest/api/sports-places/?pageSize=5&page=2>; rel="next", ...
 | Integration   | `lipas.backend.api.v1.integration-test`       | DB → ES → API pipeline                |
 | HTTP          | `lipas.backend.api.v1.http-test`              | Pagination, base path                 |
 | Index sync    | `lipas.backend.api.v1.legacy-index-sync-test` | Real-time sync                        |
+| Save, rebuild | `lipas.backend.api.v1.save-and-rebuild-test`  | A save and the reindex agree          |
 
 ```bash
 # Run all V1 API tests
@@ -161,7 +180,8 @@ bb test-ns lipas.backend.api.v1.handler-test \
            lipas.backend.api.v1.transform-test \
            lipas.backend.api.v1.integration-test \
            lipas.backend.api.v1.http-test \
-           lipas.backend.api.v1.legacy-index-sync-test
+           lipas.backend.api.v1.legacy-index-sync-test \
+           lipas.backend.api.v1.save-and-rebuild-test
 ```
 
 ## Known Limitations

@@ -2,6 +2,7 @@
   (:require [ajax.core :as ajax]
             [clojure.string :as str]
             [lipas.roles :as roles]
+            [lipas.schema.org :as org-schema]
             [lipas.ui.utils :as ui-utils]
             [lipas.utils :as utils]
             [re-frame.core :as rf]))
@@ -62,8 +63,12 @@
   (when org
     (update org :ptv-data init-ptv-data)))
 
+(def ^:private org-tabs
+  #{"instructions" "our-sites" "notes" "overview" "members" "roles-templates" "ptv" "history"})
+
 (rf/reg-event-fx ::init-view
-  (fn [{:keys [db]} [_ org-id]]
+  ;; `tab` (optional, from ?tab=) picks the landing tab; unknown → default.
+  (fn [{:keys [db]} [_ org-id tab]]
     (let [user-data (get-in db [:user :login])
           is-lipas-admin? (roles/check-privilege user-data {} :users/manage)
           user-orgs (-> db :user :orgs)
@@ -71,6 +76,7 @@
           current-org (if is-new?
                         {:id (random-uuid)
                          :name ""
+                         :access-level org-schema/default-access-level
                          :data {:primary-contact {}}
                          :ptv-data (init-ptv-data {})}
                         (when user-orgs
@@ -80,16 +86,18 @@
                                 user-orgs)))
           fx (cond-> []
                (not is-new?) (conj [:dispatch [::get-org-users org-id]])
+               ;; 403s (→ []) unless the user may manage this org's members
+               (not is-new?) (conj [:dispatch [::fetch-ptv-member-suggestions org-id]])
                is-lipas-admin? (conj [:dispatch [::get-takeover-requests "requested"]])
                               ;; Land on the default "our-sites" tab and load its
                               ;; data via the normal tab path (also fetches the
                               ;; owned-site count for the setup-checklist step ③).
-               (not is-new?) (conj [:dispatch [::set-current-tab "our-sites"]])
+               (not is-new?) (conj [:dispatch [::set-current-tab (or (org-tabs tab) "our-sites")]])
                               ;; Orgs not loaded yet (e.g. direct navigation /
                               ;; page refresh) → fetch them and re-init once
                               ;; they've landed in app-db.
                (and (nil? user-orgs) (not is-new?))
-               (conj [:dispatch [::get-user-orgs {:then [::init-view org-id]}]]))]
+               (conj [:dispatch [::get-user-orgs {:then [::init-view org-id tab]}]]))]
       {:fx fx
        :db (assoc db :org {:org-id org-id
                            :editing-org current-org})})))
@@ -108,11 +116,11 @@
 
                        ;; Lazily load data for the new org-management tabs
                        ;; The Our-sites list is driven by bulk-ops' editable-sites
-                       ;; (owned ∪ granted, with :owned?); the "owned" fetch stays
-                       ;; only for the card / setup-checklist counts.
+                       ;; (owned ∪ granted, with :owned?); the "editable"
+                       ;; fetch is only the setup-checklist's count.
         (= tab "our-sites")
         (assoc :fx [[:dispatch [:lipas.ui.bulk-operations.events/init {:org-id org-id}]]
-                    [:dispatch [::get-org-sites org-id "owned"]]])
+                    [:dispatch [::get-org-sites org-id "editable"]]])
 
         (= tab "history")
         (assoc :dispatch [::get-org-history org-id])
@@ -123,13 +131,21 @@
                   (get-in db [:org :editing-org :role-templates] {}))))))
 
 (rf/reg-event-fx ::save-org-success
-  (fn [{:keys [db]} [_ _org new? _resp]]
+  (fn [{:keys [db]} [_ org new? _resp]]
     (let [tr (:translator db)
           base-fx [[:dispatch [::get-user-orgs]]
                    [:dispatch [:lipas.ui.events/set-active-notification
                                {:message (tr :notifications/save-success)
-                                :success? true}]]]]
-      {:fx (if new?
+                                :success? true}]]]
+          selected-ptv-org? (and (:id org)
+                                 (= (str (:id org)) (str (get-in db [:ptv :selected-org :id]))))]
+      ;; The PTV views cache the orgs' PTV config (e.g. :supported-languages).
+      ;; Drop the cache so the next PTV view refetches it, and refresh the
+      ;; selected org in place, so a language enabled here shows up without a
+      ;; page reload.
+      {:db (cond-> (update db :ptv dissoc :ptv-orgs)
+             selected-ptv-org? (assoc-in [:ptv :selected-org :ptv-data] (:ptv-data org)))
+       :fx (if new?
              (conj base-fx
                    [:dispatch [:lipas.ui.events/navigate :lipas.ui.routes/orgs]])
              base-fx)})))
@@ -167,18 +183,43 @@
     {:dispatch [:lipas.ui.bulk-operations.events/init {:org-id org-id}]}))
 
  ;; PTV configuration events
+(rf/reg-event-fx ::fetch-ptv-language-usage
+  ;; How many of the PTV org's published service locations each language
+  ;; version is in, for warning before a language is removed from the config.
+  ;; Fetched once per PTV org; a failure leaves it empty (no warning).
+  (fn [{:keys [db]} [_ ptv-org-id]]
+    (when (and ptv-org-id
+               (not (contains? (get-in db [:org :ptv-language-usage]) ptv-org-id)))
+      {:db (assoc-in db [:org :ptv-language-usage ptv-org-id] {})
+       :http-xhrio {:method :post
+                    :uri (str (:backend-url db) "/actions/get-ptv-language-usage")
+                    :headers {:Authorization (str "Token " (-> db :user :login :token))}
+                    :params {:ptv-org-id ptv-org-id}
+                    :format (ajax/transit-request-format)
+                    :response-format (ajax/transit-response-format)
+                    :on-success [::fetch-ptv-language-usage-success ptv-org-id]
+                    :on-failure [::fetch-ptv-language-usage-failure ptv-org-id]}})))
+
+(rf/reg-event-db ::fetch-ptv-language-usage-success
+  (fn [db [_ ptv-org-id resp]]
+    (assoc-in db [:org :ptv-language-usage ptv-org-id] resp)))
+
+(rf/reg-event-db ::fetch-ptv-language-usage-failure
+  (fn [db _] db))
+
 (rf/reg-event-fx ::save-ptv-config-success
   (fn [{:keys [db]} [_ org-id ptv-config _resp]]
-    {:db (update-in db [:user :orgs]
-                    (fn [orgs]
-                      (mapv (fn [org]
-                              (if (= (:id org) org-id)
-                                (assoc org :ptv-data ptv-config)
-                                org))
-                            orgs)))
-     :fx [[:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "PTV configuration saved successfully"
-                       :success? true}]]]}))
+    (let [tr (:translator db)]
+      {:db (update-in db [:user :orgs]
+                      (fn [orgs]
+                        (mapv (fn [org]
+                                (if (= (:id org) org-id)
+                                  (assoc org :ptv-data ptv-config)
+                                  org))
+                              orgs)))
+       :fx [[:dispatch [:lipas.ui.events/set-active-notification
+                        {:message (tr :lipas.org.ptv/save-success)
+                         :success? true}]]]})))
 
 (rf/reg-event-fx ::save-ptv-config
   (fn [{:keys [db]} [_]]
@@ -275,7 +316,8 @@
           :on-success [::invite-member-success org-id email]
           :on-failure [::invite-member-failure]}}
         {:fx [[:dispatch [:lipas.ui.events/set-active-notification
-                          {:message "Anna sähköpostiosoite" :success? false}]]]}))))
+                          {:message ((:translator db) :lipas.org/invite-email-missing)
+                           :success? false}]]]}))))
 
 (rf/reg-event-fx ::invite-member-failure
                  ;; The backend rejects inviting an existing member with 409
@@ -293,14 +335,15 @@
 (rf/reg-event-fx ::invite-member-success
                  ;; The response's :new-account? tells us what actually happened,
                  ;; so the toast is accurate whether we invited or added.
-  (fn [_ [_ org-id email resp]]
-    {:fx [[:dispatch [::get-org-users org-id]]
-          [:dispatch [::clear-invite-member-form]]
-          [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message (if (:new-account? resp)
-                                  (str "Kutsu lähetettiin osoitteeseen " email)
-                                  (str "Käyttäjä " email " lisättiin organisaatioon ja hänelle ilmoitettiin sähköpostitse"))
-                       :success? true}]]]}))
+  (fn [{:keys [db]} [_ org-id email resp]]
+    (let [tr (:translator db)]
+      {:fx [[:dispatch [::get-org-users org-id]]
+            [:dispatch [::clear-invite-member-form]]
+            [:dispatch [:lipas.ui.events/set-active-notification
+                        {:message (if (:new-account? resp)
+                                    (tr :lipas.org/invite-sent email)
+                                    (tr :lipas.org/invite-member-added email))
+                         :success? true}]]]})))
 
 (rf/reg-event-fx ::set-member-roles
   (fn [{:keys [db]} [_ org-id user-id roles]]
@@ -405,7 +448,8 @@
     {:db (assoc-in db [:org :editing-org :role-templates] role-templates)
      :fx [[:dispatch [::get-user-orgs]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "Roolimallit tallennettu" :success? true}]]]}))
+                      {:message ((:translator db) :lipas.org/templates-saved)
+                       :success? true}]]]}))
 
 ;; =====================================================================
 ;; Our sites (UX-P2 / Phase D)
@@ -486,10 +530,11 @@
       :on-failure [::failure]}}))
 
 (rf/reg-event-fx ::site-edit-grant-success
-  (fn [_ [_ _org-id lipas-id _resp]]
+  (fn [{:keys [db]} [_ _org-id lipas-id _resp]]
     {:fx [[:dispatch [::get-site-editors lipas-id]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "Muokkausoikeus päivitetty" :success? true}]]]}))
+                      {:message ((:translator db) :lipas.org/edit-access-updated)
+                       :success? true}]]]}))
 
 ;; --- Claim impact warning: fetch preview, show dialog, confirm ---
 (rf/reg-event-db ::get-takeover-preview-success
@@ -629,18 +674,20 @@
       :on-failure [::claim-failure]}}))
 
 (rf/reg-event-fx ::reclaim-now-success
-  (fn [_ [_ org-id resp]]
+  (fn [{:keys [db]} [_ org-id resp]]
     {:fx [[:dispatch [::close-claim-dialog]]
-          [:dispatch [::get-org-sites org-id "owned"]]
+          [:dispatch [::get-org-sites org-id "editable"]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message (str "Siirretty " (:sites-claimed resp) " kohdetta omistukseen")
+                      {:message ((:translator db) :lipas.org/reclaim-success
+                                                  (:sites-claimed resp))
                        :success? true}]]]}))
 
 (rf/reg-event-fx ::request-takeover-success
-  (fn [_ [_ _resp]]
+  (fn [{:keys [db]} [_ _resp]]
     {:fx [[:dispatch [::close-claim-dialog]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "Siirtopyyntö lähetetty" :success? true}]]]}))
+                      {:message ((:translator db) :lipas.org/claim-request-sent)
+                       :success? true}]]]}))
 
 ;; --- Release ownership: an org gives up selected owned sites (authority-
 ;; shedding ⇒ self-service for the org admin, no approval queue). Preview →
@@ -710,15 +757,160 @@
      :dispatch [::failure resp]}))
 
 (rf/reg-event-fx ::release-success
-  (fn [_ [_ org-id resp]]
+  (fn [{:keys [db]} [_ org-id resp]]
     {:fx [[:dispatch [::close-release-dialog]]
           [:dispatch [:lipas.ui.bulk-operations.events/deselect-all-sites]]
-                         ;; the Kohteet list + owned-count badge both go stale
+                         ;; the Kohteet list + the setup-checklist's count both go stale
           [:dispatch [:lipas.ui.bulk-operations.events/get-editable-sites]]
-          [:dispatch [::get-org-sites org-id "owned"]]
+          [:dispatch [::get-org-sites org-id "editable"]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message (str "Luovuttiin " (:sites-released resp)
-                                     " kohteen omistajuudesta")
+                      {:message ((:translator db) :lipas.org/release-success
+                                                  (:sites-released resp))
+                       :success? true}]]]}))
+
+;; --- Waive edit access: an org gives up access it was granted. Self-service
+;; for the org admin like release, but nothing else about the site changes, so
+;; the dialog only needs the rows the list already has (no preview request). ---
+
+(rf/reg-event-db ::open-waive-dialog
+  ;; sites = the list's rows ({:lipas-id :name}) the org has a grant on
+  (fn [db [_ org-id sites]]
+    (assoc-in db [:org :waive-dialog] {:open?  true
+                                       :org-id org-id
+                                       :sites  (vec (sort-by :name sites))})))
+
+(rf/reg-event-db ::close-waive-dialog
+  ;; :sites stay through MUI's exit fade, like ::close-release-dialog
+  (fn [db _]
+    (update-in db [:org :waive-dialog] assoc :open? false :in-progress? false)))
+
+(rf/reg-event-fx ::confirm-waive
+  (fn [{:keys [db]} _]
+    (let [{:keys [org-id sites]} (get-in db [:org :waive-dialog])]
+      {:db (assoc-in db [:org :waive-dialog :in-progress?] true)
+       :http-xhrio
+       {:method :post
+        :uri (str (:backend-url db) "/actions/waive-org-edit-access")
+        :headers (auth-headers db)
+        :params {:org-id (utils/->uuid-safe org-id) :lipas-ids (mapv :lipas-id sites)}
+        :timeout reclaim-timeout-ms
+        :format (ajax/transit-request-format)
+        :response-format (ajax/transit-response-format)
+        :on-success [::waive-success]
+        :on-failure [::waive-failure]}})))
+
+(rf/reg-event-fx ::waive-failure
+  (fn [{:keys [db]} [_ resp]]
+    {:db (assoc-in db [:org :waive-dialog :in-progress?] false)
+     :dispatch [::failure resp]}))
+
+(rf/reg-event-fx ::waive-success
+  (fn [{:keys [db]} [_ resp]]
+    {:fx [[:dispatch [::close-waive-dialog]]
+          [:dispatch [:lipas.ui.bulk-operations.events/deselect-all-sites]]
+          ;; refetches the list and the counts
+          [:dispatch [::set-current-tab "our-sites"]]
+          [:dispatch [:lipas.ui.events/set-active-notification
+                      {:message ((:translator db) :lipas.org/waive-success
+                                                  (:sites-waived resp))
+                       :success? true}]]]}))
+
+;; --- Grant edit access (LIPAS admin): search sites that have no owner org,
+;; pick, grant. The filter is a one-off search kept in the dialog. It is not the
+;; org's ownership rule, because org admins may request ownership by that. ---
+
+(def ^:private default-grant-statuses
+  "Same as the Kohteet list's default, so what gets granted shows up there."
+  ["active" "out-of-service-temporarily"])
+
+(rf/reg-event-db ::open-grant-dialog
+  ;; site-filter (optional) prefills the search, e.g. with the ownership rule
+  (fn [db [_ org-id site-filter]]
+    (assoc-in db [:org :grant-dialog]
+              {:open? true
+               :org-id org-id
+               :site-filter (assoc (select-keys site-filter [:city-codes :owners :type-codes :activities])
+                                   :statuses default-grant-statuses)
+               :selection #{}})))
+
+(rf/reg-event-db ::close-grant-dialog
+  (fn [db _]
+    (update-in db [:org :grant-dialog] assoc :open? false :in-progress? false)))
+
+(rf/reg-event-db ::set-grant-filter
+  ;; Results belong to the filter they were searched with: changing it drops
+  ;; them, so nothing outside the visible filter can stay selected.
+  (fn [db [_ k v]]
+    (update-in db [:org :grant-dialog]
+               (fn [dialog]
+                 (-> dialog
+                     (assoc-in [:site-filter k] (vec v))
+                     (assoc :selection #{})
+                     (dissoc :preview :searching?))))))
+
+(rf/reg-event-fx ::search-grantable-sites
+  (fn [{:keys [db]} _]
+    (let [{:keys [org-id site-filter]} (get-in db [:org :grant-dialog])]
+      {:db (-> db
+               (assoc-in [:org :grant-dialog :searching?] true)
+               (assoc-in [:org :grant-dialog :selection] #{})
+               (update-in [:org :grant-dialog] dissoc :preview))
+       :http-xhrio
+       {:method :post
+        :uri (str (:backend-url db) "/actions/preview-org-edit-grants")
+        :headers (auth-headers db)
+        :params {:org-id org-id :site-filter site-filter}
+        :format (ajax/json-request-format)
+        :response-format (ajax/json-response-format {:keywords? true})
+        :on-success [::search-grantable-sites-success org-id site-filter]
+        :on-failure [::search-grantable-sites-failure]}})))
+
+(rf/reg-event-db ::search-grantable-sites-success
+  (fn [db [_ org-id site-filter resp]]
+    (let [dialog (get-in db [:org :grant-dialog])]
+      ;; ignore a response to a search the user has since changed
+      (if (= [org-id site-filter] [(:org-id dialog) (:site-filter dialog)])
+        (update-in db [:org :grant-dialog] assoc :preview resp :searching? false)
+        db))))
+
+(rf/reg-event-fx ::search-grantable-sites-failure
+  (fn [{:keys [db]} [_ resp]]
+    {:db (assoc-in db [:org :grant-dialog :searching?] false)
+     :dispatch [::failure resp]}))
+
+(rf/reg-event-db ::select-grant-sites
+  (fn [db [_ lipas-ids selected?]]
+    (update-in db [:org :grant-dialog :selection]
+               #(reduce (if selected? conj disj) (or % #{}) lipas-ids))))
+
+(rf/reg-event-fx ::confirm-grant
+  (fn [{:keys [db]} _]
+    (let [{:keys [org-id selection]} (get-in db [:org :grant-dialog])]
+      {:db (assoc-in db [:org :grant-dialog :in-progress?] true)
+       :http-xhrio
+       {:method :post
+        :uri (str (:backend-url db) "/actions/grant-org-edit-access")
+        :headers (auth-headers db)
+        :params {:org-id (utils/->uuid-safe org-id) :lipas-ids (vec (sort selection))}
+        :timeout reclaim-timeout-ms
+        :format (ajax/transit-request-format)
+        :response-format (ajax/transit-response-format)
+        :on-success [::grant-success]
+        :on-failure [::grant-failure]}})))
+
+(rf/reg-event-fx ::grant-failure
+  (fn [{:keys [db]} [_ resp]]
+    {:db (assoc-in db [:org :grant-dialog :in-progress?] false)
+     :dispatch [::failure resp]}))
+
+(rf/reg-event-fx ::grant-success
+  (fn [{:keys [db]} [_ resp]]
+    {:fx [[:dispatch [::close-grant-dialog]]
+          ;; show the result: the granted sites are listed on this tab
+          [:dispatch [::set-current-tab "our-sites"]]
+          [:dispatch [:lipas.ui.events/set-active-notification
+                      {:message ((:translator db) :lipas.org/grant-success
+                                                  (:sites-granted resp))
                        :success? true}]]]}))
 
 ;; =====================================================================
@@ -773,8 +965,106 @@
       :on-failure [::claim-failure]}}))
 
 (rf/reg-event-fx ::decide-takeover-success
-  (fn [_ [_ _resp]]
+  (fn [{:keys [db]} [_ _resp]]
     {:fx [[:dispatch [::close-claim-dialog]]
           [:dispatch [::get-takeover-requests "requested"]]
           [:dispatch [:lipas.ui.events/set-active-notification
-                      {:message "Pyyntö käsitelty" :success? true}]]]}))
+                      {:message ((:translator db) :lipas.org/request-processed)
+                       :success? true}]]]}))
+
+;;; PTV member suggestions ;;;
+;; Accounts with PTV rights for the org's municipalities that aren't members
+;; (lipas.backend.ptv.core/ptv-member-suggestions). Names only, no emails.
+
+(rf/reg-event-fx ::fetch-ptv-member-suggestions
+  (fn [{:keys [db]} [_ org-id]]
+    {:http-xhrio
+     {:method :post
+      :uri (str (:backend-url db) "/actions/get-ptv-member-suggestions")
+      :headers (auth-headers db)
+      :params {:org-id org-id}
+      :format (ajax/json-request-format)
+      :response-format (ajax/json-response-format {:keywords? true})
+      :on-success [::fetch-ptv-member-suggestions-success]
+      :on-failure [::fetch-ptv-member-suggestions-success []]}}))
+
+(rf/reg-event-db ::fetch-ptv-member-suggestions-success
+  (fn [db [_ resp]]
+    (assoc-in db [:org :ptv-member-suggestions] (vec resp))))
+
+(rf/reg-event-fx ::add-suggested-ptv-member
+  ;; Plain membership; roles are then chosen in the members table.
+  (fn [{:keys [db]} [_ org-id user-id]]
+    {:http-xhrio
+     {:method :post
+      :uri (str (:backend-url db) "/actions/add-suggested-ptv-member")
+      :headers (auth-headers db)
+      :params {:org-id org-id :user-id user-id}
+      :format (ajax/json-request-format)
+      :response-format (ajax/json-response-format {:keywords? true})
+      :on-success [::add-suggested-ptv-member-done org-id true]
+      :on-failure [::add-suggested-ptv-member-done org-id false]}}))
+
+(rf/reg-event-fx ::add-suggested-ptv-member-done
+  (fn [{:keys [db]} [_ org-id ok? _resp]]
+    (let [tr (:translator db)]
+      {:fx [[:dispatch [::get-org-users org-id]]
+            [:dispatch [::fetch-ptv-member-suggestions org-id]]
+            [:dispatch [:lipas.ui.events/set-active-notification
+                        {:message (tr (if ok? :notifications/save-success :notifications/save-failed))
+                         :success? ok?}]]]})))
+
+;; =====================================================================
+;; Org-management rollout (LIPAS admin): switch an org's access level
+;; =====================================================================
+
+(rf/reg-event-db ::open-access-dialog
+  (fn [db [_ org access-level]]
+    (assoc-in db [:org :access-dialog] {:open? true :org org :access-level access-level})))
+
+;; Closing keeps the content so the dialog doesn't go blank while fading out.
+(rf/reg-event-db ::close-access-dialog
+  (fn [db _]
+    (update-in db [:org :access-dialog] assoc :open? false :saving? false)))
+
+(rf/reg-event-fx ::set-access-level
+  (fn [{:keys [db]} [_ org-id access-level]]
+    {:db (assoc-in db [:org :access-dialog :saving?] true)
+     :http-xhrio
+     {:method :post
+      :uri (str (:backend-url db) "/actions/set-org-access-level")
+      :headers {:Authorization (str "Token " (token db))}
+      :params {:org-id org-id :access-level access-level}
+      :format (ajax/json-request-format)
+      :response-format (ajax/json-response-format {:keywords? true})
+      :on-success [::set-access-level-success org-id access-level]
+      :on-failure [::set-access-level-failure]}}))
+
+(defn- assoc-access-level
+  "The org's access level lives in two places in app-db: the shared org list
+  ([:user :orgs], which drives the admin rollout table, org cards, nav gate,
+  profile card and owner-org picker) and the open org page's copy. Update both
+  so a switch shows everywhere at once."
+  [db org-id access-level]
+  (let [same? #(= (str org-id) (str (:id %)))]
+    (cond-> (update-in db [:user :orgs]
+                       (fn [orgs]
+                         (some->> orgs
+                                  (mapv #(cond-> % (same? %) (assoc :access-level access-level))))))
+      (same? (get-in db [:org :editing-org]))
+      (assoc-in [:org :editing-org :access-level] access-level))))
+
+(rf/reg-event-fx ::set-access-level-success
+  (fn [{:keys [db]} [_ org-id access-level _resp]]
+    (let [tr (:translator db)]
+      {:db (-> db
+               (assoc-access-level org-id access-level)
+               (update-in [:org :access-dialog] assoc :open? false :saving? false))
+       :dispatch [:lipas.ui.events/set-active-notification
+                  {:message (tr :notifications/save-success)
+                   :success? true}]})))
+
+(rf/reg-event-fx ::set-access-level-failure
+  (fn [{:keys [db]} [_ resp]]
+    {:db (update-in db [:org :access-dialog] assoc :open? false :saving? false)
+     :dispatch [::failure resp]}))

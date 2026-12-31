@@ -11,9 +11,14 @@
  :login-with-password "Login with password",
  :logout "Log out",
  :magic-link-help "Order login link",
- :magic-link-ordered "Password",
+ :magic-link-ordered
+ "The link has been sent and should arrive in your email within a couple of minutes. Please check your spam folder too!",
  :order-magic-link "Order login link",
  :password "Password",
  :session-expired "Your session has ended. Please log in again.",
  :username "Email / Username",
- :username-example "paavo.paivittaja@kunta.fi"}
+ :username-example "paavo.paivittaja@kunta.fi",
+ :logout-without-saving "Log out without saving",
+ :relogin-message "Log in again to continue. Any unsaved changes will be kept.",
+ :relogin-other-tab "Once you have logged in with the link, you can continue in this tab.",
+ :session-expired-title "Your session has ended"}

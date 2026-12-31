@@ -2,5 +2,6 @@
  :distance-from-start-m "Avstånd från start (m)",
  :headline "Höjdprofil",
  :height-from-sea-level-m "Höjd över havet (m)",
+ :segment "Del {1}"
  :total-ascend "Total stigning",
  :total-descend "Total nedstigning"}

@@ -1,0 +1,4 @@
+{:help
+ "Click the points on the map you want to measure between. Double-click to finish; the next click starts a new measurement. Esc closes the measuring tool.",
+ :tooltip "Measure distance on the map",
+ :total "Total"}

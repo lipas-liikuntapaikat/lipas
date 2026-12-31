@@ -117,6 +117,17 @@
         (:token x))
       (:token x))))
 
+(defn- printable-body
+  "The request body for a log line. Must never throw: it runs while
+  reporting a PTV error, and an exception here would replace that error.
+  Non-ASCII is escaped (\\u00e4) because the prod log pipeline turns
+  ä/ö into '?'; anything cheshire can't encode falls back to pr-str."
+  [form-params]
+  (try
+    (json/generate-string form-params {:escape-non-ascii true})
+    (catch Exception _
+      (pr-str form-params))))
+
 (defn http
   ([ptv auth-org-id req] (http ptv auth-org-id req false))
   ([ptv auth-org-id req retried?]
@@ -142,10 +153,24 @@
                (log/debug "Invalid token, retrying with new token")
                (swap! (:tokens ptv) dissoc auth-org-id)
                (http ptv auth-org-id req true))
-             (throw (ex-info (format "HTTP Error: %s %s" (:status d) (:body d))
-                             {:resp d
-                              :req req*}
-                             nil)))))))))
+             (do
+               ;; PTV's 5xx bodies only say "An unexpected error occurred.
+               ;; Trace id: …", and the exception's printed :req is
+               ;; truncated, so log exactly what we sent: the trace id plus
+               ;; this payload is what PTV support needs.
+               (when (and (:status d) (>= (:status d) 500))
+                 (log/warnf "PTV %s %s -> %s %s\nRequest body: %s"
+                            (some-> (:method req*) name str/upper-case)
+                            (:url req*)
+                            (:status d)
+                            (:body d)
+                            (some-> (:form-params req*) printable-body)))
+               (throw (ex-info (format "HTTP Error: %s %s" (:status d) (:body d))
+                               {:resp d
+                                ;; No bearer token: this ex-data is printed
+                                ;; into the logs with the stack trace.
+                                :req (update req* :headers dissoc :Authorization)}
+                               nil))))))))))
 
 (defn get-org
   [ptv org-id]
@@ -239,6 +264,32 @@
     (-> (http ptv org-id params)
         :body)))
 
+(def ^:private archived-page-size
+  "PTV's most per page of its archived lists."
+  100)
+
+(defn get-org-archived-services
+  "The services of the org that PTV has archived, by hand or automatically
+  (ArchivingType 0 and 1), each {:id :archivingDate :serviceNames}. A
+  service archived in PTV answers 404 to every GET by its id; only these
+  lists still know it. Paged by Skip/Take, a request per 100 per type."
+  [ptv org-id]
+  (vec (for [archiving-type [0 1]
+             service (loop [skip 0
+                            acc []]
+                       (let [page (-> (http ptv org-id {:url (make-url ptv "/v11/Service/archived/list")
+                                                        :method :get
+                                                        :query-params {:OrganizationId org-id
+                                                                       :ArchivingType archiving-type
+                                                                       :Skip skip
+                                                                       :Take archived-page-size}})
+                                      :body)
+                             acc (into acc page)]
+                         (if (< (count page) archived-page-size)
+                           acc
+                           (recur (+ skip archived-page-size) acc))))]
+         service)))
+
 (defn update-service
   [ptv
    source-id
@@ -252,12 +303,13 @@
         :body)))
 
 (defn update-service-by-id
-  "Update PTV service by its PTV UUID (not source-id).
-   Used when adopting an existing service into LIPAS integration."
-  [ptv service-id data]
+  "Update PTV service by its PTV UUID (not source-id), as `org-id`. The org is
+   explicit, not the body's :mainResponsibleOrganization: a patch of a
+   service made in PTV doesn't send that, as the org writing may be only one
+   of its other responsible organisations."
+  [ptv org-id service-id data]
   (log/infof "Update PTV service by ID %s" service-id)
-  (let [org-id (:mainResponsibleOrganization data)
-        params {:url (make-url ptv "/v11/Service/" service-id)
+  (let [params {:url (make-url ptv "/v11/Service/" service-id)
                 :method :put
                 :form-params data}]
     (-> (http ptv org-id params)
@@ -280,6 +332,22 @@
                 :method :put
                 :form-params data}]
     (log/infof "Update PTV service-location %s" service-location-id)
+    (-> (http ptv org-id params)
+        :body)))
+
+(defn archive-service-location
+  "Archive a service-location by changing only its publishingStatus.
+
+  A full update body would also be validated as a whole, so an unrelated
+  problem in it blocks the archive. In particular, PTV's unique-name check
+  rejects archiving a duplicate whose name clashes with another channel in
+  the org. Everything else on the channel (sourceId, names, descriptions,
+  addresses) is kept, so a later full update can re-publish it."
+  [ptv org-id service-location-id]
+  (let [params {:url (make-url ptv "/v11/ServiceChannel/ServiceLocation/" service-location-id)
+                :method :put
+                :form-params {:publishingStatus "Deleted"}}]
+    (log/infof "Archive PTV service-location %s" service-location-id)
     (-> (http ptv org-id params)
         :body)))
 
@@ -337,153 +405,5 @@
                                      (empty? updated-services)
                                      (assoc :deleteAllChannelRelations true))})))
 
-;; Cleanup sequence for wiping a PTV test org and its LIPAS data.
-;; Works in both lipas-dev and local dev environments.
-(comment
-
-  ;; --- Test org definitions ---
-
-  (def org-6-utajarvi {:org-id "3d1759a2-e47a-4947-9a31-cab1c1e2512b"
-                       :city-codes [889]
-                       :label "Utajärvi / org 6"})
-
-  (def org-8-raahe {:org-id "92374b0f-7d3c-4017-858e-666ee3ca2761"
-                    :city-codes [678]
-                    :label "Raahe / org 8"})
-
-  (def org-9-liminka {:org-id "7fdd7f84-e52a-4c17-a59a-d7c2a3095ed5"
-                      :city-codes [425]
-                      :label "Liminka / org 9"})
-
-  ;; --- Helpers (eval this block first) ---
-
-  (do
-    (require '[lipas.backend.core :as core])
-    (require '[lipas.utils :as utils])
-
-    (defn- modified-status-error? [e]
-      (and (instance? clojure.lang.ExceptionInfo e)
-           (= 400 (get-in (ex-data e) [:resp :status]))
-           (some-> (ex-message e) (str/includes? "status Modified"))))
-
-    (defn- tombstone-source-id
-      "Build a unique tombstone sourceId from an original. Timestamp suffix
-       avoids collisions across repeated wipe runs of the same org."
-      [original]
-      (str original "-tombstone-" (System/currentTimeMillis)))
-
-    (defn- minimal-service-put-body
-      "PTV's PUT-by-id rejects partial bodies — TargetGroups, OntologyTerms,
-       ServiceClasses, PublishingStatus, and mainResponsibleOrganization
-       are all required. Reconstruct them from the GET response."
-      [ptv org-id ptv-id]
-      (let [s (get-service ptv org-id ptv-id)]
-        {:mainResponsibleOrganization org-id
-         :publishingStatus (:publishingStatus s)
-         :ontologyTerms (mapv :uri (:ontologyTerms s))
-         :serviceClasses (mapv :uri (:serviceClasses s))
-         :targetGroups (mapv :uri (:targetGroups s))}))
-
-    (defn wipe-ptv-service-locations! [ptv org-id]
-      ;; ServiceLocation sourceIds already include a millisecond timestamp
-      ;; (lipas-{org}-{lipas-id}-{ts}), so future re-creates can't collide
-      ;; with soft-archived rows. No tombstone-rename needed here — straight
-      ;; archive is sufficient.
-      (println "Removing Service Locations in PTV Test...")
-      (let [skipped (atom [])]
-        (doseq [x (:itemList (get-org-service-channels ptv org-id))]
-          (try
-            (update-service-location ptv (:id x) {:organizationId org-id
-                                                  :publishingStatus "Deleted"})
-            (catch Exception e
-              (if (modified-status-error? e)
-                (do (println "  SKIPPED (Modified):" (:id x))
-                    (swap! skipped conj {:id (:id x) :name (:name x)}))
-                (throw e)))))
-        (println "Removing Service Locations in PTV Test... DONE!")
-        @skipped))
-
-    (defn wipe-ptv-services!
-      "Soft-archive every service in the org. Before archiving, rename each
-       service's sourceId to a tombstone pattern so the original sourceId
-       is freed for future re-creates. Without this, the soft-archived row
-       keeps the sourceId forever and a future LIPAS sync that POSTs the
-       same sourceId hits a 400 ('Cannot create new content with sourceId
-       that already exists') — or, worse, the PUT-by-id adoption path
-       crashes PTV with a 500.
-
-       PTV silently drops :sourceId changes when :publishingStatus is set
-       to 'Deleted' in the same PUT, so this is a two-step: rename while
-       still Published, then archive."
-      [ptv org-id]
-      (println "Removing Services in PTV Test...")
-      (let [skipped (atom [])]
-        (doseq [svc (:itemList (get-org-services ptv org-id))
-                :let [ptv-id (:id svc)
-                      original-id (:sourceId svc)]
-                :when ptv-id]
-          (try
-            (let [base (minimal-service-put-body ptv org-id ptv-id)]
-              (when original-id
-                ;; Step 1: rename sourceId to tombstone (keep current status).
-                (update-service-by-id ptv ptv-id
-                                      (assoc base :sourceId (tombstone-source-id original-id))))
-              ;; Step 2: archive.
-              (update-service-by-id ptv ptv-id
-                                    (assoc base :publishingStatus "Deleted")))
-            (catch Exception e
-              (if (modified-status-error? e)
-                (do (println "  SKIPPED (Modified):" (or original-id ptv-id))
-                    (swap! skipped conj {:sourceId original-id :id ptv-id}))
-                (throw e)))))
-        (println "Removing Services in PTV Test... DONE!")
-        @skipped))
-
-    (defn wipe-lipas-ptv-data! [db search robot city-codes]
-      (println "Removing PTV data from LIPAS for city-codes" city-codes)
-      (doseq [search-site (get-eligible-sites search
-                                              {:city-codes city-codes
-                                               :owners ["city" "city-main-owner"]})
-              :let [site (core/get-sports-site db (:lipas-id search-site))]]
-        (println "Removing PTV data for site" (:lipas-id search-site))
-        (let [resp (core/upsert-sports-site! db
-                                             robot
-                                             (-> (dissoc site :ptv)
-                                                 (assoc :event-date (utils/timestamp)))
-                                             false)]
-          (core/index! search resp :sync (core/org-names db))))
-      (println "Removing PTV data from LIPAS... DONE!"))
-
-    (defn wipe-all! [ptv db search robot {:keys [org-id city-codes label]}]
-      (println "Wiping" label "...")
-      (let [skipped-channels (wipe-ptv-service-locations! ptv org-id)
-            skipped-services (wipe-ptv-services! ptv org-id)]
-        (wipe-lipas-ptv-data! db search robot city-codes)
-        (if (and (empty? skipped-channels) (empty? skipped-services))
-          (println label "wiped out successfully.")
-          (do (println label "wiped out with some entities skipped (Modified status):")
-              (when (seq skipped-channels)
-                (println "  Service locations:" (count skipped-channels))
-                (doseq [s skipped-channels] (println "   " s)))
-              (when (seq skipped-services)
-                (println "  Services:" (count skipped-services))
-                (doseq [s skipped-services] (println "   " s))))))))
-
-  ;; --- lipas-dev (system via -main) ---
-  (do
-    (require '[lipas.backend.system :as system])
-    (let [sys    @system/current-system
-          ptv    (:lipas/ptv sys)
-          db     (:lipas/db sys)
-          search (:lipas/search sys)
-          robot  (core/get-user db "robot@lipas.fi")]
-      (wipe-all! ptv db search robot org-9-liminka)))
-
-  ;; --- local dev (system from integrant.repl.state) ---
-  (do
-    (let [sys    integrant.repl.state/system
-          ptv    (:lipas/ptv sys)
-          db     (:lipas/db sys)
-          search (:lipas/search sys)
-          robot  (core/get-user db "robot@lipas.fi")]
-      (wipe-all! ptv db search robot org-9-liminka))))
+;; Resetting a PTV test org (both sides) to its pre-integration state:
+;; see lipas.backend.ptv.test-env-reset.

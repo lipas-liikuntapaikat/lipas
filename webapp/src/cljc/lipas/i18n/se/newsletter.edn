@@ -1,4 +1,6 @@
-{:subscribe "Prenumerera på nyhetsbrevet",
+{:fetch-failed "Det gick inte att hämta nyhetsbreven."
+ :headline "Nyhetsbrev"
+ :subscribe "Prenumerera på nyhetsbrevet",
  :subscribe-short "Prenumerera",
  :subscription-failed "Prenumerationen misslyckades. Försök igen.",
  :subscription-success "Nyhetsbrevet beställt!"}

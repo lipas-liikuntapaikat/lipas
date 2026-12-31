@@ -2,11 +2,12 @@
   (:require [cemerick.url :as url] ;;[clojure.data :as data]
             [clojure.reader :refer [read-string]]
             [clojure.string :as str]
-            [clojure.walk :as walk] ;; FIXME: Closure-lib is deprecated
             [goog.crypt.base64 :as b64]
             [goog.date :as gdate]
             [goog.labs.userAgent.browser :as gbrowser]
+            [lipas.hosts :as hosts]
             [lipas.schema.sports-sites :as sports-site-schema]
+            [lipas.ui.sports-sites.save :as save]
             [lipas.utils :as utils]
             [malli.core :as m]
             [re-frame.core :as rf]))
@@ -14,13 +15,15 @@
 (def <== (comp deref rf/subscribe))
 (def ==> rf/dispatch)
 
-(defn set-field [db path value]
-  ;; False should be assoced, but nil should remove the property
-  (if (some? value)
-    (assoc-in db path value)
-    (if-let [base-path (butlast path)]
-      (update-in db (into [] base-path) dissoc (last path))
-      (dissoc db path))))
+;; Moved to lipas.ui.sports-sites.save (.cljc), where the backend tests
+;; can load them. Aliased here for existing callers.
+(def set-field save/set-field)
+(def ensure-fids save/ensure-fids)
+(def clean save/clean)
+(def make-revision save/make-revision)
+(def make-editable save/make-editable)
+(def backup->editable save/backup->editable)
+(def make-saveable save/make-saveable)
 
 (defn next-id [_db _path]
   (gensym))
@@ -28,21 +31,6 @@
 (defn save-entity [db path entity]
   (let [id (or (:id entity) (next-id db path))]
     (assoc-in db (conj path id) (assoc entity :id id))))
-
-(defn remove-ids [m]
-  (not-empty (map #(dissoc % :id) m)))
-
-(defn ->indexed-map [coll]
-  (when coll
-    (into {} (map-indexed (fn [idx item]
-                            [idx
-                             (if (map? item)
-                               (assoc item :id idx)
-                               item)])
-                          coll))))
-
-(defn <-indexed-map [m]
-  (->> m vals remove-ids (remove empty?) (into []) not-empty))
 
 (def index-by utils/index-by)
 
@@ -69,19 +57,6 @@
   (str year "-12-31T23:59:59.999Z"))
 
 (def reverse-cmp utils/reverse-cmp)
-
-(defn prev-or-first [coll x]
-  (let [ordered   (->> (conj coll x) (sort reverse-cmp))
-        head-at-x (drop-while #(not= x %) ordered)]
-    (or (fnext head-at-x) (last (drop-last ordered)))))
-
-(comment
-  (prev-or-first [1 3 5] 4)
-  (prev-or-first ["2005" "2012" "2001"] "2006"))
-
-(defn resolve-prev-rev [history rev-ts]
-  (let [closest (prev-or-first (keys history) rev-ts)]
-    (get history closest)))
 
 (defn latest-by-year [history]
   (let [by-year (group-by resolve-year (keys history))]
@@ -145,39 +120,9 @@
         timestamp      (get latest-by-year year)]
     (get history timestamp)))
 
-(defn same-year? [ts1 ts2]
-  (= (subs (str ts1) 0 4)
-     (subs (str ts2) 0 4)))
-
-(defn make-revision
-  ([site]
-   (make-revision site (timestamp)))
-  ([site event-date]
-   (let [history-with-edits (merge (:history site) (:edits site))
-         prev-rev           (resolve-prev-rev history-with-edits event-date)
-         new-rev            (assoc prev-rev :event-date event-date)]
-     (if (same-year? (:event-date prev-rev) event-date)
-       new-rev
-       (-> new-rev
-           (dissoc :energy-consumption
-                   :energy-consumption-monthly
-                   :visitors
-                   :visitors-monthly))))))
-
 (defn latest-edit [edits]
   (let [latest (first (sort reverse-cmp (keys edits)))]
     (get edits latest)))
-
-(defn clean
-  "Removes nil values and empty entries recursively from maps."
-  [m]
-  (walk/postwalk
-    (fn [x]
-      (cond
-        (map? x) (not-empty (into {} (filter (comp some? val)) x))
-        (and (coll? x) (empty? x)) nil
-        :else x))
-    m))
 
 (defn- make-comparable [rev]
   (-> rev
@@ -221,112 +166,6 @@
 (defn join-pretty [coll]
   (str/join ", " coll))
 
-(defn ensure-fids
-  [fcoll]
-  (update fcoll :features (fn [fs]
-                            (map (fn [f]
-                                   (assoc f :id (or (:id f) (str (random-uuid)))))
-                                 fs))))
-
-(defn- cleanup-geoms [activity]
-  (cond-> activity
-    (seq (:routes activity))
-    (update :routes (fn [routes]
-                      (map (fn [route]
-                             (-> route
-                                 (dissoc :geometries)
-                                 (update :fids #(keep identity %))))
-                           routes)))))
-
-(defn make-saveable [sports-site]
-  (-> sports-site
-
-      ;; :renovations is the source of truth; :renovation-years is
-      ;; recomputed by the backend's enrichment shim.
-      (dissoc :renovation-years)
-
-      (update-in [:location :geometries :features] vec)
-
-      ;; Swimming pools
-      (update-in [:pools]  <-indexed-map)
-      (update-in [:saunas] <-indexed-map)
-      (update-in [:slides] <-indexed-map)
-
-      ;; Ice stadiums
-      (update-in [:rinks] <-indexed-map)
-
-      ;; Fields
-      (update-in [:fields] <-indexed-map)
-
-      ;; Circumstances -> locker rooms
-      (update-in [:locker-rooms] <-indexed-map)
-
-      ;; Circumstances -> audits
-      (update-in [:audits] <-indexed-map)
-
-      ;; Add status=active to each activity key the site has
-      ;; The form doesn't currently validate this required key is set, so
-      ;; add the default value before save.
-      ;;
-      ;; Also, cleanup geometries under routes, since they're
-      ;; duplicates from :location :geometries and can be dereferenced
-      ;; using :fids
-      (cond->
-        (:activities sports-site)
-        (update :activities (fn [activities]
-                              (into (empty activities)
-                                    (map (fn [[k v]]
-                                           [k (merge {:status "active"} (cleanup-geoms v))])
-                                         activities))))
-
-        (:ptv sports-site)
-        (update :ptv dissoc :error))
-
-      clean))
-
-(defn- ensure-route-ids
-  "Ensure all routes in activities have an :id field"
-  [activities]
-  (when activities
-    (reduce-kv
-      (fn [acc activity-k activity-v]
-        (if-let [routes (:routes activity-v)]
-          (assoc-in acc [activity-k :routes]
-                    (mapv (fn [route]
-                            (if (:id route)
-                              route
-                              (assoc route :id (str (random-uuid)))))
-                          routes))
-          (assoc acc activity-k activity-v)))
-      {}
-      activities)))
-
-(defn make-editable [sports-site]
-  (-> sports-site
-
-      ;; Geoms
-      (update-in [:location :geometries] ensure-fids)
-
-      ;; Swimming pools
-      (update-in [:pools]  ->indexed-map)
-      (update-in [:saunas] ->indexed-map)
-      (update-in [:slides] ->indexed-map)
-
-      ;; Ice Stadiums
-      (update-in [:rinks] ->indexed-map)
-
-      ;; Fields
-      (update-in [:fields] ->indexed-map)
-
-      ;; Locker rooms
-      (update-in [:locker-rooms] ->indexed-map)
-
-      ;; Audits
-      (update-in [:audits] ->indexed-map)
-
-      ;; Activities routes
-      (update :activities ensure-route-ids)))
-
 ;; TODO used only in legacy energy consumption view
 ;; Should be removed
 (defn valid? [sports-site]
@@ -359,10 +198,11 @@
       :query
       (get "token")))
 
-(defn prod? []
-  (let [url (base-url)]
-    (or (str/includes? url "lipas.fi")
-        (str/includes? url "liikuntapaikat.fi"))))
+(defn prod?
+  "True when the app runs under a production host name. Exact match, see
+  `lipas.hosts/production-hosts`."
+  []
+  (hosts/production-host? (.. js/window -location -hostname)))
 
 (defn year-labels-map [start end]
   (->> (range start (inc end))
@@ -482,8 +322,13 @@
 (defn ->mailto [{:keys [email subject body]}]
   (str "mailto:" email "?" (url/map->query {:subject subject :body body})))
 
-(defn now+ [ms]
-  (.toISOString (js/Date. (-> (js/Date.) .getTime (+ ms)))))
+(defn days-from-today
+  "The user's local date `n` days from today, as \"yyyy-mm-dd\"."
+  [n]
+  (let [d   (js/Date.)
+        _   (.setDate d (+ (.getDate d) n))
+        pad #(.padStart (str %) 2 "0")]
+    (str (.getFullYear d) "-" (pad (inc (.getMonth d))) "-" (pad (.getDate d)))))
 
 (defn round-safe
   ([x]

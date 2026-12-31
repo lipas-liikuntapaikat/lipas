@@ -47,6 +47,24 @@
     (is (= #{(mk "cur") (mk "orphan-1") (mk "orphan-2")}
            (search/indices-matching *client* prefix)))))
 
+(deftest swap-alias!-test
+  (testing "an index with the alias's name, as the backend's startup creates on
+            a new cluster, is replaced by the alias"
+    (create! "cur")
+    (create! "startup")
+    (search/swap-alias! *client* {:new-idx (mk "cur") :alias (mk "startup")})
+    (is (= #{(mk "cur")} (set (map name (search/current-idxs *client* {:alias (mk "startup")})))))
+    (is (= #{(mk "cur")} (search/indices-matching *client* prefix))
+        "the index of the alias's name is gone"))
+
+  (testing "an existing alias moves to the new index, and the old one stays"
+    (create! "next")
+    (is (= #{(mk "cur")}
+           (set (map name (search/swap-alias! *client* {:new-idx (mk "next") :alias (mk "startup")}))))
+        "returns the indices the alias left")
+    (is (= #{(mk "next")} (set (map name (search/current-idxs *client* {:alias (mk "startup")})))))
+    (is (= #{(mk "cur") (mk "next")} (search/indices-matching *client* prefix)))))
+
 (deftest delete-stale-indices!-test
   (testing "deletes the previous index AND orphans not on any alias, keeping keep-idx"
     (create! "cur")

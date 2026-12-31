@@ -1,5 +1,6 @@
 {:contacts "Contacts",
  :download-as-excel "Download Excel",
+ :excel-limit-exceeded "Excel file too large (> 10,000 search results). Narrow down the search or choose another file format."
  :file-format "Format",
  :select-fields "Select field",
  :selected-fields "Selected fields",

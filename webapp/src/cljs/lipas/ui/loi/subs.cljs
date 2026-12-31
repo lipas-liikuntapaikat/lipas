@@ -56,6 +56,11 @@
   (fn [categories [_ loi-category loi-type]]
     (get-in categories [loi-category :types (keyword loi-type) :props])))
 
+(rf/reg-sub ::field-sorter
+  :<- [::loi]
+  (fn [loi _]
+    (:field-sorter loi)))
+
 (rf/reg-sub ::geoms
   :<- [:lipas.ui.map.subs/new-geom]
   (fn [geoms _]
@@ -68,11 +73,6 @@
     (let [category (:loi-category edit-data)
           type     (:loi-type edit-data)]
       (get-in cats [category :types (keyword type) :geom-type] "Point"))))
-
-(rf/reg-sub ::search-results
-  :<- [::loi]
-  (fn [loi _]
-    (:search-results loi)))
 
 (rf/reg-sub ::popup-localized
   :<- [::loi-categories]

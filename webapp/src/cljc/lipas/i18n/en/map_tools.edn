@@ -1,12 +1,17 @@
-{:deleting-tooltip "Delete tool selected",
+{:deleting-polygon-tooltip "Delete tool selected. Click an area to remove it, or a hole to fill it.",
+ :deleting-tooltip "Delete tool selected",
  :download-backup-tooltip "Download backup",
  :drawing-hole-tooltip "Hole drawing tool selected",
- :drawing-tooltip "Drawing tool selected",
+ :drawing-tooltip "Drawing tool selected. Finish by double-clicking the last point; Backspace removes the previous point and Esc cancels.",
  :edit-tool "Edit tool",
+ :enter-coordinates "Enter coordinates"
  :importing-tooltip "Import tool selected",
+ :restore-backup-error "Error"
+ :restore-backup-tooltip "Restore backup"
  :route-part-difficulty-tooltip
  "Route section difficulty tool selected",
  :itrs-segment-tooltip "ITRS classification tool selected",
+ :joining-tooltip "Join tool selected. Click two route parts on the map to join them.",
  :selecting "Select tool selected",
  :simplify "Simplify",
  :simplifying "Simplify tool selected",

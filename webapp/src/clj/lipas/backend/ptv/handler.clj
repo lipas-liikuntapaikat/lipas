@@ -2,13 +2,18 @@
   (:require [clojure.string :as str]
             [lipas.backend.db.db :as db]
             [lipas.backend.org :as org]
+            [lipas.backend.ptv.adoption :as adoption]
             [lipas.backend.ptv.core :as ptv-core]
             [lipas.backend.rate-limit :as rate-limit]
             [lipas.data.ptv :as ptv-data]
+            [lipas.data.ptv-review :as ptv-review]
             [lipas.roles :as roles]
             [lipas.schema.ptv :as lipas-ptv-schema]
             [lipas.schema.sports-sites :as sports-sites-schema]
             [lipas.schema.sports-sites.ptv :as ptv-schema]
+            [malli.core :as m]
+            [malli.error :as me]
+            [malli.transform :as mt]
             [taoensso.timbre :as log]))
 
 ;; Schemas moved to lipas.schema.sports-sites.ptv
@@ -133,6 +138,48 @@
                 (deny user (str "no :ptv/manage for the municipality of site " lipas-id)))
             (deny user (str "lipas-id " (pr-str lipas-id) " not found")))))))
 
+(defn site-ptv-review-access?
+  "Gate for the site form's sync review (`:lipas-id` in the body): whoever
+  may edit the site, since saving a site with PTV sync on syncs it over PTV,
+  plus the municipality's PTV managers and auditors."
+  [db]
+  (fn [req]
+    (let [user (:identity req)
+          lipas-id (-> req :parameters :body :lipas-id)]
+      (or (ptv-auditor? user)
+          (if-let [site (db/get-sports-site db lipas-id)]
+            (or (manages-city? user [(-> site :location :city :city-code)])
+                (roles/check-privilege user (roles/site-roles-context site) :site/create-edit)
+                (deny user (str "may not edit site " lipas-id)))
+            (deny user (str "lipas-id " (pr-str lipas-id) " not found")))))))
+
+(defn- site-in-org?
+  "True when the site exists, lies in one of `org`'s PTV municipalities and the
+  user manages that municipality. Closes the gap where a manager of one city of
+  an org could push any site (e.g. another org's) under that org."
+  [db user org lipas-id what]
+  (if-let [site (db/get-sports-site db lipas-id)]
+    (let [city-code (-> site :location :city :city-code)]
+      (or (and (contains? (set (map ->city-code (-> org :ptv-data :city-codes)))
+                          (->city-code city-code))
+               (manages-city? user [city-code]))
+          (deny user (str "site " lipas-id " is outside org " (:id org)
+                          " or its municipality isn't managed (" what ")"))))
+    (deny user (str "lipas-id " (pr-str lipas-id) " not found (" what ")"))))
+
+(defn- service-error-response
+  "The response for a refusal of ours on a service write (see
+  ptv-core/upsert-ptv-service!), or nil for any other error. The body's
+  :type tells the UI what to say."
+  [e]
+  (let [{:keys [type] :as data} (ex-data e)]
+    (case type
+      (:source-id-in-use :changed-in-ptv :incomplete-language-versions :texts-too-short
+                         :not-written)
+      {:status 409
+       :body (select-keys data [:type :problems :modified])}
+      nil)))
+
 (defn ptv-org-write-access?
   "Gate for endpoints that WRITE an organisation's PTV data.
 
@@ -150,12 +197,17 @@
   [db]
   (fn [req]
     (let [user (:identity req)
-          org-id (-> req :parameters :body :org-id)]
+          org-id (-> req :parameters :body :org-id)
+          lipas-id (-> req :parameters :body :lipas-id)]
       (or (roles/check-role user :admin)
           (if-let [org (org/get-org-by-ptv-org-id db org-id)]
-            (or (manages-org-ptv? user org)
-                (deny user (str "no :ptv/manage for any municipality of org "
-                                (:id org) " (write)")))
+            (if (manages-org-ptv? user org)
+              ;; Site-addressed writes (save-ptv-service-location): the site
+              ;; must belong to this org too, not just the caller.
+              (or (nil? lipas-id)
+                  (site-in-org? db user org lipas-id "write"))
+              (deny user (str "no :ptv/manage for any municipality of org "
+                              (:id org) " (write)")))
             (deny user (str "org-id " (pr-str org-id)
                             " does not resolve to a LIPAS org (write)")))))))
 
@@ -169,18 +221,34 @@
   [db]
   (fn [req]
     (let [user (:identity req)
-          org-ids (->> req :parameters :body vals (keep :org-id) distinct)]
+          body (-> req :parameters :body)
+          org-ids (->> body vals (keep :org-id) distinct)]
       (or (roles/check-role user :admin)
           (if (empty? org-ids)
             (deny user "save-ptv-meta body carries no :org-id")
-            (every? (fn [org-id]
-                      (if-let [org (org/get-org-by-ptv-org-id db org-id)]
-                        (or (manages-org-ptv? user org)
-                            (deny user (str "no :ptv/manage for any municipality of org "
-                                            (:id org) " (save-ptv-meta)")))
-                        (deny user (str "org-id " (pr-str org-id)
-                                        " does not resolve to a LIPAS org (save-ptv-meta)"))))
-                    org-ids))))))
+            (let [orgs (into {} (map (juxt identity #(org/get-org-by-ptv-org-id db %))) org-ids)]
+              (and (every? (fn [org-id]
+                             (if-let [org (orgs org-id)]
+                               (or (manages-org-ptv? user org)
+                                   (deny user (str "no :ptv/manage for any municipality of org "
+                                                   (:id org) " (save-ptv-meta)")))
+                               (deny user (str "org-id " (pr-str org-id)
+                                               " does not resolve to a LIPAS org (save-ptv-meta)"))))
+                           org-ids)
+                   ;; ...and every entry's site must belong to its entry's org.
+                   (every? (fn [[lipas-id {:keys [org-id]}]]
+                             (or (nil? org-id)
+                                 (site-in-org? db user (orgs org-id)
+                                               lipas-id "save-ptv-meta")))
+                           body))))))))
+
+(def ^:private decode-ptv-meta
+  "Strips keys ptv-meta doesn't know (e.g. :last-sync), as route coercion
+   would."
+  (m/decoder ptv-schema/ptv-meta (mt/strip-extra-keys-transformer)))
+
+(def ^:private explain-ptv-meta
+  (m/explainer ptv-schema/ptv-meta))
 
 (defn ptv-feature-read-access?
   "Gate for `/actions/get-ptv-integration-candidates`.
@@ -200,11 +268,74 @@
     (or (ptv-auditor? user)
         (roles/check-privilege user {:city-code ::roles/any} :ptv/manage))))
 
+(defn- org-scope-from-body
+  "Role-context for an org-scoped privilege, keyed off :org-id in the body
+  (same as lipas.backend.handler's)."
+  [req]
+  {:org-id #{(str (-> req :parameters :body :org-id))}})
+
+(defn ptv-orgs-for-user
+  "The PTV-configured orgs `user` may act for, by the same rule the write gates
+  use: admins and auditors get all, everyone else the orgs covering a
+  municipality they hold :ptv/manage for — whether that role is a direct
+  account role or projected from an org catalog. Membership is NOT required
+  (see the note at the top of this ns).
+
+  Projected to what the PTV UI needs; never ships the org's members or
+  `:test-credentials`."
+  [db user]
+  (let [all-ptv? (or (roles/check-role user :admin) (ptv-auditor? user))]
+    (->> (org/all-orgs db)
+         (filter #(get-in % [:ptv-data :org-id]))
+         (filter #(or all-ptv? (manages-org-ptv? user %)))
+         (mapv (fn [o]
+                 (-> (select-keys o [:id :name :ptv-data])
+                     (update :ptv-data dissoc :test-credentials)))))))
+
 (defn routes [{:keys [db search ptv emailer] :as _ctx}]
   [""
    {#_#_:middleware [mw/token-auth mw/auth]
     :tags ["ptv"]
     :no-doc false}
+
+   ["/actions/get-ptv-adoption-stats"
+    {:post
+     {:require-privilege :users/manage
+      :parameters {:body [:map]}
+      :responses {200 {:body #'lipas-ptv-schema/adoption-stats}}
+      :handler
+      (fn [_req]
+        {:status 200
+         :body (adoption/get-adoption-stats db)})}}]
+
+   ["/actions/get-ptv-orgs"
+    {:post
+     {:require-privilege ptv-feature-read-access?
+      :parameters {:body [:map]}
+      :handler
+      (fn [req]
+        {:status 200
+         :body (ptv-orgs-for-user db (:identity req))})}}]
+
+   ["/actions/get-ptv-member-suggestions"
+    {:post
+     {:require-privilege [org-scope-from-body :org/manage]
+      :parameters {:body [:map [:org-id :uuid]]}
+      :handler
+      (fn [req]
+        {:status 200
+         :body (ptv-core/ptv-member-suggestions db (-> req :parameters :body :org-id))})}}]
+
+   ["/actions/add-suggested-ptv-member"
+    {:post
+     {:require-privilege [org-scope-from-body :org/manage]
+      :parameters {:body [:map [:org-id :uuid] [:user-id :uuid]]}
+      :handler
+      (fn [req]
+        (let [{:keys [org-id user-id]} (-> req :parameters :body)]
+          {:status 200
+           :body (ptv-core/add-suggested-ptv-member! db org-id user-id
+                                                     (-> req :identity :id))}))}}]
 
    ["/actions/get-ptv-integration-candidates"
     {:post
@@ -217,6 +348,33 @@
       (fn [req]
         {:status 200
          :body (ptv-core/get-ptv-integration-candidates search (-> req :parameters :body))})}}]
+
+   ["/actions/fetch-ptv-site-audits"
+    {:post
+     {:require-privilege ptv-feature-read-access?
+      :parameters {:body #'lipas-ptv-schema/fetch-site-audits-body}
+      :handler
+      (fn [req]
+        {:status 200
+         :body (ptv-core/get-ptv-site-audits db (-> req :parameters :body :lipas-ids))})}}]
+
+   ["/actions/fetch-ptv-sync-bases"
+    {:post
+     {:require-privilege ptv-feature-read-access?
+      :parameters {:body #'lipas-ptv-schema/fetch-sync-bases-body}
+      :handler
+      (fn [req]
+        {:status 200
+         :body (ptv-core/get-ptv-sync-bases db (-> req :parameters :body :lipas-ids))})}}]
+
+   ["/actions/fetch-ptv-site-review"
+    {:post
+     {:require-privilege (site-ptv-review-access? db)
+      :parameters {:body #'lipas-ptv-schema/fetch-site-review-body}
+      :handler
+      (fn [req]
+        {:status 200
+         :body (ptv-core/get-ptv-site-review db ptv (-> req :parameters :body :lipas-id))})}}]
 
    ["/actions/generate-ptv-descriptions"
     {:post
@@ -416,28 +574,66 @@
                           [:city-codes [:vector :int]]
                           [:source-id {:optional true} [:maybe :string]]
                           [:sub-category-id {:optional true} [:maybe :int]]
+                          ;; Ignored: upsert-ptv-service! uses the org's live
+                          ;; PTV config. Still accepted so clients that send it
+                          ;; keep working.
                           [:languages [:vector [:enum "fi" "se" "en"]]]
                           [:summary (ptv-schema/localized-string-schema {:max 150})]
                           [:description (ptv-schema/localized-string-schema nil)]
                           [:user-instruction {:optional true} (ptv-schema/localized-string-schema nil)]
                           [:service-name {:optional true} [:maybe :string]]
-                          [:service-id {:optional true} [:maybe :string]]]}
+                          ;; "lipas" (default): a LIPAS-created service, by
+                          ;; source-id; its service-id, when it exists, is read
+                          ;; to keep what PTV has that LIPAS doesn't write.
+                          ;; "native": a service made in PTV, its texts
+                          ;; patched by service-id with the keys below.
+                          [:mode {:optional true} [:enum "lipas" "native"]]
+                          [:service-id {:optional true} [:maybe :string]]
+                          ;; native: its names. lipas: PTV's names, kept
+                          ;; over the sub-category's (:service-name wins for fi)
+                          [:name {:optional true} (ptv-schema/localized-string-schema nil)]
+                          [:expected-modified {:optional true} [:maybe :string]]
+                          [:remove-languages {:optional true} [:vector [:enum "fi" "se" "en"]]]]}
       :handler
       (fn [req]
         (try
           {:status 200
            :body (ptv-core/upsert-ptv-service! db ptv (:identity req) (-> req :parameters :body))}
           (catch clojure.lang.ExceptionInfo e
-            (if-let [ptv-err (ptv-core/parse-ptv-error e)]
-              (do
-                (log/warnf "save-ptv-service failed (org: %s, source-id: %s, service-id: %s): %s"
-                           (-> req :parameters :body :org-id)
-                           (-> req :parameters :body :source-id)
-                           (-> req :parameters :body :service-id)
-                           (pr-str ptv-err))
-                {:status 409
-                 :body ptv-err})
-              (throw e)))))}}]
+            (if-let [resp (service-error-response e)]
+              resp
+              (if-let [ptv-err (ptv-core/parse-ptv-error e)]
+                (do
+                  (log/warnf "save-ptv-service failed (org: %s, source-id: %s, service-id: %s): %s"
+                             (-> req :parameters :body :org-id)
+                             (-> req :parameters :body :source-id)
+                             (-> req :parameters :body :service-id)
+                             (pr-str ptv-err))
+                  {:status 409
+                   :body ptv-err})
+                (throw e))))))}}]
+
+   ["/actions/take-ptv-service-version"
+    ;; A service whose every change made in PTV the user took as it is:
+    ;; nothing to write, PTV's version is recorded as Lipas's
+    ;; (ptv-core/take-ptv-service-version!)
+    {:post
+     {:require-privilege (ptv-org-write-access? db)
+      :parameters {:body [:map {:closed true}
+                          [:org-id :string]
+                          [:service-id :string]
+                          [:expected-modified {:optional true} [:maybe :string]]]}
+      :handler
+      (fn [req]
+        (try
+          {:status 200
+           :body (ptv-core/take-ptv-service-version! db ptv (:identity req) (-> req :parameters :body))}
+          (catch clojure.lang.ExceptionInfo e
+            (if-let [resp (service-error-response e)]
+              resp
+              (if-let [ptv-err (ptv-core/parse-ptv-error e)]
+                {:status 409 :body ptv-err}
+                (throw e))))))}}]
 
    ["/actions/fetch-ptv-services"
     {:post
@@ -448,6 +644,21 @@
       (fn [req]
         {:status 200
          :body (ptv-core/fetch-ptv-services ptv (-> req :parameters :body :org-id))})}}]
+
+   ["/actions/fetch-ptv-unlisted-services"
+    ;; Names for the services the org's sites connect that the org's
+    ;; published services and its locations' connections don't have, those
+    ;; PTV no longer has marked (ptv-core/get-unlisted-services)
+    {:post
+     {:require-privilege (ptv-org-read-access? db)
+      :parameters {:body [:map
+                          [:org-id :string]
+                          [:service-ids [:vector {:max 500} :string]]]}
+      :handler
+      (fn [req]
+        (let [{:keys [org-id service-ids]} (-> req :parameters :body)]
+          {:status 200
+           :body (ptv-core/get-unlisted-services db ptv org-id service-ids)}))}}]
 
    ["/actions/fetch-ptv-service-channels"
     {:post
@@ -467,10 +678,13 @@
                           [:service-channel-id :string]]}
       :handler
       (fn [req]
-        {:status 200
-         :body (ptv-core/fetch-ptv-service-channel ptv
-                                                   (-> req :parameters :body :org-id)
-                                                   (-> req :parameters :body :service-channel-id))})}}]
+        ;; 404 for a location PTV no longer has (archived): the PTV tool
+        ;; has nothing to refresh then, which isn't PTV being unreachable
+        (if-let [channel (ptv-core/fetch-ptv-service-channel ptv
+                                                             (-> req :parameters :body :org-id)
+                                                             (-> req :parameters :body :service-channel-id))]
+          {:status 200 :body channel}
+          {:status 404 :body {:type :service-channel-not-found}}))}}]
 
    ["/actions/check-ptv-service-channel-link"
     {:post
@@ -492,10 +706,30 @@
       :handler
       (fn [req]
         (try
-          {:status 200
-           :body (ptv-core/upsert-ptv-service-location! db ptv search (:identity req) (-> req :parameters :body))}
+          (if-let [unknown (seq (remove ptv-review/site-patch-path?
+                                        (ptv-review/site-patch-paths-of
+                                          (get-in req [:body-params :site-patch]))))]
+            ;; Coercion strips what the closed :site-patch doesn't know;
+            ;; a patch of anything but the site editor's fields is a bug
+            ;; in the caller, said rather than dropped.
+            {:status 400
+             :body {:type :site-patch-path :paths (vec unknown)}}
+            {:status 200
+             :body (ptv-core/upsert-ptv-service-location! db ptv search (:identity req) (-> req :parameters :body))})
           (catch clojure.lang.ExceptionInfo e
             (cond
+              ;; Taking PTV's name for the site without the right to edit it
+              (= :no-permission (:type (ex-data e)))
+              {:status 403
+               :body (ex-data e)}
+
+              ;; Changed in PTV after the user's review, or a change made in
+              ;; PTV that a sync without a review would overwrite: nothing
+              ;; was written
+              (#{:ptv-changed-since-review :ptv-not-reviewed} (:type (ex-data e)))
+              {:status 409
+               :body {:type (:type (ex-data e))}}
+
               ;; A different sports-site already owns this service-location.
               (= :double-link (:type (ex-data e)))
               (do
@@ -504,6 +738,11 @@
                            (pr-str (ex-data e)))
                 {:status 409
                  :body (ex-data e)})
+
+              ;; Refused before PTV: a text PTV would reject (sync-blockers)
+              (:blockers (ex-data e))
+              {:status 409
+               :body (select-keys (ex-data e) [:blockers])}
 
               (ptv-core/parse-ptv-error e)
               (let [ptv-err (ptv-core/parse-ptv-error e)]
@@ -517,15 +756,75 @@
               :else
               (throw e)))))}}]
 
-   ["/actions/save-ptv-meta"
+   ["/actions/fetch-ptv-service-bases"
     {:post
-     {:require-privilege (ptv-meta-write-access? db)
-      :parameters {:body [:map-of :int #'ptv-schema/ptv-meta]}
+     {:require-privilege (ptv-org-read-access? db)
+      :parameters {:body [:map {:closed true} [:org-id :string]]}
+      :handler
+      (fn [req]
+        {:status 200
+         :body (ptv-core/get-ptv-service-bases db (-> req :parameters :body :org-id))})}}]
+
+   ["/actions/get-ptv-awaiting-archive"
+    {:post
+     {:require-privilege (ptv-org-read-access? db)
+      :parameters {:body [:map {:closed true} [:org-id :string]]}
+      :handler
+      (fn [req]
+        {:status 200
+         :body (ptv-core/get-ptv-awaiting-archive db (-> req :parameters :body :org-id))})}}]
+
+   ["/actions/archive-ptv-site"
+    {:post
+     {:require-privilege (ptv-org-write-access? db)
+      :parameters {:body [:map {:closed true}
+                          [:org-id :string]
+                          [:lipas-id #'sports-sites-schema/lipas-id]]}
       :handler
       (fn [req]
         (try
           {:status 200
-           :body (ptv-core/save-ptv-integration-definitions db search (:identity req) (-> req :parameters :body))}
+           :body (ptv-core/archive-ptv-site! db ptv search (:identity req)
+                                             (-> req :parameters :body))}
+          (catch clojure.lang.ExceptionInfo e
+            (cond
+              (#{:not-published :double-link} (:type (ex-data e)))
+              {:status 409 :body (select-keys (ex-data e) [:type :lipas-id :service-channel-id])}
+
+              (ptv-core/parse-ptv-error e)
+              {:status 409 :body (ptv-core/parse-ptv-error e)}
+
+              :else (throw e)))))}}]
+
+   ["/actions/save-ptv-meta"
+    {:post
+     {:require-privilege (ptv-meta-write-access? db)
+      ;; Values are validated against ptv-meta in the handler, NOT here:
+      ;; malli's strip-extra-keys decoder silently DROPS invalid :map-of
+      ;; entries, so [:map-of :int ptv-meta] turned an invalid entry into a
+      ;; no-op (and an all-invalid batch into {}, which the gate then
+      ;; refused as a 403 "no :org-id"). The open, key-less map strips
+      ;; nothing and drops nothing, so the gate sees every :org-id and an
+      ;; entry without one reaches the validation below (nothing is
+      ;; written until every entry has passed it).
+      :parameters {:body [:map-of :int [:map {:closed false}]]}
+      :handler
+      (fn [req]
+        (try
+          (let [body (update-vals (-> req :parameters :body) decode-ptv-meta)
+                invalid (into {}
+                              (keep (fn [[lipas-id ptv-meta]]
+                                      (when-let [e (explain-ptv-meta ptv-meta)]
+                                        [lipas-id (me/humanize e)])))
+                              body)]
+            (if (seq invalid)
+              (do
+                (log/infof "save-ptv-meta rejected, invalid entries: %s" (pr-str invalid))
+                {:status 400
+                 :body {:type "invalid-ptv-meta"
+                        :errors invalid}})
+              {:status 200
+               :body (ptv-core/save-ptv-integration-definitions db search (:identity req) body)}))
           (catch clojure.lang.ExceptionInfo e
             (if (= :double-link (:type (ex-data e)))
               (do
@@ -543,7 +842,7 @@
       :handler
       (fn [req]
         (let [body (-> req :parameters :body)]
-          (if-let [result (ptv-core/save-ptv-audit db search (:identity req) body)]
+          (if-let [result (ptv-core/save-ptv-audit db (:identity req) body)]
             {:status 200 :body result}
             {:status 404 :body {:error "Sports site not found"}})))}}]
 
@@ -583,7 +882,7 @@
       :handler
       (fn [req]
         {:status 200
-         :body (ptv-core/get-ptv-service-docs db (-> req :parameters :body :org-id))})}}]
+         :body (ptv-core/get-ptv-service-audits db (-> req :parameters :body :org-id))})}}]
 
    ["/actions/save-ptv-service-audit"
     {:post

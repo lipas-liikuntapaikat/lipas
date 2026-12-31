@@ -14,6 +14,7 @@
    :disclaimer
    :duration
    :error
+   :feedback
    :general
    :help
    :home-page
@@ -43,8 +44,10 @@
    :map.basemap
    :map.demographics
    :map.import
+   :map.join
    :map.overlay
    :map.resolve-address
+   :map.ruler
    :map.tools
    :map.tools.simplify
    :menu
@@ -60,8 +63,8 @@
    :ptv.audit
    :ptv.audit.status
    :ptv.double-link
-   :ptv.drift
-   :ptv.name-conflict
+   :ptv.preview
+   :ptv.review
    :ptv.service
    :ptv.tools.ai
    :ptv.tools.generate-services
@@ -72,6 +75,7 @@
    :reset-password
    :retkikartta
    :search
+   :service-notices
    :sport
    :sports-site.elevation-profile
    :stats

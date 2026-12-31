@@ -1,12 +1,16 @@
-{:deleting-tooltip "Poistotyökalu valittu",
+{:deleting-polygon-tooltip "Poistotyökalu valittu. Klikkaa aluetta poistaaksesi sen tai reikää täyttääksesi sen.",
+ :deleting-tooltip "Poistotyökalu valittu",
  :download-backup-tooltip "Lataa varmuuskopio",
  :drawing-hole-tooltip "Reikäpiirtotyökalu valittu",
- :drawing-tooltip "Piirtotyökalu valittu",
+ :drawing-tooltip "Piirtotyökalu valittu. Lopeta kaksoisklikkaamalla viimeistä pistettä, Backspace poistaa edellisen pisteen ja Esc keskeyttää.",
  :edit-tool "Muokkaustyökalu",
+ :enter-coordinates "Syötä koordinaatit"
  :importing-tooltip "Tuontityökalu valittu",
+ :restore-backup-error "Virhe"
  :restore-backup-tooltip "Palauta varmuuskopio",
  :route-part-difficulty-tooltip "Reittiosan vaativuus työkalu valittu",
  :itrs-segment-tooltip "ITRS-luokitustyökalu valittu",
+ :joining-tooltip "Yhdistämistyökalu valittu. Klikkaa kartalta kaksi reittiosaa, jotka haluat yhdistää.",
  :selecting "Valintatyökalu valittu",
  :simplify "Yksinkertaista",
  :simplifying "Yksinkertaistutyökalu valittu",

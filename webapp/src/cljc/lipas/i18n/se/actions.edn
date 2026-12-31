@@ -1,9 +1,11 @@
 {:actions "Åtgärder",
- :add "Tillägg "
+ :add "Lägg till"
  :back "Tillbaka",
+ :back-to-top "Tillbaka till början",
  :browse-to-map "Flytta dig till kartan",
  :browse-to-portal "Flytta dig till portalen",
  :cancel "Avbryta",
+ :load-as-file "Ladda ner som fil"
  :show-all "Visa alla",
  :show-less "Visa färre",
  :clear-selections "Ta bort val",
@@ -14,6 +16,7 @@
  :done "Klar"
  :download "Ladda ner",
  :download-excel "Ladda",
+ :drag-to-reorder "Dra för att ändra ordningen",
  :duplicate "Kopiera",
  :edit "Redigera",
  :fill-data "Fyll i informationen",
@@ -39,5 +42,4 @@
  :select-year "Välj år",
  :show-account-menu "Öppna kontomeny",
  :submit "Skicka"
- :undo "Ångra"
- :update-n-sites "Uppdatera {1} sportplatser"}
+ :undo "Ångra"}

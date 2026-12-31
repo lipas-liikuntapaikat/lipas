@@ -1,10 +1,12 @@
 {:add-to-map "Add to map",
+ :drawing-hint "Finish drawing by double-clicking the last point. Backspace removes the previous point and Esc cancels drawing.",
  :intersection "Intersection",
  :bounding-box-filter "Search from map area",
  :calculate-area "Calculate area",
  :calculate-count "Calculate count automatically",
  :calculate-route-length "Calculate route length",
  :confirm-remove "Are you sure you want to delete selected geometry?",
+ :confirm-remove-hole "Are you sure you want to remove the selected hole? The area will be filled there.",
  :delete-vertices-hint
  "Vertices can be deleted by pressing alt-key and clicking.",
  :download-gpx "Download GPX",
@@ -19,9 +21,15 @@
  :modify "You can move the point on the map",
  :modify-linestring "Modify route",
  :modify-polygon "Modify area",
+ :polygon-invalid "Area {1}: {2}",
+ :polygon-kink
+ "The edge of the area crosses itself at the points marked in red. Move the points so that the edge does not cross itself.",
+ :polygon-no-area "The area's points are on one line, so the area has no surface.",
+ :polygon-not-added "The area wasn't added: {1} Please draw it again.",
+ :polygon-too-few-points "An area needs at least three different points.",
  :remove "Remove",
  :remove-linestring "Remove route",
- :remove-polygon "Remove area",
+ :remove-polygon "Remove area or hole",
  :retkikartta-checkbox-reminder
  "Remember to tick \"May be shown in ExcursionMap.fi\" later in sports facility properties.",
  :retkikartta-problems-warning

@@ -26,7 +26,8 @@
       clj->js
       turf-area ;; returns square meters
       (convertArea "meters" "kilometers")
-      (utils/round-safe 2)
+      ;; Many parks are only some thousand square meters (0.001 km²)
+      (utils/round-safe 3)
       read-string))
 
 (defn calculate-area-m2

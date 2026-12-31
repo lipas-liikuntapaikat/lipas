@@ -3,25 +3,16 @@
     [buddy.auth.backends :refer [jws]]
     [buddy.auth.backends.httpbasic :refer [http-basic-backend]]
     [buddy.hashers :as hashers]
-    [environ.core :refer [env]]
+    [lipas.backend.config :as config]
     [lipas.backend.core :as core]
     [lipas.backend.jwt :as jwt]
     [lipas.backend.org :as org]
     [lipas.roles :as roles]))
 
-(defn enrich-org-roles
-  "Project the user's org-derived roles and merge them into the user's roles.
-  Both existing and derived roles are conformed to the same (keyword/set) shape
-  and deduped, so a legacy account org role and its derived twin collapse.
-  Derived roles live only in the resulting token — never persisted."
-  [db user]
-  (update-in user [:permissions :roles]
-             (fn [roles]
-               (->> (org/derive-user-org-roles db (:id user))
-                    (concat roles)
-                    roles/conform-roles
-                    distinct
-                    vec))))
+(def enrich-org-roles
+  "See `lipas.backend.org/enrich-org-roles`. Kept as an alias because this is
+  the name every existing caller uses."
+  org/enrich-org-roles)
 
 (defn active?
   "Whether this account may still hold a session.
@@ -58,7 +49,7 @@
   (http-basic-backend {:authfn (partial basic-auth db)}))
 
 (def token-backend
-  (jws {:secret (env :auth-key)
+  (jws {:secret config/auth-key
         :authfn (fn [token-data]
                   ;; unmarshall the permissions/roles to use keywords and sets
                   (if (:permissions token-data)

@@ -25,3 +25,13 @@
    {:fi "Väärä tieto"
     :se "Fel information"
     :en "Incorrect data"}})
+
+(def out-of-service
+  "Statuses of closed sites, whether they reopen or not."
+  #{"out-of-service-temporarily" "out-of-service-permanently"})
+
+(defn out-of-service-label
+  "The status in words when the site is closed, otherwise nil."
+  [status locale]
+  (when (out-of-service status)
+    (get-in statuses [status locale])))

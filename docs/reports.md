@@ -77,7 +77,7 @@ Broader financial analysis across regions:
 Tracks government subsidies for sports facilities:
 
 - Subsidy amounts by region, type, and year
-- Filtering by issuer (AVI, OKM)
+- Filtering by issuer (LVV, OKM; historical ELY and AVI grants are stored under LVV)
 - Comparison and ranking views
 - Historical data from 2002 onwards
 
@@ -172,7 +172,7 @@ This is primarily useful for developers and data integrators.
 
 LIPAS reports incorporate data from multiple sources:
 
-- **Sports facilities:** Self-reported by facility owners, verified by JYU
+- **Sports facilities:** Self-reported by facility owners, verified by the Finnish Supervisory Agency (LVV)
 - **Financial data:** Statistics Finland (Tilastokeskus)
 - **Population data:** Statistics Finland 250m and 1km grid data
 - **School locations:** Statistics Finland and LIKES research center
@@ -184,4 +184,4 @@ All reports include appropriate source attributions and data quality disclaimers
 
 LIPAS data is licensed under CC BY 4.0 (Creative Commons Attribution 4.0 International). When using LIPAS data in publications or other works, proper attribution is required:
 
-> Sports facilities: Lipas.fi, University of Jyväskylä, [sampling date]
+> Sports facilities: Lipas.fi, Finnish Supervisory Agency, [sampling date]

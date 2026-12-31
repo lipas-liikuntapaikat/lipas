@@ -19,4 +19,8 @@
  :session-expired
  "Istuntosi on päättynyt. Kirjaudu sisään uudelleen.",
  :username "Sähköposti / käyttäjätunnus",
- :username-example "paavo.paivittaja@kunta.fi"}
+ :username-example "paavo.paivittaja@kunta.fi",
+ :logout-without-saving "Kirjaudu ulos tallentamatta",
+ :relogin-message "Kirjaudu sisään uudelleen, niin voit jatkaa. Mahdolliset tallentamattomat muutoksesi säilyvät.",
+ :relogin-other-tab "Kun olet kirjautunut linkillä, voit jatkaa tässä välilehdessä.",
+ :session-expired-title "Istuntosi on päättynyt"}

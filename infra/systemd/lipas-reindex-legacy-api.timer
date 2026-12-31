@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly rebuild of the legacy API's search index
+
+[Timer]
+OnCalendar=*-*-* 00:30:00
+Unit=lipas-job@reindex-legacy-api.service
+
+[Install]
+WantedBy=timers.target

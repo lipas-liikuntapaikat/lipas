@@ -3,8 +3,6 @@
             [lipas.ui.utils :as utils]
             [re-frame.core :as rf]))
 
-(def logout-event [:lipas.ui.login.events/logout])
-
 (def check-token
   (rf/->interceptor
     :id      ::check-token
@@ -13,7 +11,12 @@
                                       :token
                                       utils/jwt-expired?)]
                  (if expired?
+                   ;; Stop the event (the rest of the chain, the handler
+                   ;; included): the session is renewed first, which makes
+                   ;; the event again, or it ends.
                    (-> context
-                       (assoc :queue []) ;; Delete any further actions in chain
-                       (assoc-in [:effects :dispatch] logout-event))
+                       (assoc :queue [])
+                       (assoc-in [:effects :dispatch]
+                                 [:lipas.ui.login.events/session-expired
+                                  (rf/get-coeffect context :event)]))
                    context)))))

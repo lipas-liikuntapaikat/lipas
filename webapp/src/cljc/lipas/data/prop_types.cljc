@@ -49,7 +49,7 @@
      {:label {:fi "Lasikuitu", :se "Glasfiber", :en "Fiberglass"}},
      "brick-crush"
      {:label
-      {:fi "Tiilimurska", :se "Tergel småbitar", :en "Brick crush"}},
+      {:fi "Tiilimurska", :se "Tegelkross", :en "Brick crush"}},
      "water" {:label {:fi "Vesi", :se "Vatten", :en "Water"}},
      "concrete" {:label {:fi "Betoni", :se "Betong", :en "Concrete"}},
      "textile" {:label {:fi "Tekstiili", :se "Textil", :en "Textile"}},
@@ -57,7 +57,7 @@
      "ceramic"
      {:label {:fi "Keraaminen", :se "Keramisk", :en "Ceramic"}},
      "rock-dust"
-     {:label {:fi "Kivituhka", :se "Sten småbitar", :en "Rock dust"}},
+     {:label {:fi "Kivituhka", :se "Stenmjöl", :en "Rock dust"}},
      "deinked-pulp"
      {:label
       {:fi "Siistausmassa",
@@ -67,8 +67,11 @@
      "stone" {:label {:fi "Kivi", :en "Stone", :se "Sten"}},
      "metal" {:label {:fi "Metalli", :en "Metal", :se "Metall"}},
      "soil"
-     {:label {:fi "Maa/luonnonmukainen", :se "Jordet", :en "Soil"}},
-     "woodchips" {:label {:fi "Hake", :se "Fils", :en "Woodchips"}},
+     {:label
+      {:fi "Maa/luonnonmukainen",
+       :se "Jord/naturligt underlag",
+       :en "Soil"}},
+     "woodchips" {:label {:fi "Hake", :se "Flis", :en "Woodchips"}},
      "grass" {:label {:fi "Nurmi", :se "Gräs", :en "Grass"}},
      "synthetic"
      {:label
@@ -77,16 +80,16 @@
        :en "Plastic/synthetic"}},
      "sand" {:label {:fi "Hiekka", :se "Sand", :en "Sand"}},
      "artificial-turf"
-     {:label {:fi "Tekonurmi", :se "Konstgräs", :en "Turf"}},
-     "wood" {:label {:fi "Puu", :se "Träd", :en "Wood"}},
+     {:label {:fi "Tekonurmi", :se "Konstgräs", :en "Artificial turf"}},
+     "wood" {:label {:fi "Puu", :se "Trä", :en "Wood"}},
      "sawdust"
-     {:label {:fi "Sahanpuru", :se "Sågspan", :en "Sawdust"}},
+     {:label {:fi "Sahanpuru", :se "Sågspån", :en "Sawdust"}},
      "sand-infilled-artificial-turf"
      {:label
       {:fi "Hiekkatekonurmi",
        :se "Konstgräs med sand",
        :en "Sand infilled artificial turf"}},
-     "resin" {:label {:fi "Massa", :se "Kåda", :en "Resin"}}},
+     "resin" {:label {:fi "Massa", :se "Konstharts", :en "Resin"}}},
     :description
     {:fi
      "Liikunta-alueiden pääasiallinen pintamateriaali - tarkempi kuvaus liikuntapaikan eri tilojen pintamateriaalista voidaan antaa pintamateriaalin lisätietokentässä",
@@ -135,7 +138,7 @@
     :data-type "numeric",
     :status "active",
     :description
-    {:fi "Väylien lukumäärä", :se "Antalet ranger", :en ""}},
+    {:fi "Väylien lukumäärä", :se "Antalet fairways", :en "Number of fairways"}},
    :skijump-hill-type
    {:name
     {:fi "Hyppyrimäen tyyppi",
@@ -261,7 +264,8 @@
      "Liikuntapaikka on vapaasti käytettävissä ilman vuorovarausta tai pääsymaksua",
      :se
      "Motionsplatsen är fri att användas utan tidsbokning eller entréavgift",
-     :en ""}},
+     :en
+     "The sports facility can be used freely without booking a time slot or paying an entrance fee"}},
    :pier?
    {:name {:fi "Laituri", :se "Brygga", :en "Pier"},
     :data-type "boolean",
@@ -331,7 +335,7 @@
      "Valitse voimistelulaji, johon tila on pääasiassa tarkoitettu.",
      :se
      "Välj den gymnastikgren som lokalen huvudsakligen är avsedd för.",
-     :en ""}},
+     :en "Select the gymnastics discipline the space is mainly intended for."}},
    :may-be-shown-in-excursion-map-fi?
    {:name
     {:fi "Saa julkaista Retkikartta.fi-palvelussa",
@@ -343,7 +347,7 @@
     {:fi "Kohteen tiedot saa julkaista Retkikartta.fi-palvelussa",
      :se
      "Information om motionsstället får publiceras i Retkikartta.fi",
-     :en ""}},
+     :en "The site's information may be published on Excursionmap.fi"}},
    :sprint-lanes-count
    {:name
     {:fi "Etusuorien lkm",
@@ -353,8 +357,8 @@
     :status "active",
     :description
     {:fi "Etusuorien lukumäärä",
-     :se "Antalet raksträckor (framför läkataren)",
-     :en ""}},
+     :se "Antalet raksträckor (framför läktaren)",
+     :en "Number of sprint lanes"}},
    :javelin-throw-places-count
    {:name
     {:fi "Keihäänheittopaikat lkm",
@@ -365,7 +369,7 @@
     :description
     {:fi "Keihäänheittopaikkojen lukumäärä",
      :se "Antalet spjutkastningsplatser",
-     :en ""}},
+     :en "Number of javelin throw places"}},
    :active-space-width-m
    {:name
     {:fi "Liikuntakäytössä olevan tilan leveys m",
@@ -374,7 +378,9 @@
     :data-type "numeric",
     :status "active",
     :description
-    {:fi "Liikuntakäytössä olevan tilan leveys (m)", :se "", :en ""}},
+    {:fi "Liikuntakäytössä olevan tilan leveys (m)",
+     :se "Bredd på utrymmet som används för idrott (m)",
+     :en "Width of the space used for sports (m)"}},
    :tennis-courts-count
    {:name
     {:fi "Tenniskentät lkm",
@@ -393,7 +399,7 @@
     :description
     {:fi "Suksihuoltopiste löytyy",
      :se "Det finns en skidservicepunkt",
-     :en ""}},
+     :en "There is a ski service point"}},
    :field-1-length-m
    {:name
     {:fi "1. kentän pituus m",
@@ -452,7 +458,7 @@
     :description
     {:fi "Onko kyseessä melontaseuran tila",
      :se "Tillhör lokalen en paddlingsförening",
-     :en ""}},
+     :en "Is the facility a canoeing club's premises"}},
    :total-billiard-tables-count
    {:name
     {:fi "Biljardipöydät yhteensä lkm",
@@ -747,7 +753,7 @@
     :description
     {:fi "Reitin leveys metreinä",
      :se "Banans bredd i meter",
-     :en ""}},
+     :en "Width of the route in meters"}},
    :rapid-canoeing-centre?
    {:name
     {:fi "Koskimelontakeskus",
@@ -925,7 +931,7 @@
     :description
     {:fi "1. altaan/pääaltaan leveys metreinä",
      :se "Första/huvudbassängens bredd i meter",
-     :en ""}},
+     :en "Width of the first/main pool in meters"}},
    :pool-min-depth-m
    {:name
     {:fi "1. altaan syvyys min m",
@@ -1062,7 +1068,7 @@
     :description
     {:fi "Keilaratojen lukumäärä",
      :se "Antalet bowlingbanor",
-     :en ""}},
+     :en "Number of bowling lanes"}},
    :air-gun-shooting?
    {:name
     {:fi "Ilma-aseammunta",
@@ -1148,7 +1154,9 @@
     :data-type "boolean",
     :status "active",
     :description
-    {:fi "Onko pukukoppeja", :se "Finns det omklädningsrum", :en ""}},
+    {:fi "Onko pukukoppeja",
+     :se "Finns det omklädningsrum",
+     :en "Are there changing rooms"}},
    :pistol-shooting?
    {:name
     {:fi "Pistooliammunta", :se "Pistolskytte", :en "Pistol shooting"},
@@ -1359,7 +1367,7 @@
     :description
     {:fi "Painimattojen lukumäärä",
      :se "Antal brottarmattor",
-     :en ""}},
+     :en "Number of wrestling mats"}},
    :lighting-info
    {:name
     {:fi "Valaistuksen lisätieto",
@@ -1528,7 +1536,9 @@
     :data-type "numeric",
     :status "active",
     :description
-    {:fi "Liikuntakäytössä olevan tilan pituus (m)", :se "", :en ""}},
+    {:fi "Liikuntakäytössä olevan tilan pituus (m)",
+     :se "Längd på utrymmet som används för idrott (m)",
+     :en "Length of the space used for sports (m)"}},
    :longjump-places-count
    {:name
     {:fi "Pituus- ja kolmiloikkapaikat lkm",
@@ -1670,7 +1680,7 @@
     :description
     {:fi "Onko kaukaloissa ringeten rajamerkinnät?",
      :se "Finns det linjemarkeringar för ringette i rinkarna?",
-     :en ""}},
+     :en "Do the rinks have ringette boundary markings?"}},
    :boxing-rings-count
    {:name
     {:fi "Nyrkkeilykehät lkm",
@@ -1701,7 +1711,7 @@
     :description
     {:fi "Toimiiko kohteessa ohjelmapalveluyritys.",
      :se "Verkar ett aktivitetsföretag på platsen.",
-     :en ""}},
+     :en "Does an activity service company operate at the site."}},
    :field-1-flexible-rink?
    {:name
     {:fi "1. kenttä: onko joustokaukalo?",
@@ -1778,7 +1788,9 @@
     :data-type "numeric",
     :status "active",
     :description
-    {:fi "Hyppyrien lukumäärä", :se "Antalet hoppbackar", :en ""}},
+    {:fi "Hyppyrien lukumäärä",
+     :se "Antalet hoppbackar",
+     :en "Number of jumps"}},
    :table-tennis-count
    {:name
     {:fi "Pöytätennispöytien lkm",
@@ -1889,7 +1901,7 @@
     :description
     {:fi "Liikuntapaikka on käytössä myös talvisin",
      :se "Motionsplatsen är i bruk under vintern",
-     :en ""}},
+     :en "The sports facility is also in use in winter"}},
    :ligthing?
    {:name {:fi "Valaistus", :se "Belysning", :en "Lighting"},
     :data-type "boolean",
@@ -2019,7 +2031,9 @@
     :data-type "numeric",
     :status "active",
     :description
-    {:fi "Venepaikkojen lukumäärä", :se "Antalet båtplatser", :en ""}},
+    {:fi "Venepaikkojen lukumäärä",
+     :se "Antalet båtplatser",
+     :en "Number of boat places"}},
    :pool-temperature-c
    {:name
     {:fi "1. altaan lämpö c",

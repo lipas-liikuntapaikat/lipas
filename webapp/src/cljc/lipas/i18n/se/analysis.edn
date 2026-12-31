@@ -77,7 +77,19 @@
  :high-school "Gymnasium",
  :download-categories "Ladda ner kategorier",
  :travel-time "Restid",
- :results "Resultat"
+ :results "Resultat",
+ :by-areas "Per område",
+ :by-grid "Per ruta",
+ :graphs "Diagram",
+ :no-analyses-done "Inga analyser har gjorts",
+ :select-areas "Välj områden",
+ :analyze-more-targets
+ "Analysera fler objekt genom att klicka på en idrottsplats på kartan",
+ :area "Område",
+ :area-not-analyzed "Ingen analys har gjorts",
+ :select-area-help "Klicka på området med musen eller välj området i tabellen.",
+ :statistics-center-notice "Statistikcentralen befolkningsstruktur 2024",
+ :total "Totalt"
 
  ;; Heatmap specific translations
  :heatmap-dimension "Dimension"
@@ -117,6 +129,7 @@
  :heatmap-gradient-warm "Varm (Gul till Röd)"
  :heatmap-gradient-grayscale "Gråskala"
  :heatmap-filters "Filter"
+ :heatmap-load-failed "Det gick inte att läsa in täthetskartan."
 
  ;; Heatmap popup translations
  :heatmap-popup-facility-singular "idrottsplats"

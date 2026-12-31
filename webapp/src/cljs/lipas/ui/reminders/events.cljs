@@ -1,7 +1,7 @@
 (ns lipas.ui.reminders.events
   (:require [ajax.core :as ajax]
-            [clojure.string :as str]
             [lipas.ui.db :as db]
+            [lipas.ui.utils :as utils]
             [re-frame.core :as rf]))
 
 (rf/reg-event-db ::toggle-dialog
@@ -33,9 +33,10 @@
       (assoc-in db [:reminders :form :event-date] (str date "T" time)))))
 
 (rf/reg-event-fx ::select-option
-  (fn [_ [_ event-date]]
-    (let [date (-> event-date (str/split "T") first)]
-      {:dispatch [::set-date date]})))
+  ;; Counted from the moment of the click: the app may have been open for
+  ;; days.
+  (fn [_ [_ days]]
+    {:dispatch [::set-date (utils/days-from-today days)]}))
 
 (rf/reg-event-fx ::add
   (fn [_ [_ message]]
