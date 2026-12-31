@@ -42,13 +42,14 @@
     (.on delete "select"
          (fn [^js e]
            (let [selected (.-selected e)]
+             ;; A feature left selected couldn't be clicked again after
+             ;; canceling the confirmation.
+             (.clear (.getFeatures delete))
              (when (not-empty selected)
                (==> [:lipas.ui.map.events/confirm-remove-segment
                      (fn []
                        (doseq [f selected]
                          (.removeFeature source f))
-                       (doto (.getFeatures delete)
-                         (.clear))
                        (on-delete (map-utils/->geoJSON-clj (.getFeatures source))))])))))
     (-> map-ctx
         map-utils/enable-edits-hover!
@@ -112,10 +113,16 @@
     (-> map-ctx
         #_(map-utils/enable-edits-hover!))))
 
+(def ^:private same-spot-px
+  "Clicks this close to each other, in pixels, are on the same spot."
+  5)
+
 (defn start-drawing-hole!
   [{:keys [^js lmap layers] :as map-ctx} on-modifyend]
   (let [^js layer (-> layers :overlays :edits)
-        draw-hole (DrawHole. #js {:layers #js [layer]})
+        draw-hole (DrawHole. #js {:layers #js [layer]
+                                   ;; as in start-drawing!
+                                  :snapTolerance same-spot-px})
         source (.getSource layer)]
     (.addInteraction lmap draw-hole)
     (.on draw-hole "drawend"
@@ -191,10 +198,6 @@
 (def ^:private finishable-points
   "Distinct points a feature needs before a double-click may finish it."
   {"Polygon" 3 "LineString" 2})
-
-(def ^:private same-spot-px
-  "Clicks this close to each other, in pixels, are on the same spot."
-  5)
 
 (defn- on-spot? [^js lmap ^js px coord]
   (let [^js p (.getPixelFromCoordinate lmap (clj->js coord))]
@@ -273,7 +276,10 @@
         source (.getSource layer)
         ;; No :source, so that Draw doesn't add what it draws: drawend
         ;; decides, and leaves out broken polygons.
-        draw (Draw. #js {:snapTolerance 0
+        ;; A click this close to the last point (or a polygon's first one)
+        ;; finishes the feature. 0 would mean OpenLayers' default, 12 px,
+        ;; which ended drawings when points were placed close to each other.
+        draw (Draw. #js {:snapTolerance same-spot-px
                          :type geom-type})
         sketch (atom nil)
         on-key (drawing-keys draw)
@@ -351,6 +357,17 @@
 
     map-ctx))
 
+(defn set-view-only-edit-mode!
+  [{:keys [layers] :as map-ctx} {:keys [geoms]}]
+  (let [^js layer (-> layers :overlays :edits)
+        source (.getSource layer)
+        _ (.clear source)
+        features (-> geoms clj->js map-utils/->ol-features)]
+
+    (.addFeatures source features)
+
+    map-ctx))
+
 ;; Adding new feature collection ;;
 
 (defn set-adding-mode!
@@ -370,6 +387,10 @@
                      (nil? old-sm) (map-utils/fit-to-fcoll! geoms))
                    (start-editing! geoms on-modify))
       :deleting (enable-delete! map-ctx on-modify)
+      ;; Undoing a hole comes back to this mode: draw the geoms anew
+      :drawing-hole (-> map-ctx
+                        (set-view-only-edit-mode! mode)
+                        (start-drawing-hole! on-modify))
       :splitting (enable-splitting! map-ctx geoms on-modify)
       :simplifying (simplify-edits! map-ctx mode)
       :undo (or (==> [::events/undo-done "new" undo-geoms]) map-ctx)
@@ -411,17 +432,6 @@
 
     (.addFeatures source features)
     (==> [::events/undo-done lipas-id undo-geoms])
-    map-ctx))
-
-(defn set-view-only-edit-mode!
-  [{:keys [layers] :as map-ctx} {:keys [geoms]}]
-  (let [^js layer (-> layers :overlays :edits)
-        source (.getSource layer)
-        _ (.clear source)
-        features (-> geoms clj->js map-utils/->ol-features)]
-
-    (.addFeatures source features)
-
     map-ctx))
 
 (defn set-travel-direction-edit-mode!

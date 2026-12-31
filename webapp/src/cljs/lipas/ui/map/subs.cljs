@@ -436,7 +436,10 @@
      :types-props            types-props
      :geom-type              (:geometry-type type)
      :save-in-progress?      save-in-progress?
-     :problems?              (-> mode :problems :data :features seq)
+     :problems?              (and (= "LineString" (:geometry-type type))
+                                  (-> mode :problems :data :features seq))
+     :self-crossing?         (and (= "Polygon" (:geometry-type type))
+                                  (-> mode :problems :data :features seq))
      :portal                 (case (:type-code type)
                                (3110 3130) "uimahallit"
                                (2510 2520) "jaahallit"
@@ -487,7 +490,10 @@
        :size-categories size-categories
        :zoomed?         zoomed?
        :geom            geom
-       :problems?       (-> mode :problems :data :features seq)
+       :problems?       (and (= "LineString" (:geometry-type type))
+                             (-> mode :problems :data :features seq))
+       :self-crossing?  (and (= "Polygon" (:geometry-type type))
+                             (-> mode :problems :data :features seq))
        :sub-mode        sub-mode
        :active-step     (cond
                           (= :finished sub-mode) 2

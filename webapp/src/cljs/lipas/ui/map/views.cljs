@@ -956,6 +956,11 @@
        ^{:key (:index p)}
        [:div (geometry-problem-message tr p)])]))
 
+(defn- self-crossing-alert
+  "Only a warning: such areas have been saved before."
+  [tr]
+  [:> Alert {:severity "warning"} (tr :map/polygon-kink)])
+
 (defn sports-site-view
   [{:keys [tr site-data width]}]
   (let [display-data (:display-data site-data)
@@ -994,7 +999,7 @@
 
         ;; FIXME: Bad pattern to combine n subs into one
         {:keys [types admins owners editing? edits-valid?
-                problems? editing-allowed? delete-dialog-open?
+                problems? self-crossing? editing-allowed? delete-dialog-open?
                 can-publish? logged-in? size-categories sub-mode
                 geom-type save-in-progress? undo redo
                 more-tools-menu-anchor dead? selected-tab]}
@@ -1113,6 +1118,9 @@
       (when (seq geometry-problems)
         [:> Grid {:item true :xs 12}
          [geometry-problems-alert tr geometry-problems]])
+      (when (and editing? self-crossing?)
+        [:> Grid {:item true :xs 12}
+         [self-crossing-alert tr]])
 
       ;; Tabs
       [:> Grid {:item true :xs 12}
@@ -1604,7 +1612,7 @@
     (let [locale (tr)
 
           {:keys [type data is-planning? save-enabled? admins owners
-                  problems? size-categories zoomed? geom active-step
+                  problems? self-crossing? size-categories zoomed? geom active-step
                   sub-mode undo redo
                   selected-tab geom-problems]} (<== [::subs/add-sports-site-view])
 
@@ -1857,6 +1865,22 @@
                       :color "gray1"}
                      [:> Eraser]]]]])
 
+               ;; Draw hole
+               (when (#{"Polygon"} geom-type)
+                 [:> Grid {:item true}
+                  [:> Tooltip {:title (tr :map/draw-hole)}
+                   [:span
+                    [:> Button
+                     {:on-click #(if (= sub-mode :drawing-hole)
+                                   (==> [::events/stop-drawing-hole geom-type])
+                                   (==> [::events/start-drawing-hole geom-type]))
+                      :disabled (-> geom :features empty?)
+                      :style (when (= sub-mode :drawing-hole)
+                               {:outline (str "2px solid " mui/secondary)})
+                      :variant "contained"
+                      :color "gray1"}
+                     [:> Icon "vignette"]]]]])
+
                ;; Split
                (when (#{"LineString"} geom-type)
                  [:> Grid {:item true}
@@ -1900,6 +1924,9 @@
                (when (seq geom-problems)
                  [:> Grid {:item true :xs 12}
                   [geometry-problems-alert tr geom-problems]])
+               (when self-crossing?
+                 [:> Grid {:item true :xs 12}
+                  [self-crossing-alert tr]])
 
                ;; Done button and undo / redo
                [:> Grid {:item true :xs 12}

@@ -221,6 +221,20 @@
                                        :geom-type geom-type
                                        :sub-mode :editing}))))
 
+(rf/reg-event-db ::start-drawing-hole
+  (fn [db [_ geom-type]]
+    (-> db
+        (update-in [:map :mode] merge {:name :adding
+                                       :geom-type geom-type
+                                       :sub-mode :drawing-hole}))))
+
+(rf/reg-event-db ::stop-drawing-hole
+  (fn [db [_ geom-type]]
+    (-> db
+        (update-in [:map :mode] merge {:name :adding
+                                       :geom-type geom-type
+                                       :sub-mode :editing}))))
+
 (rf/reg-event-db ::start-splitting-geom
   (fn [db [_ geom-type]]
     (-> db
@@ -710,9 +724,19 @@
 
 ;; Import geoms ;;
 
+(defn- clear-import-candidates
+  "Forgets the imported file and what was selected from it."
+  [db]
+  (update-in db [:map :import] merge {:data nil
+                                      :batch-id nil
+                                      :error nil
+                                      :selected-items #{}}))
+
 (rf/reg-event-db ::toggle-import-dialog
   (fn [db _]
-    (update-in db [:map :import :dialog-open?] not)))
+    (-> db
+        clear-import-candidates
+        (update-in [:map :import :dialog-open?] not))))
 
 (rf/reg-event-db ::select-import-file-encoding
   (fn [db [_ encoding]]
@@ -766,10 +790,7 @@
                         [:lipas.ui.events/set-active-notification
                          {:message (tr :map.import/unknown-format ext)
                           :success? false}])]}
-        {:db (-> db
-                 (assoc-in [:map :import :data] nil)
-                 (assoc-in [:map :import :batch-id] nil)
-                 (assoc-in [:map :import :error] nil))}))))
+        {:db (clear-import-candidates db)}))))
 
 (rf/reg-event-db ::select-import-items
   (fn [db [_ ids]]
@@ -793,8 +814,7 @@
       {:db (-> db
                (assoc-in [:map :mode :geoms] fcoll)
                (assoc-in [:map :mode :sub-mode] :importing))
-       :dispatch-n [[::toggle-import-dialog]
-                    [::select-import-items #{}]]})))
+       :dispatch-n [[::toggle-import-dialog]]})))
 
 (rf/reg-event-fx ::import-selected-geoms-to-new
   (fn [{:keys [db]} _]
@@ -805,8 +825,7 @@
                    :features (into [] (->> data vals (map #(dissoc % :properties))))})]
       {:db (assoc-in db [:map :mode :geoms] fcoll)
        :dispatch-n [[::new-geom-drawn fcoll]
-                    [::toggle-import-dialog]
-                    [::select-import-items #{}]]})))
+                    [::toggle-import-dialog]]})))
 
 (defn- add-gpx-props [{:keys [locale types cities site]} feature]
   (let [city-code (-> site :location :city :city-code)
@@ -929,10 +948,13 @@
   (fn [db _]
     (assoc-in db [:map :mode :address] nil)))
 
-(defn- problems->fcoll [tr {:keys [intersections kinks]}]
+(defn- problems->fcoll [tr {:keys [intersections kinks geom-type]}]
   (let [kfs (-> kinks
                 :features
-                (->> (map #(assoc-in % [:properties :name] (tr :map/kink))))
+                (->> (map #(assoc-in % [:properties :name]
+                                     (tr (if (= "Polygon" geom-type)
+                                           :map/polygon-kink
+                                           :map/kink)))))
                 not-empty)
         ifs (-> intersections
                 :features
