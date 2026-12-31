@@ -562,6 +562,38 @@
                           (:type error) (:reason error)))
              (frequencies (map :result items)))))))))
 
+(defn bulk!
+  "Sends bulk `operations` (action and document maps, as Elasticsearch takes
+  them) in one request and waits for the answer. Returns the set of ids that
+  Elasticsearch refused, after logging why: it judges documents one by one (an
+  invalid geo_shape, say) and still answers 200. Throws if the whole request
+  fails."
+  [client operations]
+  (if (empty? operations)
+    #{}
+    (let [resp (es/request client {:method  :post
+                                   :url     "/_bulk"
+                                   :headers {"Content-Type" "application/x-ndjson"}
+                                   :body    (es/chunks->body operations)})
+          ;; Ids come back as strings, in the order of the operations
+          ids (keep #(some-> (or (:index %) (:delete %)) :_id) operations)]
+      (into #{}
+            (keep (fn [[id item]]
+                    (let [{:keys [_index error]} (second (first item))]
+                      (when error
+                        (log/error "Elasticsearch rejected document" id "in" _index "-"
+                                   (:type error) (:reason error) (:reason (:caused_by error)))
+                        id))))
+            (map vector ids (-> resp :body :items))))))
+
+(defn count-documents
+  "How many documents `index` holds, those just indexed included."
+  [client index]
+  (es/request client {:method :post :url (es-utils/url [index :_refresh])})
+  (-> (es/request client {:method :get :url (es-utils/url [index :_count])})
+      :body
+      :count))
+
 (defn bulk-index-sync!
   ([client data]
    (let [{:keys [input-ch output-ch]}

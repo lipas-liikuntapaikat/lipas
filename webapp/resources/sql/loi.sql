@@ -61,3 +61,10 @@ FROM public.loi
 WHERE id = :id ::uuid
   AND event_date > :event_date ::timestamptz
 ORDER BY event_date ASC, created_at DESC
+
+-- :name get-current-loi-revisions
+-- :command :query
+-- :result :many
+-- :doc What tells the current revision of each loi from its others
+SELECT id, event_date, created_at
+FROM loi_current

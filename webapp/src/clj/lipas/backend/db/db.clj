@@ -442,6 +442,23 @@
   (->> (loi/get-latest-by-ids db {:ids (map utils/->uuid ids)})
        (map loi/unmarshall)))
 
+(defn- loi-revision [row]
+  ((juxt :event_date :created_at) row))
+
+(defn get-current-loi-revisions
+  "LOI id -> what tells its current revision from the others."
+  [db]
+  (into {} (map (juxt (comp str :id) loi-revision))
+        (loi/get-current-loi-revisions db)))
+
+(defn get-lois-with-revisions
+  "[id revision loi] of the LOIs `ids` as they are now. For the revision, see
+  `get-current-loi-revisions`."
+  [db ids]
+  (when (seq ids)
+    (->> (loi/get-latest-by-ids db {:ids (map utils/->uuid ids)})
+         (map (juxt (comp str :id) loi-revision loi/unmarshall)))))
+
 (defn- rebase-loi-onto-closure!
   "LOI twin of `rebase-onto-closure!`: appends a closed copy of each LOI
   revision dated after the backdated `closure`, one per event_date."
@@ -502,6 +519,28 @@
      :event-date (str (:event_date row))
      :status     (:status row)
      :body       (versioned-data/unmarshall row)}))
+
+(defn get-current-revisions
+  "lipas-id -> the row id of its current revision, for the sites of
+  `type-codes`."
+  [db type-codes]
+  (let [type-code? (set type-codes)]
+    (into {}
+          (comp (filter (comp type-code? :type_code))
+                (map (juxt :lipas_id :id)))
+          (sports-site/get-current-revisions db))))
+
+(defn get-sports-site-revisions
+  "[lipas-id revision-id site] of the revisions with the given row ids."
+  [db revision-ids]
+  (when (seq revision-ids)
+    (->> (sports-site/get-revisions-by-ids db {:ids revision-ids})
+         (map (juxt :lipas_id :id sports-site/unmarshall)))))
+
+(defn get-open-writers
+  "The open transactions that have written to `table`, as a set."
+  [db table]
+  (into #{} (map :virtualtransaction) (sports-site/get-open-writers db {:table table})))
 
 ;; DB connection pooling ;;
 
