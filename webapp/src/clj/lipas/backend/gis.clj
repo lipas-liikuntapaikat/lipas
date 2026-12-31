@@ -163,6 +163,29 @@
   ^Geometry [fcoll]
   (transform-geom (->jts-geom fcoll) srid tm35fin-srid))
 
+(defn total-size
+  "Total area of the polygons (:area-m2) and total length of the lines
+  (:length-m) in a WGS84 FeatureCollection, as whole numbers. A key is
+  missing when there's nothing to measure."
+  [fcoll]
+  (reduce (fn [res {:keys [geometry]}]
+            (let [[k measure] (case (:type geometry)
+                                ("Polygon" "MultiPolygon")
+                                [:area-m2 #(.getArea ^Geometry %)]
+                                ("LineString" "MultiLineString")
+                                [:length-m #(.getLength ^Geometry %)]
+                                nil)
+                  size (when k
+                         (-> (geom-map->jts geometry)
+                             (transform-geom srid tm35fin-srid)
+                             measure
+                             Math/round))]
+              (if (and size (pos? size))
+                (update res k (fnil + 0) size)
+                res)))
+          {}
+          (:features fcoll)))
+
 (defn tm35fin-point
   "JTS point from TM35FIN [easting northing]."
   [[e n]]
@@ -680,78 +703,49 @@
       (linestring->jts (:coordinates geometry))
       (throw (Exception. (str "Feature geometry is not a LineString, found: " type))))))
 
-(defn create-feature-index-map
-  "Create a map of features with their indices and JTS geometries"
-  [features]
-  (into {} (keep-indexed
-             (fn [idx feature]
-               [idx {:feature feature
-                     :jts-geom (extract-linestring-from-feature feature)}])
-             features)))
+(defn- line-key
+  "Tells whether lines are the same, whichever way they are drawn (LineSequencer
+  turns some around). Their ends aren't enough: two parts of a route may be
+  different ways between the same places."
+  [jts-line]
+  (let [coords (mapv (fn [^Coordinate c] [(.getX c) (.getY c)]) (.getCoordinates ^Geometry jts-line))]
+    (set [coords (rseq coords)])))
 
-(defn find-matching-feature-index
-  "Find the index of a feature that matches the given geometry"
-  [seq-geom feature-map]
-  (let [seq-coords (for [i (range (.getNumPoints seq-geom))]
-                     (.getCoordinateN seq-geom i))
-        start-coord (first seq-coords)
-        end-coord (last seq-coords)]
-
-    ;; Find a feature with matching start and end coordinates
-    (first
-      (for [[idx {:keys [jts-geom]}] feature-map
-            :let [feat-coords (for [i (range (.getNumPoints jts-geom))]
-                                (.getCoordinateN jts-geom i))
-                  feat-start (first feat-coords)
-                  feat-end (last feat-coords)]
-            :when (or
-                  ;; Match in same direction
-                    (and (.equals2D start-coord feat-start)
-                         (.equals2D end-coord feat-end))
-                  ;; Match in reverse direction
-                    (and (.equals2D start-coord feat-end)
-                         (.equals2D end-coord feat-start)))]
-        idx))))
+(defn- in-order-of
+  "`features`, whose JTS lines are `jts-lines`, in the order of `sequenced`, the
+  same lines put in order. Nil if the lines aren't the same."
+  [features jts-lines sequenced]
+  (loop [ordered []
+         ;; Each feature is used once, also when several have the same line
+         unused (update-vals (group-by first (map (fn [line feature] [(line-key line) feature]) jts-lines features))
+                             #(map second %))
+         [line & lines] sequenced]
+    (if line
+      (let [k (line-key line)]
+        (when-let [[feature & others] (seq (get unused k))]
+          (recur (conj ordered feature) (assoc unused k others) lines)))
+      (when (= (count ordered) (count features))
+        ordered))))
 
 (defn sequence-features
-  "Sequence LineString features using JTS LineSequencer"
+  "Puts LineString features in order with JTS LineSequencer. When they can't be
+  put in order, returns them as they are: a part must never be left out."
   [feature-collection]
   (let [features (:features feature-collection)]
-    ;; Handle empty collections
     (if (empty? features)
       feature-collection
       (try
-        ;; Create mapping of indices to features and geometries
-        (let [feature-map (create-feature-index-map features)
-
-              ;; Create LineSequencer
+        (let [jts-lines (mapv extract-linestring-from-feature features)
               sequencer (LineSequencer.)
-
-              ;; Add all geometries to the sequencer
-              _ (doseq [[_ {:keys [jts-geom]}] feature-map]
-                  (.add sequencer jts-geom))
-
-              ;; Check if sequenceable
-              sequenceable? (.isSequenceable sequencer)
-
-              ;; Get the ordered features
-              ordered-features (if sequenceable?
-                                 (let [;; Get the sequenced linestrings
-                                       sequenced (.getSequencedLineStrings sequencer)
-
-                                       ;; Find matching features for each geometry in the sequence
-                                       ordered-indices (for [i (range (.getNumGeometries sequenced))]
-                                                         (let [seq-geom (.getGeometryN sequenced i)]
-                                                           (find-matching-feature-index seq-geom feature-map)))]
-
-                                   ;; Get features in the new order, filtering out any nil indices
-                                   (mapv #(nth features %) (filter some? ordered-indices)))
-
-                                 ;; If not sequenceable, return original features
-                                 features)]
-
-          ;; Return the feature collection with ordered features
-          (assoc feature-collection :features ordered-features))
+              _ (doseq [line jts-lines]
+                  (.add sequencer ^Geometry line))
+              ordered (when (.isSequenceable sequencer)
+                        (let [^Geometry sequenced (.getSequencedLineStrings sequencer)]
+                          (in-order-of features
+                                       jts-lines
+                                       (map #(.getGeometryN sequenced %)
+                                            (range (.getNumGeometries sequenced))))))]
+          (assoc feature-collection :features (or ordered features)))
 
         (catch Exception e
           (println "Error in sequence-features:" (.getMessage e))

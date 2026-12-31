@@ -7,6 +7,7 @@
    mapping lacks as matching nothing, without an error, so a drifted path
    only shows up as missing results."
   (:require [clojure.string :as str]
+            [lipas.data.types :as types]
             [lipas.prop-filters :as prop-filters]
             [lipas.roles :as roles]))
 
@@ -17,23 +18,27 @@
   (update-in m [:query :function_score :query :bool :filter] conj filter))
 
 (defn ->sort-key [k locale]
-  ;; Text fields sort on the `.sort` sub-field (icu_collation_keyword), which
-  ;; orders mixed-case and accented values in the locale's collation order
-  ;; instead of raw Unicode code-point order (where every lowercase value
-  ;; sorts after the entire uppercase alphabet). See
-  ;; lipas.backend.search/text-with-sort.
+  ;; Text columns never sort on the field itself, always on an
+  ;; icu_collation_keyword built from it, which orders mixed-case and accented
+  ;; values in the locale's collation order instead of raw Unicode code-point
+  ;; order (where every lowercase value sorts after the entire uppercase
+  ;; alphabet). Name and category fields get it as a `.sort` sub-field
+  ;; (lipas.backend.search/text-with-sort); the free-text fields below get it
+  ;; as a separate search-meta key so placeholder values can be excluded.
   (case k
     (:lipas-id) :lipas-id
     (:name) :search-meta.name.sort
     (:name-localized.se
       :name-localized.en) (-> k name (str ".sort") keyword)
-    ;; Free-text user-entered fields: single value, Finnish collation
+    ;; Free-text user-entered fields sort on a derived search-meta key, which
+    ;; is absent for values with nothing sortable in them — blanks, and the "-"
+    ;; users type into a mandatory field. See lipas.utils/->sortable-text.
     (:marketing-name
       :www
       :email
-      :phone-number
-      :location.address
-      :location.postal-office) (keyword (str (name k) ".sort"))
+      :phone-number) (keyword (str "search-meta.sort." (name k)))
+    (:location.address) :search-meta.sort.address
+    (:location.postal-office) :search-meta.sort.postal-office
     (:location.city.name
       :type.name
       :admin.name
@@ -53,7 +58,32 @@
 
     (keyword (str (name k) ".keyword"))))
 
-(defn resolve-sort [{:keys [sort-fn asc?]} locale decay? center]
+(defn change-sort
+  "The new sort after the user picks column `sort-fn` in the results table.
+  A new column starts in ascending order, and the column sorted by until
+  now decides the order (`:then`) of the rows that are equal in the new
+  one. For the same column only the direction changes."
+  [current {:keys [sort-fn asc?]}]
+  (cond
+    (= sort-fn (:sort-fn current)) (assoc current :asc? asc?)
+    ;; Hardly any two sites are equally far
+    (contains? #{nil :score} (:sort-fn current)) {:sort-fn sort-fn :asc? true}
+    :else {:sort-fn sort-fn
+           :asc? true
+           :then (select-keys current [:sort-fn :asc?])}))
+
+(defn- ->sort-clause [{:keys [sort-fn asc?]} locale]
+  {(->sort-key sort-fn locale)
+   (cond-> {:order (if asc? "asc" "desc")
+            ;; Sites with no value for the column go to the bottom in both
+            ;; directions. This is also ES's default, but pin it so the
+            ;; behaviour is stated rather than inherited.
+            :missing "_last"}
+     ;; Int array: ES sorts arrays by min asc and max desc by default, so
+     ;; [1990 2010] would sort on 1990 one way and 2010 the other.
+     (= sort-fn :renovation-years) (assoc :mode "min"))})
+
+(defn resolve-sort [{:keys [sort-fn then] :as sort} locale decay? center]
   (if-not decay?
 
     {:sort
@@ -71,9 +101,15 @@
      (filterv some?
               [(cond
                  (= sort-fn :score) :_score
-                 sort-fn {(->sort-key sort-fn locale)
-                          {:order (if asc? "asc" "desc")}}
-                 :else nil)])}))
+                 sort-fn (->sort-clause sort locale)
+                 :else nil)
+               (when then (->sort-clause then locale))
+               ;; Deterministic tiebreaker. Without it, docs sharing a sort key
+               ;; -- which is *every* site missing the sorted column, up to 97%
+               ;; of them for e.g. marketing-name -- come back in Lucene doc-id
+               ;; order, which changes whenever segments merge. Paging through
+               ;; that block then shows some sites twice and skips others.
+               (when sort-fn {:lipas-id {:order "asc"}})])}))
 
 (defn resolve-pagination [{:keys [page page-size]} decay?]
   (if decay?
@@ -110,6 +146,39 @@
       :coordinates [top-left bottom-right]}
      :relation "intersects"}}})
 
+(defn- largest-per-kind
+  "How many of the largest areas, and of the longest routes, the map gets in
+  addition to the sites nearest to its center. Zoomed in the sites come with
+  their full geometries, tens of kilobytes for a route across the country."
+  [zoom]
+  (if (> full-geoms-threshold zoom) 25 5))
+
+(defn- box?
+  "The corners are missing until the map has reported its view, and at the
+  far edges of the map they can be the wrong way around in WGS84."
+  [{[left top] :top-left [right bottom] :bottom-right}]
+  (and left top right bottom (< left right) (< bottom top)))
+
+(defn- ->largest-aggs
+  "The largest areas and the longest routes that are at least partly in
+  `bbox`, or anywhere without one. The map shows only the sites nearest to
+  its center, and a national park or a long route over half the view may not
+  be one of them."
+  [bbox zoom source]
+  (letfn [(largest [field]
+            {:filter {:range {field {:gt 0}}}
+             :aggs {:top {:top_hits {:size (largest-per-kind zoom)
+                                     ;; An index without the field gives
+                                     ;; nothing instead of an error
+                                     :sort [{field {:order "desc"
+                                                    :unmapped_type "long"}}
+                                            {:lipas-id {:order "asc"}}]
+                                     :_source source}}}})]
+    {:in-view
+     {:filter (if bbox (->geo-intersects-filter bbox) {:match_all {}})
+      :aggs {:areas (largest :search-meta.location.size.area-m2)
+             :routes (largest :search-meta.location.size.length-m)}}}))
+
 ;; NOTE: this used to `merge` an `add-distance-fields` map here, which asked ES
 ;; to run three Painless `script_fields` (arcDistance to the map centre) on
 ;; every hit. Nothing ever read the resulting `fields`: every consumer of the
@@ -117,6 +186,18 @@
 ;; it was also the only thing any LIPAS client sent that the unauthenticated
 ;; /actions/search endpoint cannot safely allow. Removed together with the
 ;; scripting guard (lipas.backend.search-guard).
+
+(defn- resolve-type-codes
+  "The type codes to search: the chosen ones, of the chosen geometry types.
+  Nil when neither is chosen. A type's geometry is always the same, so the
+  geometry isn't in the index."
+  [{:keys [type-codes geometry-types]}]
+  (let [geometry-type? (set geometry-types)]
+    (if (empty? geometry-type?)
+      (not-empty type-codes)
+      (into []
+            (filter #(geometry-type? (get-in types/all [% :geometry-type])))
+            (or (not-empty type-codes) (keys types/all))))))
 
 (defn ->es-search-body
   ([params user]
@@ -127,7 +208,7 @@
          bbox? (and
                  (> zoom 3)
                  (-> filters :bounding-box?))
-         type-codes (-> filters :type-codes not-empty)
+         type-codes (resolve-type-codes filters)
          city-codes (-> filters :city-codes not-empty)
          year-min (-> filters :construction-year-min)
          year-max (-> filters :construction-year-max)
@@ -229,7 +310,7 @@
        (assoc params :query
               {:bool
                {:must
-                (if (not-empty type-codes)
+                (if type-codes
                   {:terms
                    {:type.type-code type-codes}}
                   {:match_all {}})
@@ -250,6 +331,10 @@
                      :lat lat}}}}})
 
        (cond-> params
+         ;; terse? = the map is on screen
+         (and terse? (or (not (> zoom 3)) (box? bbox)))
+         (assoc :aggs (->largest-aggs (when (> zoom 3) bbox) zoom (:_source params)))
+
          bbox? (add-filter (->geo-intersects-filter bbox))
          statuses (add-filter {:terms {:status statuses}})
          type-codes (add-filter {:terms {:type.type-code type-codes}})

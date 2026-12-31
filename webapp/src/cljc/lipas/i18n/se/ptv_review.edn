@@ -76,7 +76,7 @@
  :language-removed-missing "Synkroniseringen tar bort den {1} språkversionen från PTV: namnet, sammanfattningen och beskrivningen. I Lipas saknar den {2}, och en språkversion publiceras bara när den har både en sammanfattning och en beskrivning."
  :language-marked "Du har markerat den {1} språkversionen för borttagning, så synkroniseringen tar bort den från PTV. Du kan ångra borttagningen på språkversionens flik."
  :language-kept "{1} språkversionen behålls i PTV, och dess texter kopieras till LIPAS."
- :language-enable-hint "{1} används inte av er organisation i LIPAS. Om du vill behålla språkversionen, be LIPAS-stödet att ta språket i bruk (lipasinfo@jyu.fi) före synkroniseringen. Du kan också kopiera texterna härifrån."
+ :language-enable-hint "{1} används inte av er organisation i LIPAS. Om du vill behålla språkversionen, be LIPAS-stödet att ta språket i bruk (lipas@lvv.fi) före synkroniseringen. Du kan också kopiera texterna härifrån."
  :show-removed-texts "Visa texterna som tas bort"
  :hide-removed-texts "Dölj texterna som tas bort"
  :take-ptv-texts "Ta PTV:s texter"

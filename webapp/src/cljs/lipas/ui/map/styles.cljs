@@ -11,6 +11,7 @@
             [goog.color :as gcolor]
             [goog.color.alpha :as gcolora]
             [lipas.data.activities :as activities]
+            [lipas.data.status :as status]
             [lipas.data.styles :as styles]
             [lipas.ui.mui :as mui]
             [lipas.ui.svg :as svg]))
@@ -31,8 +32,10 @@
                                   :anchor #js [0.0 0.0]
                                   :offset #js [0 0]})}))
 
-(def blue-marker-style (->marker-style {}))
-(def red-marker-style (->marker-style {:color mui/secondary}))
+;; The selected-site pin is indigo with a white outline
+;; (readable on aerials too); the other pin follows the salmon highlight.
+(def blue-marker-style (->marker-style {:color mui/primary :stroke "#fff"}))
+(def red-marker-style (->marker-style {:color mui/highlight :stroke mui/primary}))
 (def default-stroke (Stroke. #js {:color "#3399CC" :width 3}))
 (def default-fill (Fill. #js {:color "rgba(255,255,0,0.4)"}))
 (def hover-stroke (Stroke. #js {:color "rgba(255,0,0,0.4)"
@@ -42,7 +45,7 @@
 (def vertices-style
   (Style. #js {:image (Circle. #js {:radius 5
                                     :stroke (Stroke. #js {:color mui/primary})
-                                    :fill (Fill. #js {:color mui/secondary2})})
+                                    :fill (Fill. #js {:color mui/highlight2})})
                :geometry (fn [^js f]
                            (let [geom-type (-> f .getGeometry .getType)
                                  coords (case geom-type
@@ -102,20 +105,51 @@
           rgba (doto rgb (.push alpha))]
       (gcolora/rgbaArrayToRgbaStyle rgba))))
 
+(defn- lighten
+  "Fades a colour towards white. Transparency would show the casing through
+  a route's line, and hide the points of closed sites on aerial photos."
+  [hex factor]
+  (-> hex gcolor/hexToRgb (gcolor/lighten factor) gcolor/rgbArrayToHex))
+
+(defn- ->casing-style
+  "A dark line under a route's coloured line. Its z-index is below every
+  route's, so it never cuts across another line where routes meet."
+  [{:keys [alpha width line-dash]}]
+  (Style. #js {:stroke (Stroke. #js {:color (str "rgba(0,0,0," alpha ")")
+                                     :width width
+                                     :lineDash line-dash})
+               :zIndex 198}))
+
 (defn ->symbol-style
-  [m & {hover? :hover selected? :selected planned? :planned planning? :planning}]
-  (let [fill-alpha (case (:shape m)
-                     "polygon" (if hover? 0.3 0.2)
+  [m & {hover? :hover selected? :selected planned? :planned planning? :planning
+        closed? :closed zoomed-out? :zoomed-out}]
+  (let [on-top? (or selected? hover?)
+        faded? (and closed? (not on-top?))
+        fill-alpha (case (:shape m)
+                     "polygon" (cond
+                                 faded? 0.15
+                                 hover? 0.3
+                                 :else 0.2)
                      0.85)
-        fill-color (-> m :fill :color (->rgba fill-alpha))
+        ;; Closed points stay pale also when hovered or selected
+        fill-lighten (case (:shape m)
+                       "polygon" (when faded? 0.4)
+                       (when closed? 0.55))
+        fill-color (cond-> (-> m :fill :color)
+                     fill-lighten (lighten fill-lighten)
+                     true (->rgba fill-alpha))
         fill (Fill. #js {:color fill-color})
         stroke-alpha (case (:shape m)
-                       "polygon" 0.6
+                       "polygon" (if faded? 0.8 0.6)
+                       ;; Opaque, or the casing would darken the colour
+                       "linestring" 1
                        0.9)
 
         stroke-width (-> m :stroke :width)
         stroke-hover-width (* 2 stroke-width)
-        stroke-color (-> m :stroke :color (->rgba stroke-alpha))
+        stroke-color (cond-> (-> m :stroke :color)
+                       (and faded? (= "linestring" (:shape m))) (lighten 0.45)
+                       true (->rgba stroke-alpha))
         stroke-black (Stroke. #js {:color "#00000"
                                    :width 1})
 
@@ -123,7 +157,8 @@
                                      :lineDash #js [2 20]
                                      ; :lineDashOffset 1
                                      :width (case (:shape m)
-                                              ("polygon" "linestring") 7
+                                              ("polygon") 7
+                                              ("linestring") 9
                                               ("circle") 5
                                               ("square") 4)})
 
@@ -131,17 +166,28 @@
                                       :lineDash #js [2 20]
                                       ; :lineDashOffset 1
                                       :width (case (:shape m)
-                                               ("polygon" "linestring") 7
+                                               ("polygon") 7
+                                               ("linestring") 9
                                                ("circle") 5
                                                ("square") 4)})
 
+        ;; Closed sites are dashed, and solid when hovered or selected:
+        ;; the other way around than the others
+        stroke-dash (if closed?
+                      (when faded? #js [6 7])
+                      (when on-top? #js [2 8]))
+        line-width (if on-top? stroke-hover-width stroke-width)
         stroke (Stroke. #js {:color stroke-color
-                             :lineDash (when (or selected? hover?)
-                                         #js [2 8])
-                             :width (if (or selected? hover?)
-                                      stroke-hover-width
-                                      stroke-width)})
-        on-top? (or selected? hover?)
+                             :lineDash stroke-dash
+                             :width line-width})
+        casing (when (= "linestring" (:shape m))
+                 (->casing-style {:alpha (cond
+                                           faded? 0.45
+                                           on-top? 0.5
+                                           zoomed-out? 0.5
+                                           :else 0.75)
+                                  :width (+ line-width 1.5)
+                                  :line-dash (when faded? stroke-dash)}))
         line-dash (case (:shape m)
                     ("square") #js [1 4]
                     #js [2 5])
@@ -169,6 +215,9 @@
                                                                    :lineCap line-cap
                                                                    :lineDash line-dash})
                                             hover? hover-stroke
+                                            closed? (Stroke. #js {:color "rgba(0,0,0,0.8)"
+                                                                  :width 1.5
+                                                                  :lineDash #js [4 3]})
                                             :else stroke-black)
                                    radius (cond
                                             hover? 8
@@ -185,35 +234,41 @@
                                  (Circle. #js {:radius radius
                                                :fill fill
                                                :stroke stroke}))))})
-        planned-stroke (Style. #js {:stroke stroke-planned})
+        ;; The dots go under the line, but on a route's casing
+        dots-z-index (if (= "linestring" (:shape m)) 198.5 0)
+        planned-stroke (Style. #js {:stroke stroke-planned
+                                    :zIndex dots-z-index})
 
-        planning-stroke (Style. #js {:stroke stroke-planning})]
+        planning-stroke (Style. #js {:stroke stroke-planning
+                                     :zIndex dots-z-index})]
 
-    (if (and selected? (:shape m))
-      #js [style blue-marker-style]
-      (cond
-        planning? #js [style planning-stroke]
-        planned? #js [style planned-stroke]
-        :else #js [style]))))
+    (into-array
+      (remove nil?
+              [casing
+               style
+               (cond
+                 selected? blue-marker-style
+                 planning? planning-stroke
+                 planned? planned-stroke)]))))
 
 (defn loi-style [_f _resolution]
   #js [(Style. #js {:image (Circle. #js {:radius 8
                                          :stroke (Stroke. #js {:color mui/primary})
-                                         :fill (Fill. #js {:color mui/secondary2})})})
+                                         :fill (Fill. #js {:color mui/highlight2})})})
        (Style. #js {:stroke (Stroke. #js {:color mui/primary})
-                    :fill (Fill. #js {:color (->rgba mui/secondary 0.5)})})])
+                    :fill (Fill. #js {:color (->rgba mui/highlight 0.5)})})])
 
 (defn loi-style-hover [_f _resolution]
   #js [(Style. #js {:image (Circle. #js {:radius 10
                                          :stroke (Stroke. #js {:color mui/primary})
-                                         :fill (Fill. #js {:color mui/secondary2})})})
+                                         :fill (Fill. #js {:color mui/highlight2})})})
        (Style. #js {:stroke (Stroke. #js {:color mui/primary})
-                    :fill (Fill. #js {:color (->rgba mui/secondary 0.7)})})])
+                    :fill (Fill. #js {:color (->rgba mui/highlight 0.7)})})])
 
 (defn loi-style-selected [_f _resolution]
   (Style. #js {:image (Circle. #js {:radius 10
                                     :stroke (Stroke. #js {:color mui/gold})
-                                    :fill (Fill. #js {:color mui/secondary2})})}))
+                                    :fill (Fill. #js {:color mui/highlight2})})}))
 
 (def styleset styles/symbols)
 
@@ -232,39 +287,75 @@
 (def planning-symbols
   (reduce (fn [m [k v]] (assoc m k (->symbol-style v :planning true))) {} styleset))
 
+;; Where routes are close together their casings add up, so they are lighter
+;; when a lot of them is in view.
+(def zoomed-out-resolution
+  "Meters per pixel. Zoom 10 is 8, and 9 is 16."
+  6)
+
+(def zoomed-out-symbols
+  (reduce (fn [m [k v]] (assoc m k (->symbol-style v :zoomed-out true))) {} styleset))
+
+(def zoomed-out-planned-symbols
+  (reduce (fn [m [k v]] (assoc m k (->symbol-style v :planned true :zoomed-out true))) {} styleset))
+
+(def zoomed-out-planning-symbols
+  (reduce (fn [m [k v]] (assoc m k (->symbol-style v :planning true :zoomed-out true))) {} styleset))
+
+(def closed-symbols
+  (reduce (fn [m [k v]] (assoc m k (->symbol-style v :closed true))) {} styleset))
+
+(def closed-hover-symbols
+  (reduce (fn [m [k v]] (assoc m k (->symbol-style v :closed true :hover true))) {} styleset))
+
+(def closed-selected-symbols
+  (reduce (fn [m [k v]] (assoc m k (->symbol-style v :closed true :selected true))) {} styleset))
+
 (defn shift-likely-overlapping!
-  [type-code ^js style resolution ^js f]
+  [type-code ^js styles resolution ^js f]
   (when (#{4402 4440 4441} type-code)
     (let [delta (* resolution 4)
-          copy (-> f .getGeometry .clone)]
-      (doto style
-        (.setGeometry (doto copy
-                        (.translate delta delta)))))))
+          copy (doto (-> f .getGeometry .clone)
+                 (.translate delta delta))]
+      ;; Only the lines: the marker's style is shared with other layers
+      (doseq [^js style styles
+              :when (.getStroke style)]
+        (.setGeometry style copy)))))
 
 (defn feature-style [f resolution]
   (let [type-code (.get f "type-code")
         status (.get f "status")
-        style (condp = status
-                "planning" (get planning-symbols type-code)
-                "planned" (get planned-symbols type-code)
-                (get symbols type-code))]
-    (shift-likely-overlapping! type-code (first style) resolution f)
+        zoomed-out? (< zoomed-out-resolution resolution)
+        style (get (cond
+                     (= "planning" status) (if zoomed-out? zoomed-out-planning-symbols planning-symbols)
+                     (= "planned" status) (if zoomed-out? zoomed-out-planned-symbols planned-symbols)
+                     (status/out-of-service status) closed-symbols
+                     zoomed-out? zoomed-out-symbols
+                     :else symbols)
+                   type-code)]
+    (shift-likely-overlapping! type-code style resolution f)
     style))
 
 (defn feature-style-hover [f resolution]
   (let [type-code (.get f "type-code")
-        style (get hover-symbols type-code)]
-    (shift-likely-overlapping! type-code (first style) resolution f)
+        style (get (if (status/out-of-service (.get f "status"))
+                     closed-hover-symbols
+                     hover-symbols)
+                   type-code)]
+    (shift-likely-overlapping! type-code style resolution f)
     style))
 
 (defn feature-style-selected [f resolution]
   (let [type-code (.get f "type-code")
-        style (get selected-symbols type-code)]
+        style (get (if (status/out-of-service (.get f "status"))
+                     closed-selected-symbols
+                     selected-symbols)
+                   type-code)]
 
     ;; TODO more explicit detection of feature type (loi vs sports-site)
     (if style
       (do
-        (shift-likely-overlapping! type-code (first style) resolution f)
+        (shift-likely-overlapping! type-code style resolution f)
         style)
       (loi-style-selected f resolution))))
 
@@ -276,7 +367,7 @@
 
 (def arrow-hover-icon
   (str "data:image/svg+xml;charset=utf-8,"
-       (-> {:color mui/secondary}
+       (-> {:color mui/highlight}
            (svg/->arrow-str)
            js/encodeURIComponent)))
 

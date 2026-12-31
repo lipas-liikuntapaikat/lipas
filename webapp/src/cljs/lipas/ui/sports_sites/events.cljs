@@ -314,7 +314,8 @@
     (assoc-in db [:sports-sites :delete-dialog :selected-year] year)))
 
 (rf/reg-event-fx ::delete
-  (fn [_db [_ data status year draft?]]
+  ;; `reminder`: the message of a reminder to offer once the site is saved
+  (fn [_db [_ data status year draft? reminder]]
     (let [closure?   (= "out-of-service-permanently" status)
           ;; Only a permanent closure takes the dialog's year: it's dated to
           ;; the end of that year and carries it as :decommission-year (the
@@ -330,10 +331,11 @@
                            closure? (assoc :decommission-year (js/parseInt year 10))
                            (not closure?) (dissoc :decommission-year))
                          (utils/clean))
-          on-success (fn [] [[:lipas.ui.map.events/show-sports-site nil]
-                             [:lipas.ui.search.events/submit-search]
-                             [::select-delete-status nil]
-                             [::select-delete-year utils/this-year]])]
+          on-success (fn [] (cond-> [[:lipas.ui.map.events/show-sports-site nil]
+                                     [:lipas.ui.search.events/submit-search]
+                                     [::select-delete-status nil]
+                                     [::select-delete-year utils/this-year]]
+                              reminder (conj [:lipas.ui.reminders.events/add reminder])))]
       {:dispatch [::commit-rev data draft? on-success]})))
 
 (rf/reg-event-fx ::duplicate

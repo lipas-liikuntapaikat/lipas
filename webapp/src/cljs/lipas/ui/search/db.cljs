@@ -6,6 +6,7 @@
    :filters
    {:statuses #{"active" "out-of-service-temporarily"}
     :type-codes #{}
+    :geometry-types #{}
     :city-codes #{}
     :bounding-box? false
     :properties-filters {}}

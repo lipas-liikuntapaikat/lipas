@@ -58,7 +58,7 @@
   ;; P27 = Liikunta ja ulkoilu (Sports and outdoor activities)
   :groups ["P27"]
 
-  :contact "lipasinfo@jyu.fi"}
+  :contact "lipas@lvv.fi"}
 
  ;; === EXTERNAL NAMESPACES ===
  ;; References to external models we import/use

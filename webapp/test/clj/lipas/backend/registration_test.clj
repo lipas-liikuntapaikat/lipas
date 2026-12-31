@@ -212,7 +212,7 @@
                                  :permissions-request "<script>alert(1)</script>"}})
     (let [[msg :as sent] @(:sent-emails emailer)]
       (is (= 1 (count sent)))
-      (is (= "lipasinfo@jyu.fi" (:to msg)))
+      (is (= "lipas@lvv.fi" (:to msg)))
       (is (str/includes? (:plain msg) email))
       (testing "user-typed values are escaped in the HTML part"
         (is (not (str/includes? (:html msg) "<script>")))

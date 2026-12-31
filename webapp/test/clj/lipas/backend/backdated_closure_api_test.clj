@@ -117,8 +117,12 @@
   (let [{:keys [client]} (test-search)
         idx "decommission_mapping_probe_test"
         old-mapping (update-in (search/generate-explicit-mapping)
-                               [:mappings :properties] dissoc :decommission-year)
-        doc {:lipas-id 1 :status closed :decommission-year 2018}]
+                               [:mappings :properties]
+                               #(apply dissoc % (keys search/added-sports-site-fields)))
+        ;; A site as it's saved, with everything `enrich` adds
+        doc (-> (tu/make-route-site 990001)
+                (assoc :status closed :decommission-year 2018 :www "www.a.fi")
+                core/enrich)]
     (try
       (search/create-index! client idx old-mapping)
       (is (thrown? Exception (search/index! client idx :lipas-id doc :sync))

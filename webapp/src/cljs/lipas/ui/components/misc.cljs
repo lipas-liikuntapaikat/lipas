@@ -55,7 +55,7 @@
      icon]]
    [:> Grid {:item true}
     [:> Typography
-     {:variant "body2" :style {:margin-left "0.5em" :display "inline"}}
+     {:variant "body2" :style {:font-weight 600 :margin-left "0.5em" :display "inline"}}
      text]]])
 
 (defn icon-text2 [{:keys [icon text icon-color]}]
@@ -65,7 +65,7 @@
      icon]]
    [:> Grid {:item true}
     [:> Typography
-     {:variant "body2" :style {:margin-left "0.5em" :display "inline"}}
+     {:variant "body2" :style {:font-weight 600 :margin-left "0.5em" :display "inline"}}
      text]]])
 
 (defn icon-text3 [{:keys [icon text icon-color]}]
@@ -76,21 +76,23 @@
      icon]]
    [:> Grid {:item true}
     [:> Typography
-     {:variant "body2" :style {:margin-left "0.5em" :display "inline"}}
+     {:variant "body2" :style {:font-weight 600 :margin-left "0.5em" :display "inline"}}
      text]]])
 
 (defn li [text & children]
   (into
     [:li
-     [:> Typography {:variant "body2" :color "inherit"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600} :color "inherit"}
       text]]
     children))
 
 (defn sub-heading [{:keys [label]}]
+  ;; Larger than the field values under it (1rem), so it reads as a heading.
   [:> Typography
    {:variant "subtitle1"
     :style
     {:margin-top    "1.5em"
      :margin-bottom "0.5em"
+     :font-size     "1.25rem"
      :font-weight   "bold"}}
    label])

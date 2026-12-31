@@ -104,7 +104,7 @@ sequenceDiagram
     BE->>DB: account.email == old-email? new-email still free?
     BE->>DB: UPDATE email (+ username if it equalled old email)<br/>email_verified_via = 'change', _at = now()
     BE->>DB: revoke tokens (tokens_valid_from = now)
-    BE->>SMTP: to OLD address: "Your LIPAS email was changed to n***@x.fi.<br/>Not you? Contact lipasinfo@jyu.fi"
+    BE->>SMTP: to OLD address: "Your LIPAS email was changed to n***@x.fi.<br/>Not you? Contact lipas@lvv.fi"
     SMTP->>Old: notification
     BE->>DB: history "email-changed" (ids only)
     BE-->>New: 200 → "Email changed, please log in again"

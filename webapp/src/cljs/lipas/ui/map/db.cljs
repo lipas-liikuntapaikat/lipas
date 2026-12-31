@@ -1,5 +1,9 @@
 (ns lipas.ui.map.db)
 
+(def side-panel-width
+  "In pixels, beside the map. It may also cover the whole map."
+  530)
+
 (def default-db
   {:drawer-open?                 true
    :center                       {:lon 435047 :lat 7201408}

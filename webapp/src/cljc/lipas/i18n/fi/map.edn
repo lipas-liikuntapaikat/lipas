@@ -21,6 +21,8 @@
  :modify-linestring "Muokkaa reittiä",
  :modify-polygon "Muokkaa aluetta",
  :polygon-invalid "Alue {1}: {2}",
+ :polygon-kink
+ "Alueen reuna risteää itsensä kanssa punaisella merkityissä kohdissa. Siirrä pisteitä niin, että reuna ei risteä.",
  :polygon-no-area "Alueen pisteet ovat samalla viivalla, joten alueella ei ole pinta-alaa.",
  :polygon-not-added "Aluetta ei lisätty: {1} Piirrä alue uudelleen.",
  :polygon-too-few-points "Alueessa pitää olla vähintään kolme eri pistettä.",

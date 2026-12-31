@@ -18,6 +18,7 @@
             [lipas.ui.components.form-table :as form-table]
             [lipas.ui.components.text-fields :as lui-tf]
             [lipas.ui.utils :refer [<== ==>] :as utils]
+            [lipas.utils :as cutils]
             [malli.core :as m]
             [reagent.core :as r]))
 
@@ -149,9 +150,7 @@
     :locale       - active UI locale
     :read-only?   - disables editing, still shows table/preview"
   [{:keys [value on-change locale read-only?]}]
-  (r/with-let [state (r/atom (->> value
-                                  (map #(assoc % :id (gensym)))
-                                  (utils/index-by :id)))
+  (r/with-let [state (r/atom (cutils/index-in-order value))
                dialog-init {:open? false :data nil :mode :edit}
                dialog-state (r/atom dialog-init)
                popper-state (r/atom {:open? false})]
@@ -213,7 +212,7 @@
           :on-custom-hover-out (fn [_ _]
                                  (swap! popper-state assoc :open? false))
           :on-user-sort (fn [items]
-                          (reset! state (utils/index-by :id items))
+                          (reset! state (cutils/index-in-order (map #(get @state (:id %)) items)))
                           (commit!))
           :add-tooltip (tr :actions/add)
           :edit-tooltip (tr :actions/edit)
