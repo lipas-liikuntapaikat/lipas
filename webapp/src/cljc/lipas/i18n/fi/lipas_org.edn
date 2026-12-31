@@ -112,6 +112,23 @@
  :releasing "Luovutaan omistajuudesta… tämä voi kestää hetken"
  :release-success "Luovuttiin {1} kohteen omistajuudesta"
 
+ ;; edit access without ownership: an org gives it up / a LIPAS admin grants it
+ :waive-edit-access "Luovu muokkausoikeudesta"
+ :waive-title "Vahvista muokkausoikeudesta luopuminen"
+ :waive-help "Organisaatio ei voi tämän jälkeen muokata näitä kohteita, ja ne poistuvat organisaation kohdelistalta. Henkilöille suoraan annetut oikeudet säilyvät. Kohteiden omistaja ja muut tiedot eivät muutu. Oikeuden voi palauttaa vain kohteen omistajaorganisaatio tai LIPAS-ylläpito."
+ :waive-affects "Kohteet, joiden muokkausoikeudesta luovutaan"
+ :waive-success "Luovuttiin {1} kohteen muokkausoikeudesta"
+ :grant-open "Lisää muokkausoikeuksia"
+ :grant-title "Myönnä muokkausoikeus"
+ :grant-help "Organisaatio voi muokata valittuja kohteita, mutta kohteiden omistaja ei muutu. Käytä tätä, kun organisaatio ylläpitää kohteita, joita se ei omista."
+ :grant-search "Hae kohteet"
+ :grant-search-hint "Valitse vähintään kunta, omistaja, tyyppi tai aktiviteetti."
+ :grant-n-found "Kohteita, joihin oikeuden voi myöntää: {1}"
+ :grant-owned-excluded "Pois jätetty {1}: kohteella on omistajaorganisaatio, joka jakaa muokkausoikeudet itse."
+ :grant-already-granted "Pois jätetty {1}: organisaatiolla on jo muokkausoikeus."
+ :grant-success "Muokkausoikeus myönnetty kohteisiin: {1}"
+ :grant-instead-help "Jos organisaatio vain ylläpitää kohteita eikä omista niitä, myönnä sille pelkkä muokkausoikeus. Omistajatieto säilyy."
+
  ;; setup checklist (LIPAS-admin one-time org setup)
  :setup-title "Organisaation käyttöönotto"
  :setup-step-type "Tyyppi & omistussääntö"
@@ -191,7 +208,7 @@
  :role-owner "Omistaja"
  :role-owner-tooltip "Tähän organisaatioon kuuluvat henkilöt saavat muokkausoikeuden organisaation kautta."
  :role-shared "Jaettu"
- :role-shared-tooltip "Omistajaorganisaatio on jakanut muokkausoikeuden tälle organisaatiolle."
+ :role-shared-tooltip "Organisaatiolle on annettu muokkausoikeus kohteeseen, vaikka se ei omista sitä."
  :role-catalog "Roolimalli"
  :role-catalog-tooltip "Organisaation jäsenet voivat saada muokkausoikeuden organisaation roolimallien kautta."
  :role-activity "Aktiviteetti"

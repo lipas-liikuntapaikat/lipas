@@ -1,57 +1,24 @@
 (ns lipas.ui.search.events
   (:require [ajax.core :as ajax]
             [clojure.string :as str]
-            [lipas.roles :as roles]
+            [lipas.quick-edit :as quick-edit]
             [lipas.search-query :as search-query]
+            [lipas.search-views :as search-views]
             [lipas.ui.search.db :as db]
             [lipas.ui.utils :as utils]
-            [lipas.utils :as cutils]
             [re-frame.core :as rf]))
-
-(defn can-view-lois?
-  "The LOI search answers only users with :loi/view (activities managers and
-  admins today; everyone once it's in the :default role). LOIs carry no
-  type-code, city-code or activity, so any context will do."
-  [db]
-  (roles/check-privilege (-> db :user :login)
-                         {:city-code ::roles/any
-                          :type-code ::roles/any
-                          :activity ::roles/any}
-                         :loi/view))
-
-(defn active-tab
-  "The tab the drawer shows: users without :loi/view have only Liikuntapaikat."
-  [db]
-  (if (can-view-lois? db)
-    (-> db :search :tab)
-    :sports-site))
 
 (def ^:private fit-to-current
   {:sports-site [:lipas.ui.map.events/fit-to-current-vectors]
    :loi [:lipas.ui.map.events/fit-to-current-lois]})
 
-(defn- set-pending-fit
-  "A search the user starts (a search string, a filter) fits the map to its
-  results if `fit-view?`. If not, the map stays put, and so does it for an
-  earlier search's fit still pending. The map fits to what the drawer lists:
-  the open tab's results when they arrive (fit-to-results), the other tab's
-  once that tab is opened (::select-tab), e.g. from the hint that it has the
-  hits.
-
-  Kept from the request, not the reply: the reply may never be seen, as the
-  open tab's fit moves the map, which searches again and supersedes it. A
-  search the map moving runs leaves this be."
-  [db fit-view?]
-  (assoc-in db [:search :pending-fit] (if fit-view? #{:sports-site :loi} #{})))
-
 (defn- fit-to-results
-  "Effects for a reply to a search of `kind` (:sports-site or :loi): fit the
-  map to its results if it lists them now and a fit was asked for, by this
-  search (`fit-view?`) or by one this reply supersedes (set-pending-fit)."
-  [db kind fit-view?]
-  (if (and (= kind (active-tab db))
-           (or fit-view? (contains? (-> db :search :pending-fit) kind)))
-    {:db (update-in db [:search :pending-fit] disj kind)
+  "Effects for a `db` with new results of `kind` (:sports-site or :loi), or
+  with its tab just opened: fit the map to them if that's still to be done
+  (lipas.search-views/fit-now?)."
+  [db kind]
+  (if (search-views/fit-now? db kind)
+    {:db (search-views/forget-fit db kind)
      :fx [[:dispatch (fit-to-current kind)]]}
     {:db db}))
 
@@ -79,6 +46,7 @@
     (let [tr (:translator db)]
       {:db (-> db
                (assoc-in [:errors :search (utils/timestamp)] error)
+               (search-views/forget-fit :sports-site)
                (assoc-in [:search :in-progress?] false))
        :dispatch [:lipas.ui.events/set-active-notification
                   {:message (tr :notifications/get-failed)
@@ -86,26 +54,48 @@
 
 (rf/reg-event-fx ::search-fast
   (fn [{:keys [db]} [_ params fit-view? terse?]]
-    {:http-xhrio
-     {:method :post
-      :uri (str (:backend-url db) "/actions/search")
-      :params (search-query/->es-search-body params (-> db :user :login) terse?)
-      :format (ajax/json-request-format)
-      :response-format (ajax/raw-response-format)
-      :on-success [::search-success-fast fit-view?]
-      :on-failure [::search-failure]}
-     :db (assoc-in db [:search :in-progress?] true)}))
+    (let [request-id (inc (get-in db [:search :request-id] 0))]
+      {:http-xhrio
+       {:method :post
+        :uri (str (:backend-url db) "/actions/search")
+        :params (search-query/->es-search-body params (-> db :user :login) terse?)
+        :format (ajax/json-request-format)
+        :response-format (ajax/raw-response-format)
+        :on-success [::search-success-fast request-id]
+        :on-failure [::search-failure-fast request-id]}
+       :db (cond-> (-> db
+                       (assoc-in [:search :request-id] request-id)
+                       (assoc-in [:search :in-progress?] true))
+             fit-view? (search-views/ask-fit :sports-site))})))
+
+(rf/reg-event-fx ::search-failure-fast
+  (fn [{:keys [db]} [_ request-id error]]
+    ;; A newer search is still on its way or done
+    (when (= request-id (get-in db [:search :request-id]))
+      {:dispatch [::search-failure error]})))
 
 (rf/reg-event-fx ::search-success-fast
-  (fn [{:keys [db]} [_ fit-view? resp]]
+  (fn [{:keys [db]} [_ request-id resp]]
     ;; TODO: Not sure if calling JSON.parse here is any faster than letting ajax lib call it?
     ;; or well, that probably ALSO does clj conversion which we don't want.
     ;; What about fetch and .json method?
     ;; Consider also using cljs-bean. - Juho
-    (-> db
-        (assoc-in [:search :results-fast] (js/JSON.parse resp))
-        (assoc-in [:search :in-progress?] false)
-        (fit-to-results :sports-site fit-view?))))
+    ;;
+    ;; A response that's no longer the latest may be for another view, page
+    ;; or area than the one on screen.
+    (when (= request-id (get-in db [:search :request-id]))
+      (let [^js results (js/JSON.parse resp)
+            total (or (some-> results .-hits .-total .-value) 0)
+            {:keys [page page-size]} (get-in db [:search :pagination])
+            last-page (search-views/last-page total page-size)]
+        (if (> page last-page)
+          ;; The search has fewer results than before
+          {:db (assoc-in db [:search :pagination :page] last-page)
+           :dispatch [::submit-search]}
+          (-> db
+              (assoc-in [:search :results-fast] results)
+              (assoc-in [:search :in-progress?] false)
+              (fit-to-results :sports-site)))))))
 
 (rf/reg-event-db ::update-search-string
   (fn [db [_ s]]
@@ -118,48 +108,44 @@
        (-> db :analysis :center :lat)))
 
 (defn- collect-search-data [db]
-  (let [analysis? (analysis-mode? db)]
+  (let [analysis? (analysis-mode? db)
+        area (search-views/search-area db)]
     (-> db
         :search
         (select-keys [:string :filters :sort :pagination])
         (assoc :locale ((-> db :translator)))
         (assoc :decay? (not analysis?))
-        (assoc :zoom (-> db :map :zoom))
-        (assoc :bbox {:top-left (-> db :map :top-left-wgs84)
-                      :bottom-right (-> db :map :bottom-right-wgs84)})
+        (assoc :zoom (:zoom area))
+        (assoc :bbox {:top-left (:top-left-wgs84 area)
+                      :bottom-right (:bottom-right-wgs84 area)})
         (assoc :center (if analysis?
                          (-> db :analysis :center)
-                         (-> db :map :center-wgs84)))
+                         (:center-wgs84 area)))
         (assoc :geom (-> db :analysis :buffer-geom :features first :geometry))
         (assoc :distance (if analysis?
                            (-> db :analysis :distance-km (* 1000))
-                           (/ (max (-> db :map :width)
-                                   (-> db :map :height)) 2))))))
+                           (/ (max (:width area) (:height area)) 2))))))
 
 (rf/reg-event-fx ::submit-search
   (fn [{:keys [db]} [_ fit-view?]]
     (let [params (collect-search-data db)
-          terse? (-> db :search :results-view (= :list))]
+          terse? (= :map (search-views/shown db))]
       {:dispatch [::search-fast params fit-view? terse?]})))
 
 (rf/reg-event-fx ::search-with-keyword
   (fn [{:keys [db]} [_ fit-view?]]
     (let [kw (-> db :search :string)]
-      {:db (-> db
-               (assoc-in [:search :lois :pagination :page] 0)
-               (set-pending-fit fit-view?))
-       :fx [[:dispatch [::submit-search fit-view?]]
-            [:dispatch [::search-lois fit-view?]]]
+      {:dispatch [::filters-updated fit-view?]
        :tracker/search! [(or kw "")]})))
 
 (rf/reg-event-fx ::filters-updated
   ;; The search string, map area, region and status are shared by both
   ;; tabs, so a change to any filter runs both searches.
   (fn [{:keys [db]} [_ fit-view?]]
-    {:db (-> db
-             (assoc-in [:search :pagination :page] 0)
-             (assoc-in [:search :lois :pagination :page] 0)
-             (set-pending-fit fit-view?))
+    {:db (cond-> (-> db
+                     search-views/to-first-page
+                     (assoc-in [:search :lois :pagination :page] 0))
+           (not fit-view?) search-views/forget-other-tabs-fit)
      :fx [[:dispatch [::submit-search fit-view?]]
           [:dispatch [::search-lois fit-view?]]]}))
 
@@ -187,13 +173,14 @@
 
 (rf/reg-event-fx ::search-lois
   (fn [{:keys [db]} [_ fit-view?]]
-    (if (can-view-lois? db)
+    (if (search-views/can-view-lois? db)
       ;; Typing fires a search per keystroke and replies can arrive out of
       ;; order: only the latest request's reply is kept.
       (let [request-id (inc (-> db :search :lois :request-id (or 0)))]
-        {:db (-> db
-                 (assoc-in [:search :lois :request-id] request-id)
-                 (assoc-in [:search :lois :in-progress?] true))
+        {:db (cond-> (-> db
+                         (assoc-in [:search :lois :request-id] request-id)
+                         (assoc-in [:search :lois :in-progress?] true))
+               fit-view? (search-views/ask-fit :loi))
          :http-xhrio
          {:method :post
           :uri (str (:backend-url db) "/actions/search-lois")
@@ -201,25 +188,27 @@
           :headers {:Authorization (str "Token " (-> db :user :login :token))}
           :format (ajax/json-request-format)
           :response-format (ajax/json-response-format {:keywords? true})
-          :on-success [::search-lois-success request-id fit-view?]
+          :on-success [::search-lois-success request-id]
           :on-failure [::search-lois-failure request-id]}})
       {})))
 
 (rf/reg-event-fx ::search-lois-success
-  (fn [{:keys [db]} [_ request-id fit-view? {:keys [results total]}]]
+  (fn [{:keys [db]} [_ request-id {:keys [results total]}]]
     (when (= request-id (-> db :search :lois :request-id))
       (-> db
           (update-in [:search :lois] assoc
                      :results results
                      :total total
                      :in-progress? false)
-          (fit-to-results :loi fit-view?)))))
+          (fit-to-results :loi)))))
 
 (rf/reg-event-fx ::search-lois-failure
   (fn [{:keys [db]} [_ request-id _resp]]
     (when (= request-id (-> db :search :lois :request-id))
       (let [tr (:translator db)]
-        {:db (assoc-in db [:search :lois :in-progress?] false)
+        {:db (-> db
+                 (assoc-in [:search :lois :in-progress?] false)
+                 (search-views/forget-fit :loi))
          :fx [[:dispatch [:lipas.ui.events/set-active-notification
                           {:message (tr :notifications/get-failed)
                            :success? false}]]]
@@ -227,18 +216,16 @@
 
 (rf/reg-event-fx ::select-tab
   (fn [{:keys [db]} [_ tab]]
-    (let [in-progress? (case tab
-                         :sports-site (-> db :search :in-progress?)
-                         :loi (-> db :search :lois :in-progress?))]
+    (let [new-db (-> db (assoc-in [:search :tab] tab) search-views/switch)
+          ;; To or from a table of Liikuntapaikat, see lipas.search-views
+          switched? (not= (search-views/shown db) (search-views/shown new-db))
+          results-coming? (case tab
+                            :sports-site (or switched? (-> db :search :in-progress?))
+                            :loi (-> db :search :lois :in-progress?))]
       ;; While the tab's search is still out, its results are the last
-      ;; query's: the reply fits instead (fit-to-results).
-      (if (and (contains? (-> db :search :pending-fit) tab)
-               (not in-progress?))
-        {:db (-> db
-                 (assoc-in [:search :tab] tab)
-                 (update-in [:search :pending-fit] disj tab))
-         :fx [[:dispatch (fit-to-current tab)]]}
-        {:db (assoc-in db [:search :tab] tab)}))))
+      ;; query's: the reply fits instead.
+      (cond-> (if results-coming? {:db new-db} (fit-to-results new-db tab))
+        switched? (update :fx conj [:dispatch [::submit-search]])))))
 
 (rf/reg-event-fx ::set-loi-type-filter
   (fn [{:keys [db]} [_ loi-types]]
@@ -255,18 +242,28 @@
     {:db (if append?
            (update-in db [:search :filters :statuses] into statuses)
            (assoc-in db [:search :filters :statuses] statuses))
-     :dispatch [::filters-updated :fit-view]}))
+     ;; The sites are in the same places as before: the map can stay.
+     ;; LOIs follow the filter too, but are searched only as the map moves.
+     :dispatch-n [[::filters-updated]
+                  [:lipas.ui.loi.events/search]]}))
 
 (rf/reg-event-fx ::remove-status-filter
   (fn [{:keys [db]} [_ status]]
     {:db (update-in db [:search :filters :statuses] (comp disj set) status)
-     :dispatch [::filters-updated :fit-view]}))
+     :dispatch-n [[::filters-updated]
+                  [:lipas.ui.loi.events/search]]}))
 
 (rf/reg-event-fx ::set-type-filter
   (fn [{:keys [db]} [_ type-codes append?]]
     {:db (if append?
            (update-in db [:search :filters :type-codes] into type-codes)
            (assoc-in db [:search :filters :type-codes] type-codes))
+     :dispatch [::filters-updated :fit-view]}))
+
+(rf/reg-event-fx ::toggle-geometry-type-filter
+  (fn [{:keys [db]} [_ geometry-type on?]]
+    {:db (update-in db [:search :filters :geometry-types]
+                    #((if on? conj disj) (set %) geometry-type))
      :dispatch [::filters-updated :fit-view]}))
 
 (rf/reg-event-fx ::set-city-filter
@@ -348,41 +345,34 @@
 
 (rf/reg-event-fx ::set-results-view
   (fn [{:keys [db]} [_ view]]
-    {:db (assoc-in db [:search :results-view] view)
-     :dispatch-n [(when (= :list view) [::reset-sort-order])
-                  (when (= :list view) [::change-result-page-size 250])
-                  (when (= :table view) [::change-result-page-size 25])]}))
+    (let [new-db (-> db
+                     search-views/forget-return
+                     (assoc-in [:search :results-view] view)
+                     search-views/switch)]
+      {:db new-db
+       :fx [(when (not= (search-views/shown db) (search-views/shown new-db))
+              [:dispatch [::submit-search]])]})))
+
+(rf/reg-event-db ::remember-table-scroll
+  (fn [db [_ scroll-top]]
+    (assoc-in db [:search :table-scroll-top] scroll-top)))
 
 (rf/reg-event-db ::select-results-table-columns
   (fn [db [_ v]]
     (assoc-in db [:search :selected-results-table-columns] v)))
 
-(rf/reg-event-fx ::reset-sort-order
-  (fn [{:keys [db]} _]
-    {:db (assoc-in db [:search :sort] {:asc? false :sort-fn :score})
-     :dispatch [::submit-search]}))
-
-(defn resolve-sort-change
-  "If sort-fn has changed, reset sort order to ascending"
-  [db sort]
-  (if (= (-> db :search :sort :sort-fn) (sort :sort-fn))
-    sort
-    {:asc? true :sort-fn (sort :sort-fn)}))
-
 (rf/reg-event-fx ::change-sort-order
   (fn [{:keys [db]} [_ sort]]
-    (let [new-sort (resolve-sort-change db sort)]
-      {:db (update-in db [:search :sort] merge new-sort)
-       :dispatch [::submit-search]})))
+    {:db (update-in db [:search :sort] search-query/change-sort sort)
+     :dispatch [::submit-search]}))
 
-;; This can be combined with other sort options
 (rf/reg-event-fx ::toggle-sorting-by-distance
   (fn [{:keys [db]} _]
-    (let [path [:search :sort]]
-      {:db (update-in db path #(if (= (:sort-fn %) :score)
-                                 (merge % {:sort-fn :name :asc? true})
-                                 (merge % {:sort-fn :score :asc? false})))
-       :dispatch [::submit-search]})))
+    {:db (assoc-in db [:search :sort]
+                   (if (= :score (get-in db [:search :sort :sort-fn]))
+                     {:sort-fn :name :asc? true}
+                     {:sort-fn :score :asc? false}))
+     :dispatch [::submit-search]}))
 
 (rf/reg-event-fx ::change-result-page
   (fn [{:keys [db]} [_ page]]
@@ -417,15 +407,6 @@
     {:db (assoc-in db [:search :filters :properties-filters] {})
      :dispatch [::filters-updated :fit-view]}))
 
-(defn- kw->path [kw]
-  (-> kw name (str/split #"\.") (->> (mapv keyword))))
-
-(def data-keys
-  [:name :name-localized.se :name-localized.en :marketing-name :www
-   :phone-number :email :owner :admin :type.type-code
-   :renovation-years :construction-year :location.address :location.postal-code
-   :location.postal-office :location.city.city-code])
-
 ;; Used by quick-edit feature in search results table
 (rf/reg-event-fx ::save-edits
   (fn [{:keys [db]} [_ {:keys [lipas-id] :as data}]]
@@ -437,9 +418,7 @@
 
      ;; When all is fine we create new revision merged with edits from
      ;; the table and commit the new revision to the backend.
-      (let [d (->> (select-keys data data-keys)
-                   (reduce (fn [res [k v]] (assoc-in res (kw->path k) v)) {}))
-            r (-> (utils/make-revision s) (cutils/deep-merge d) utils/clean)
+      (let [r (-> (utils/make-revision s) (quick-edit/apply-edits data) utils/clean)
             cb (fn [] [[::submit-search]])]
         {:dispatch-n
          [[:lipas.ui.sports-sites.events/commit-rev r false cb]]})

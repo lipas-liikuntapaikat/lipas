@@ -65,6 +65,16 @@
     (-> (js/navigator.clipboard.writeText text)
         (.catch #(js/console.error "Copy to clipboard failed:" %)))))
 
+(rf/reg-fx ::write-clipboard!
+  ;; Like ::copy-to-clipboard!, but tells how it went: the browser may not
+  ;; let the page use the clipboard, or not have one (e.g. without https).
+  (fn [{:keys [text on-success on-failure]}]
+    (if-let [^js clipboard (.-clipboard js/navigator)]
+      (.then (.writeText clipboard text)
+             #(rf/dispatch on-success)
+             #(rf/dispatch on-failure))
+      (rf/dispatch on-failure))))
+
 (rf/reg-fx ::download-excel!
   ;; zipcelx (+ jszip) lives in the lazy :xlsx module; first export pays
   ;; a short module fetch, later ones call straight through.

@@ -132,7 +132,7 @@ Check by hand (the harness needs the tabs):
     `[:lipas.ui.project-devtools/set-privilege-override :loi/view false]`
     (reset: `[:lipas.ui.project-devtools/reset-overrides]`): old panel, no
     tabs, no "Muut kohteet" in the layers menu. **But** the LOI request still
-    goes out and the LOI layer stays full: `lipas.ui.search.events/can-view-lois?`
+    goes out and the LOI layer stays full: `lipas.search-views/can-view-lois?`
     reads the raw login, not the overrides. Dev-only; real users don't fetch.
 
 ## By hand / visual checks the harness doesn't do

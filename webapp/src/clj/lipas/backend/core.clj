@@ -163,7 +163,7 @@
   request — which is what makes the account's `email_verified_via` true.
 
   The account starts with no roles; a LIPAS admin grants them after reading the
-  notification sent to lipasinfo."
+  notification sent to Lipas support."
   [db emailer {:keys [token username password user-data]}]
   (let [email (or (jwt/unsign-email-verification-token token)
                   (throw (ex-info "Invalid or expired registration link"
@@ -175,7 +175,7 @@
                :email-verified-at  (java.sql.Timestamp/from (java.time.Instant/now))
                :email-verified-via "registration"}]
     (add-user! db user)
-    (email/send-register-notification! emailer "lipasinfo@jyu.fi" user)
+    (email/send-register-notification! emailer "lipas@lvv.fi" user)
     {:status "OK"}))
 
 ;;; Email change ;;;
@@ -1211,6 +1211,17 @@
                                 distinct vec not-empty)
 
          search-meta {:name (utils/->sortable-name (:name sports-site))
+                      ;; Sort keys for the free-text columns the results table
+                      ;; offers. nil (→ field absent → sorts last) for values
+                      ;; that only look like content: blanks, and the "-" a
+                      ;; user types into a mandatory field they can't fill.
+                      ;; The document keeps whatever they entered.
+                      :sort {:marketing-name (utils/->sortable-text (:marketing-name sports-site))
+                             :www (utils/->sortable-text (:www sports-site))
+                             :email (utils/->sortable-text (:email sports-site))
+                             :phone-number (utils/->sortable-text (:phone-number sports-site))
+                             :address (utils/->sortable-text (-> sports-site :location :address))
+                             :postal-office (utils/->sortable-text (-> sports-site :location :postal-office))}
                       :admin {:name (-> sports-site :admin admins)}
                       :owner {:name (-> sports-site :owner owners)}
                       :owner-org-id owner-org-id
@@ -1229,7 +1240,14 @@
                        ;; Ids are aggregated on by the sports stats grouping
                        :province {:id province-id :name (:name province)}
                        :avi-area {:id avi-id :name (:name avi-area)}
-                       :simple-geoms (gis/simplify-safe fcoll)}
+                       :simple-geoms (gis/simplify-safe fcoll)
+                       ;; The map search picks the largest sites in view by
+                       ;; this, see lipas.search-query/->largest-aggs
+                       :size (try (gis/total-size fcoll)
+                                  (catch Exception ex
+                                    (log/warn ex "Failed to calc size for lipas-id"
+                                              (:lipas-id sports-site))
+                                    nil))}
                       :type
                       {:name (-> type-code types :name)
                        :tags (-> type-code types :tags)
@@ -2086,7 +2104,7 @@
   (newsletter/subscribe config user))
 
 (defn send-feedback! [emailer feedback]
-  (email/send-feedback-email! emailer "lipasinfo@jyu.fi" feedback))
+  (email/send-feedback-email! emailer "lipas@lvv.fi" feedback))
 
 (defn check-sports-site-name [search-cli {:keys [lipas-id name]}]
   (let [query {:size 1

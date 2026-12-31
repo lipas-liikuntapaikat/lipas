@@ -116,11 +116,11 @@
 
                        ;; Lazily load data for the new org-management tabs
                        ;; The Our-sites list is driven by bulk-ops' editable-sites
-                       ;; (owned ∪ granted, with :owned?); the "owned" fetch stays
-                       ;; only for the card / setup-checklist counts.
+                       ;; (owned ∪ granted, with :owned?); the "editable"
+                       ;; fetch is only the setup-checklist's count.
         (= tab "our-sites")
         (assoc :fx [[:dispatch [:lipas.ui.bulk-operations.events/init {:org-id org-id}]]
-                    [:dispatch [::get-org-sites org-id "owned"]]])
+                    [:dispatch [::get-org-sites org-id "editable"]]])
 
         (= tab "history")
         (assoc :dispatch [::get-org-history org-id])
@@ -676,7 +676,7 @@
 (rf/reg-event-fx ::reclaim-now-success
   (fn [{:keys [db]} [_ org-id resp]]
     {:fx [[:dispatch [::close-claim-dialog]]
-          [:dispatch [::get-org-sites org-id "owned"]]
+          [:dispatch [::get-org-sites org-id "editable"]]
           [:dispatch [:lipas.ui.events/set-active-notification
                       {:message ((:translator db) :lipas.org/reclaim-success
                                                   (:sites-claimed resp))
@@ -760,12 +760,157 @@
   (fn [{:keys [db]} [_ org-id resp]]
     {:fx [[:dispatch [::close-release-dialog]]
           [:dispatch [:lipas.ui.bulk-operations.events/deselect-all-sites]]
-                         ;; the Kohteet list + owned-count badge both go stale
+                         ;; the Kohteet list + the setup-checklist's count both go stale
           [:dispatch [:lipas.ui.bulk-operations.events/get-editable-sites]]
-          [:dispatch [::get-org-sites org-id "owned"]]
+          [:dispatch [::get-org-sites org-id "editable"]]
           [:dispatch [:lipas.ui.events/set-active-notification
                       {:message ((:translator db) :lipas.org/release-success
                                                   (:sites-released resp))
+                       :success? true}]]]}))
+
+;; --- Waive edit access: an org gives up access it was granted. Self-service
+;; for the org admin like release, but nothing else about the site changes, so
+;; the dialog only needs the rows the list already has (no preview request). ---
+
+(rf/reg-event-db ::open-waive-dialog
+  ;; sites = the list's rows ({:lipas-id :name}) the org has a grant on
+  (fn [db [_ org-id sites]]
+    (assoc-in db [:org :waive-dialog] {:open?  true
+                                       :org-id org-id
+                                       :sites  (vec (sort-by :name sites))})))
+
+(rf/reg-event-db ::close-waive-dialog
+  ;; :sites stay through MUI's exit fade, like ::close-release-dialog
+  (fn [db _]
+    (update-in db [:org :waive-dialog] assoc :open? false :in-progress? false)))
+
+(rf/reg-event-fx ::confirm-waive
+  (fn [{:keys [db]} _]
+    (let [{:keys [org-id sites]} (get-in db [:org :waive-dialog])]
+      {:db (assoc-in db [:org :waive-dialog :in-progress?] true)
+       :http-xhrio
+       {:method :post
+        :uri (str (:backend-url db) "/actions/waive-org-edit-access")
+        :headers (auth-headers db)
+        :params {:org-id (utils/->uuid-safe org-id) :lipas-ids (mapv :lipas-id sites)}
+        :timeout reclaim-timeout-ms
+        :format (ajax/transit-request-format)
+        :response-format (ajax/transit-response-format)
+        :on-success [::waive-success]
+        :on-failure [::waive-failure]}})))
+
+(rf/reg-event-fx ::waive-failure
+  (fn [{:keys [db]} [_ resp]]
+    {:db (assoc-in db [:org :waive-dialog :in-progress?] false)
+     :dispatch [::failure resp]}))
+
+(rf/reg-event-fx ::waive-success
+  (fn [{:keys [db]} [_ resp]]
+    {:fx [[:dispatch [::close-waive-dialog]]
+          [:dispatch [:lipas.ui.bulk-operations.events/deselect-all-sites]]
+          ;; refetches the list and the counts
+          [:dispatch [::set-current-tab "our-sites"]]
+          [:dispatch [:lipas.ui.events/set-active-notification
+                      {:message ((:translator db) :lipas.org/waive-success
+                                                  (:sites-waived resp))
+                       :success? true}]]]}))
+
+;; --- Grant edit access (LIPAS admin): search sites that have no owner org,
+;; pick, grant. The filter is a one-off search kept in the dialog. It is not the
+;; org's ownership rule, because org admins may request ownership by that. ---
+
+(def ^:private default-grant-statuses
+  "Same as the Kohteet list's default, so what gets granted shows up there."
+  ["active" "out-of-service-temporarily"])
+
+(rf/reg-event-db ::open-grant-dialog
+  ;; site-filter (optional) prefills the search, e.g. with the ownership rule
+  (fn [db [_ org-id site-filter]]
+    (assoc-in db [:org :grant-dialog]
+              {:open? true
+               :org-id org-id
+               :site-filter (assoc (select-keys site-filter [:city-codes :owners :type-codes :activities])
+                                   :statuses default-grant-statuses)
+               :selection #{}})))
+
+(rf/reg-event-db ::close-grant-dialog
+  (fn [db _]
+    (update-in db [:org :grant-dialog] assoc :open? false :in-progress? false)))
+
+(rf/reg-event-db ::set-grant-filter
+  ;; Results belong to the filter they were searched with: changing it drops
+  ;; them, so nothing outside the visible filter can stay selected.
+  (fn [db [_ k v]]
+    (update-in db [:org :grant-dialog]
+               (fn [dialog]
+                 (-> dialog
+                     (assoc-in [:site-filter k] (vec v))
+                     (assoc :selection #{})
+                     (dissoc :preview :searching?))))))
+
+(rf/reg-event-fx ::search-grantable-sites
+  (fn [{:keys [db]} _]
+    (let [{:keys [org-id site-filter]} (get-in db [:org :grant-dialog])]
+      {:db (-> db
+               (assoc-in [:org :grant-dialog :searching?] true)
+               (assoc-in [:org :grant-dialog :selection] #{})
+               (update-in [:org :grant-dialog] dissoc :preview))
+       :http-xhrio
+       {:method :post
+        :uri (str (:backend-url db) "/actions/preview-org-edit-grants")
+        :headers (auth-headers db)
+        :params {:org-id org-id :site-filter site-filter}
+        :format (ajax/json-request-format)
+        :response-format (ajax/json-response-format {:keywords? true})
+        :on-success [::search-grantable-sites-success org-id site-filter]
+        :on-failure [::search-grantable-sites-failure]}})))
+
+(rf/reg-event-db ::search-grantable-sites-success
+  (fn [db [_ org-id site-filter resp]]
+    (let [dialog (get-in db [:org :grant-dialog])]
+      ;; ignore a response to a search the user has since changed
+      (if (= [org-id site-filter] [(:org-id dialog) (:site-filter dialog)])
+        (update-in db [:org :grant-dialog] assoc :preview resp :searching? false)
+        db))))
+
+(rf/reg-event-fx ::search-grantable-sites-failure
+  (fn [{:keys [db]} [_ resp]]
+    {:db (assoc-in db [:org :grant-dialog :searching?] false)
+     :dispatch [::failure resp]}))
+
+(rf/reg-event-db ::select-grant-sites
+  (fn [db [_ lipas-ids selected?]]
+    (update-in db [:org :grant-dialog :selection]
+               #(reduce (if selected? conj disj) (or % #{}) lipas-ids))))
+
+(rf/reg-event-fx ::confirm-grant
+  (fn [{:keys [db]} _]
+    (let [{:keys [org-id selection]} (get-in db [:org :grant-dialog])]
+      {:db (assoc-in db [:org :grant-dialog :in-progress?] true)
+       :http-xhrio
+       {:method :post
+        :uri (str (:backend-url db) "/actions/grant-org-edit-access")
+        :headers (auth-headers db)
+        :params {:org-id (utils/->uuid-safe org-id) :lipas-ids (vec (sort selection))}
+        :timeout reclaim-timeout-ms
+        :format (ajax/transit-request-format)
+        :response-format (ajax/transit-response-format)
+        :on-success [::grant-success]
+        :on-failure [::grant-failure]}})))
+
+(rf/reg-event-fx ::grant-failure
+  (fn [{:keys [db]} [_ resp]]
+    {:db (assoc-in db [:org :grant-dialog :in-progress?] false)
+     :dispatch [::failure resp]}))
+
+(rf/reg-event-fx ::grant-success
+  (fn [{:keys [db]} [_ resp]]
+    {:fx [[:dispatch [::close-grant-dialog]]
+          ;; show the result: the granted sites are listed on this tab
+          [:dispatch [::set-current-tab "our-sites"]]
+          [:dispatch [:lipas.ui.events/set-active-notification
+                      {:message ((:translator db) :lipas.org/grant-success
+                                                  (:sites-granted resp))
                        :success? true}]]]}))
 
 ;; =====================================================================

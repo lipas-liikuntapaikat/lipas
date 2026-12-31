@@ -84,7 +84,8 @@
   [:> Tooltip {:title (or tooltip "") :placement "top"}
    [:span
     [:> Fab (merge props {:on-click on-click :size "small"})
-     [:> Icon "delete"]]]])
+     ;; Delete actions are red everywhere.
+     [:> Icon {:color (if (:disabled props) "disabled" "error")} "delete"]]]])
 
 (defn confirming-delete-button [{:keys [on-delete tooltip confirm-tooltip]}]
   [:<>
@@ -93,7 +94,8 @@
      :placement "top"}
     [:span
      [:> IconButton
-      {:on-click (fn [e]
+      {:color "error"
+       :on-click (fn [e]
                    (when (js/confirm confirm-tooltip)
                      (on-delete e)))}
       [:> Icon "delete"]]]]])

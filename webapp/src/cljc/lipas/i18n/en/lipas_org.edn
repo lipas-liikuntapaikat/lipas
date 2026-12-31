@@ -112,6 +112,23 @@
  :releasing "Releasing ownership… this may take a moment"
  :release-success "Released ownership of {1} site(s)"
 
+ ;; edit access without ownership: an org gives it up / a LIPAS admin grants it
+ :waive-edit-access "Give up edit access"
+ :waive-title "Confirm giving up edit access"
+ :waive-help "The organization will no longer be able to edit these sites, and they leave its site list. Permissions given directly to people stay. The sites' owner and other details don't change. Only the site's owner organization or LIPAS administration can restore the access."
+ :waive-affects "Sites to give up edit access to"
+ :waive-success "Gave up edit access to {1} site(s)"
+ :grant-open "Add edit access"
+ :grant-title "Grant edit access"
+ :grant-help "The organization can edit the selected sites, but their owner doesn't change. Use this when the organization maintains sites it doesn't own."
+ :grant-search "Find sites"
+ :grant-search-hint "Choose at least a municipality, owner, type or activity."
+ :grant-n-found "Sites that can be granted: {1}"
+ :grant-owned-excluded "Left out {1}: the site has an owner organization, which shares edit access itself."
+ :grant-already-granted "Left out {1}: the organization already has edit access."
+ :grant-success "Edit access granted to {1} site(s)"
+ :grant-instead-help "If the organization only maintains sites and doesn't own them, grant it edit access instead. The owner stays as it is."
+
  ;; setup checklist (LIPAS-admin one-time org setup)
  :setup-title "Organization setup"
  :setup-step-type "Type & ownership rule"
@@ -191,7 +208,7 @@
  :role-owner "Owner"
  :role-owner-tooltip "People belonging to this organization get edit access through the organization."
  :role-shared "Shared"
- :role-shared-tooltip "The owner organization has shared edit access with this organization."
+ :role-shared-tooltip "The organization has been given edit access to the site without owning it."
  :role-catalog "Role template"
  :role-catalog-tooltip "Members of the organization can get edit access through the organization's role templates."
  :role-activity "Activity"

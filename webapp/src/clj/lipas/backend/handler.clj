@@ -13,6 +13,7 @@
             [lipas.backend.jwt :as jwt]
             [lipas.backend.middleware :as mw]
             [lipas.backend.org :as org]
+            [lipas.backend.org-grants :as org-grants]
             [lipas.backend.org-takeover :as org-takeover]
             [lipas.backend.ptv.handler :as ptv-handler]
             [lipas.backend.ptv.workbench :as workbench-handler]
@@ -971,6 +972,45 @@
                                                       :lipas-ids lipas-ids
                                                       :owner owner)}))}}]
 
+      ;; --- Edit grants in bulk. LIPAS admins grant an org edit access to sites
+      ;; that have no owner org; the org's admin may waive any access it was
+      ;; granted (authority-shedding ⇒ self-service, like release). ---
+        ["/actions/preview-org-edit-grants"
+         {:post
+          {:no-doc true
+           :require-privilege :users/manage
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:site-filter org-schema/edit-grant-filter]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id site-filter]} (-> req :parameters :body)]
+                        {:status 200
+                         :body (org-grants/preview db org-id site-filter)}))}}]
+        ["/actions/grant-org-edit-access"
+         {:post
+          {:no-doc true
+           :require-privilege :users/manage
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:lipas-ids [:vector {:min 1} #'sports-site-schema/lipas-id]]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id lipas-ids]} (-> req :parameters :body)]
+                        (if (org/get-org db org-id)
+                          {:status 200
+                           :body (org-grants/grant! db search org-id (:identity req) lipas-ids)}
+                          {:status 404 :body {:error "Organization not found"}})))}}]
+        ["/actions/waive-org-edit-access"
+         {:post
+          {:no-doc true
+           :require-privilege (org-gate db :org/manage)
+           :parameters {:body [:map
+                               [:org-id org-schema/org-id]
+                               [:lipas-ids [:vector {:min 1} #'sports-site-schema/lipas-id]]]}
+           :handler (fn [req]
+                      (let [{:keys [org-id lipas-ids]} (-> req :parameters :body)]
+                        {:status 200
+                         :body (org-grants/waive! db search org-id (:identity req) lipas-ids)}))}}]
+
       ;; --- Take-over approvals: lipas-admin reviews requested claims ---
         ["/actions/list-org-takeover-requests"
          {:post
@@ -1110,7 +1150,7 @@
         ["/actions/register"
          {:post
           {:no-doc true
-           ;; Self-registration step 2: creates the account and mails lipasinfo.
+           ;; Self-registration step 2: creates the account and mails Lipas support.
            ;; Gated by the email-verification token from step 1; the email is
            ;; read from the token, and only the coerced `:parameters` are used —
            ;; never the raw body — so nothing the client adds (permissions,
@@ -1841,7 +1881,7 @@
           {:no-doc true
            :require-privilege :ai-assistant/use
            ;; Was `assistant/escalation-rate-limit` (5 per 24 h per user).
-           ;; Mails lipasinfo through the job queue, so the budget bounds an
+           ;; Mails Lipas support through the job queue, so the budget bounds an
            ;; ops-inbox flood rather than a model bill.
            :rate-limit {:key :user :window-ms rate-limit/day-ms :max 5}
            :parameters {:body [:map

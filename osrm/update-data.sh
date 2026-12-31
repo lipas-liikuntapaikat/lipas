@@ -2,8 +2,6 @@
 
 set -e
 
-source ../.env.sh
-
 # Download latest dataset
 wget https://download.geofabrik.de/europe/finland-latest.osm.pbf
 

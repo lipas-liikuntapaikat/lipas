@@ -1,10 +1,12 @@
 {:after-one-month "Kuukauden kuluttua",
  :after-six-months "Puolen vuoden kuluttua",
+ :date-in-past "Muistutuksen ajankohdan täytyy olla tulevaisuudessa",
  :description "Viesti lähetetään sähköpostiisi valittuna ajankohtana",
  :in-a-week "Viikon kuluttua",
  :in-a-year "Vuoden kuluttua",
  :message "Viesti",
  :placeholder "Muista tarkistaa liikuntapaikka \"{1}\" {2}",
+ :remind-after-closing "Lisää muistutus tarkistaa, onko paikka taas käytössä",
  :select-date "Valitse päivämäärä",
  :title "Lisää muistutus",
  :tomorrow "Huomenna"}

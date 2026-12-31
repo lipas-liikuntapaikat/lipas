@@ -24,12 +24,12 @@ every answer in the KB and cites sources with deep links.
   task types `RETRIEVAL_DOCUMENT` (ingest, with title) / `RETRIEVAL_QUERY`.
 - Registered users only, gated by a new `:ai-assistant/use` privilege
   (rollout: `:admin` first, then basic privilege set at GA).
-- lipasinfo email-history harvesting is **scoped out** pending PM/DPO decision.
+- Lipas support email-history harvesting is **scoped out** pending PM/DPO decision.
   The pipeline is source-agnostic so it can slot in later.
 - Aggregate-statistics tools ("how many X in Y") are out — v1 tools target
   data-maintenance workflows (stale sites, missing data).
 - Escalation to human support is a first-class tool (two-phase confirm,
-  sends email to lipasinfo@jyu.fi under the hood).
+  sends email to lipas@lvv.fi under the hood).
 
 ## Indices
 
@@ -75,7 +75,7 @@ topics = KB content backlog.
    Luontoon.fi content guides, data-model docs.
 4. **YouTube (one-off)** — Lipasinfo channel (@lipasinfo7382) + Luontoon.fi
    playlist; transcripts via Gemini video input; citations carry timestamps.
-5. ~~lipasinfo email history~~ — parked (PM/DPO). Escalation emails (below)
+5. ~~Lipas support email history~~ — parked (PM/DPO). Escalation emails (below)
    are designed to be the clean future corpus if green-lit.
 
 One-off ingestion is *migration*, not mirroring: after ingest, canonical
@@ -101,7 +101,7 @@ Authored/ingested entries pass through:
 3. **Dedup**: embedding cosine > ~0.9 → LLM judge merges.
 4. **Consistency** (mechanical): referenced type codes exist, deep links
    resolve, lang present, embedding-model current.
-5. **Review status**: enters as `machine`; Lipasinfo flips to `reviewed` in a
+5. **Review status**: enters as `machine`; Lipas support flips to `reviewed` in a
    lightweight admin list. Agent prefers reviewed docs and cites vintage.
 6. **Golden eval set**: ~40 hand-authored questions (emails are out of scope)
    stored in repo; retrieval eval (top-3 hit rate: bm25 / knn / hybrid) +
@@ -144,7 +144,7 @@ Agent may *propose* escalation, never send unilaterally:
 2. Widget renders a confirmation card: editable summary + notice
    ("Lähetän kysymyksesi LIPAS-tukeen, saat vastauksen sähköpostiisi …") +
    Send/Cancel.
-3. On confirm, a separate endpoint emails lipasinfo@jyu.fi via the existing
+3. On confirm, a separate endpoint emails lipas@lvv.fi via the existing
    emailer: subject `[LIPAS-avustaja] <summary>` + conversation id, edited
    summary, trimmed transcript (last N turns), context snapshot (view,
    selected site as lipas.fi link, org, role scope), `Reply-To:` user's
@@ -222,7 +222,7 @@ system prompt as a structured block.
 
 - YouTube corpus boundary confirmation + the Google Drive-hosted
   *Melonnan sisällönsyötön ohje*.
-- Who at Lipasinfo owns `review-status` triage.
+- Who at Lipas support owns `review-status` triage.
 - PM/DPO decision on email-history harvesting (design accommodates it).
 - Later (v1.5+): public-data search tools over site descriptions,
   anchor-seeded chat openers, related-articles via kNN.

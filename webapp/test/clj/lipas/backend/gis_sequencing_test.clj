@@ -10,6 +10,9 @@
   The rest of lipas.backend.gis is covered by lipas.backend.gis-test."
   (:require [clojure.string :as str]
             [clojure.test :as t :refer [deftest is testing]]
+            [clojure.test.check.clojure-test :refer [defspec]]
+            [clojure.test.check.generators :as gen]
+            [clojure.test.check.properties :as prop]
             [lipas.backend.gis :as gis]))
 
 ;; ============================================================================
@@ -287,6 +290,40 @@
       (is (= ["segment1" "segment2" "segment3"]
              (mapv :id features))
           "Segments should be in geographic sequence"))))
+
+;; ============================================================================
+;; Every part is kept
+;; ============================================================================
+
+(defn- ->fcoll [& lines]
+  {:type "FeatureCollection"
+   :features (vec (map-indexed (fn [i coords]
+                                 {:type "Feature"
+                                  :id (str i)
+                                  :geometry {:type "LineString" :coordinates coords}})
+                               lines))})
+
+(defn- same-parts? [fcoll]
+  (= (frequencies (:features fcoll))
+     (frequencies (:features (gis/sequence-features fcoll)))))
+
+(deftest parts-with-the-same-ends-test
+  (testing "two ways between the same places"
+    (is (same-parts? (->fcoll [[0 0] [1 1] [2 0]] [[0 0] [1 -1] [2 0]]))))
+  (testing "there one way and back another"
+    (is (same-parts? (->fcoll [[0 0] [1 1] [2 0]] [[2 0] [1 -1] [0 0]]))))
+  (testing "as a part of a longer route"
+    (is (same-parts? (->fcoll [[2 0] [3 0]] [[0 0] [1 1] [2 0]] [[-1 0] [0 0]] [[2 0] [1 -1] [0 0]] [[0 0] [2 0]]))))
+  (testing "two loops from the same place"
+    (is (same-parts? (->fcoll [[0 0] [1 1] [1 0] [0 0]] [[0 0] [-1 -1] [-1 0] [0 0]]))))
+  (testing "the same line twice"
+    (is (same-parts? (->fcoll [[0 0] [1 1]] [[0 0] [1 1]] [[1 1] [0 0]])))))
+
+(defspec every-part-is-kept 500
+  ;; Few places, so that parts often have the same ends
+  (let [place (gen/tuple (gen/choose 0 2) (gen/choose 0 1))]
+    (prop/for-all [lines (gen/vector (gen/vector place 2 4) 1 7)]
+                  (same-parts? (apply ->fcoll lines)))))
 
 ;; ============================================================================
 ;; Edge Cases

@@ -24,7 +24,7 @@
   (fn [[dismissed front-page? map-view?] _]
     ;; One `(when <who should see it> :notice-id)` per notice, in display
     ;; order.
-    (->> [(when (or front-page? map-view?) :maintenance)]
+    (->> [(when (or front-page? map-view?) :lvv-transfer)]
          (remove nil?)
          (remove dismissed)
          vec)))

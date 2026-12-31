@@ -152,12 +152,14 @@
   (fn [[lipas-admin? org-admin? org-member?] [_ capability _org-id]]
     (case capability
       ;; lipas-admin only — the ceiling
-      (:org/edit-type+ownership :org/edit-catalog :org/create)
+      (:org/edit-type+ownership :org/edit-catalog :org/create
+                                :org/grant-edit-access)
       (boolean lipas-admin?)
 
       ;; lipas-admin or org-admin
       (:org/edit-contact :org/edit-ptv :org/manage-members :org/grant-site-edit
-                         :org/view-history :org/edit-instructions :org/release-sites)
+                         :org/view-history :org/edit-instructions :org/release-sites
+                         :org/waive-edit-access)
       (boolean (or lipas-admin? org-admin?))
 
       ;; any member
@@ -192,18 +194,12 @@
     (get-in db [:org :catalog-editor])))
 
 ;; --- Our sites (Phase D) ---
-;; The Our-sites tab is driven by bulk-ops' editable-sites; only the "owned"
-;; count survives here (card + setup-checklist). The former :editable / filtered
-;; our-sites subs are gone with that rewrite.
-(rf/reg-sub ::org-owned-sites
+;; The Our-sites tab is driven by bulk-ops' editable-sites; only this count
+;; (owned + granted, for the setup-checklist) lives here. ::get-org-sites
+;; fetches count-only — the response is {:total n :sites []}
+(rf/reg-sub ::editable-sites-count
   (fn [db _]
-    (get-in db [:org :sites :owned])))
-
-;; ::get-org-sites fetches count-only — the response is {:total n :sites []}
-(rf/reg-sub ::owned-sites-count
-  :<- [::org-owned-sites]
-  (fn [owned _]
-    (or (:total owned) 0)))
+    (get-in db [:org :sites :editable :total] 0)))
 
 ;; in-flight flag for the (slow, synchronous) reclaim/approve op → drives the
 ;; dialog spinner + button disabling
@@ -256,6 +252,15 @@
 (rf/reg-sub ::releasing?
   (fn [db _]
     (boolean (get-in db [:org :releasing?]))))
+
+;; --- Edit grants: waive (org admin) and grant (LIPAS admin) dialogs ---
+(rf/reg-sub ::waive-dialog
+  (fn [db _]
+    (get-in db [:org :waive-dialog])))
+
+(rf/reg-sub ::grant-dialog
+  (fn [db _]
+    (get-in db [:org :grant-dialog])))
 
 (rf/reg-sub ::ptv-member-suggestions
   (fn [db _]

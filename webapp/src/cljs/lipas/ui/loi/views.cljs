@@ -23,6 +23,7 @@
             [lipas.ui.map.import :as import]
             [lipas.ui.sports-sites.activities.views :as activities-views]
             [lipas.ui.utils :refer [<== ==>] :as utils]
+            [lipas.utils :as cutils]
             [reagent.core :as r]))
 
 (defn lang-selector
@@ -131,9 +132,7 @@
 
 (defn images
   [{:keys [value on-change locale label read-only? lipas-id helper-text image-props]}]
-  (r/with-let [state (r/atom (->> value
-                                  (map #(assoc % :id (gensym)))
-                                  (utils/index-by :id)))
+  (r/with-let [state (r/atom (cutils/index-in-order value))
                dialog-init-state {:open? false
                                   :data  nil
                                   :mode  :edit}
@@ -201,8 +200,8 @@
                                         (mapv #(dissoc % :id)))))
 
           :on-user-sort (fn [items]
-                          (on-change (->> items
-                                          (mapv #(dissoc % :id)))))
+                          (reset! state (cutils/index-in-order (map #(get @state (:id %)) items)))
+                          (on-change (mapv #(dissoc % :id) (vals @state))))
 
           :on-custom-hover-in (fn [evt item]
                                 (let [img-url (get-in item [:cms :public-urls :medium]
@@ -267,7 +266,7 @@
         (when (not editing?)
           [:> IconButton
            {:style    {:margin-left "-0.25em"}
-            :on-click #(==> [:lipas.ui.map.events/unselected])}
+            :on-click #(==> [:lipas.ui.map.events/show-loi nil])}
            [:> Icon "close"]])]]]
 
      ;; Status

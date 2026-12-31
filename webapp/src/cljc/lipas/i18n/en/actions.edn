@@ -1,6 +1,7 @@
 {:actions "Actions",
  :add "Add"
- :back "Back"
+ :back "Back",
+ :back-to-top "Back to top"
  :browse-to-map "Go to map view",
  :browse-to-portal "Enter portal",
  :cancel "Cancel",
@@ -15,6 +16,7 @@
  :done "Done"
  :download "Download",
  :download-excel "Download",
+ :drag-to-reorder "Drag to change the order",
  :duplicate "Duplicate",
  :edit "Edit",
  :fill-data "Fill",

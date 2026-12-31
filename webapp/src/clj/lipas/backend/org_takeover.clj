@@ -29,7 +29,7 @@
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]))
 
-(defn- ownership-clauses
+(defn ownership-clauses
   "HoneySQL where-clauses for the ownership rule's up-to-four AND-combined axes
   (empty when the rule matches nothing). `city_code` is text so its codes compare
   as strings; `type_code` is an integer column; activities are jsonb keys under
@@ -203,6 +203,29 @@
      :status          status
      :sites           sites}))
 
+(defn append-revisions!
+  "Append each of `sites` (already changed) as a new revision in `tx`, then
+  index them all in one bulk request; returns the saved docs. The indexing is
+  inside the transaction on purpose: if it fails, the revisions roll back too.
+
+  Every revision gets a fresh :event-date. Reusing the stored one would create a
+  duplicate (lipas-id, event-date) pair (the FE keys history by event-date) and
+  misdate the change. Trusted path — the caller authorizes."
+  [tx db search actor sites]
+  (let [updated (mapv (fn [site]
+                        (core/upsert-sports-site!* tx actor (assoc site :event-date (utils/timestamp))))
+                      sites)]
+    ;; One bulk index instead of a round trip per site (~350ms/site);
+    ;; refresh=wait_for, so a list refetched right after sees the change.
+    ;; The index context carries org names and is resolved once per batch.
+    (when (seq updated)
+      (let [idx       (get-in search [:indices :sports-site :search])
+            index-ctx (core/index-context db)]
+        (search/bulk-index-sync! (:client search)
+                                 (search/->bulk idx :lipas-id
+                                                (map #(core/enrich % index-ctx) updated)))))
+    updated))
+
 (defn approve!
   "Apply ownership to EXACTLY the request's stored lipas-ids snapshot (what the
   requester selected / the rule matched at request time — never a rule re-run,
@@ -256,27 +279,13 @@
                                  ;; already owned by this org (claimed between
                                  ;; request and approval) → idempotent skip
                                (remove #(= (str org-id) (some-> (:owner-org-id %) str))))
-                updated (doall
+                updated (append-revisions!
+                          tx db search actor
                           (for [site claimable]
-                             ;; fresh :event-date — reusing the stored one would create
-                             ;; a duplicate (lipas-id, event-date) revision pair (FE
-                             ;; history keys by event-date) and misdate the claim
-                            (->> (cond-> (assoc site
-                                                :event-date    (utils/timestamp)
-                                                :owner-org-id  (str org-id)
-                                                :acting-org-id (str org-id))
-                                   owner-enum (assoc :owner owner-enum))
-                                 (core/upsert-sports-site!* tx actor))))]
-              ;; one bulk index for all of them (refresh=wait_for, so the immediate
-              ;; "our sites" refresh after a reclaim sees the freshly-claimed sites)
-            (when (seq updated)
-              (let [idx (get-in search [:indices :sports-site :search])
-                      ;; resolved once per batch — owner just changed, so the docs
-                      ;; must carry the new owner org's name (F15)
-                    index-ctx (core/index-context db)]
-                (search/bulk-index-sync! (:client search)
-                                         (search/->bulk idx :lipas-id
-                                                        (map #(core/enrich % index-ctx) updated)))))
+                            (cond-> (assoc site
+                                           :owner-org-id  (str org-id)
+                                           :acting-org-id (str org-id))
+                              owner-enum (assoc :owner owner-enum))))]
             (count updated)))]
     {:status        "approved"
      :org-id        (str org-id)
@@ -372,23 +381,13 @@
           (let [owned   (->> (db/get-sports-sites-by-lipas-ids tx lipas-ids)
                              (map core/enrich-activities)
                              (filter #(= (str org-id) (some-> (:owner-org-id %) str))))
-                updated (doall
+                updated (append-revisions!
+                          tx db search actor
                           (for [site owned]
-                           ;; fresh :event-date — reusing the stored one would
-                           ;; collide with the previous revision (FE history keys
-                           ;; by event-date) and misdate the release
-                            (->> (cond-> (-> site
-                                             (dissoc :owner-org-id :edit-grants)
-                                             (assoc :event-date    (utils/timestamp)
-                                                    :acting-org-id (str org-id)))
-                                   owner (assoc :owner owner))
-                                 (core/upsert-sports-site!* tx actor))))]
-            (when (seq updated)
-              (let [idx       (get-in search [:indices :sports-site :search])
-                    index-ctx (core/index-context db)]
-                (search/bulk-index-sync! (:client search)
-                                         (search/->bulk idx :lipas-id
-                                                        (map #(core/enrich % index-ctx) updated)))))
+                            (cond-> (-> site
+                                        (dissoc :owner-org-id :edit-grants)
+                                        (assoc :acting-org-id (str org-id)))
+                              owner (assoc :owner owner))))]
             (count updated)))]
     {:org-id         (str org-id)
      :sites-released released-count
