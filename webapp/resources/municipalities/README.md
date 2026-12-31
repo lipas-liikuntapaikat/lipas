@@ -39,4 +39,4 @@ six decimals.
 3. Point `resource-path` in `lipas.backend.municipalities` at the new file,
    delete the old one, and check every code exists in `lipas.data.cities`
    (`lipas.backend.municipalities-test` does).
-4. Reindex LOIs (`lipas.search-indexer/index-search-lois!`).
+4. Reindex LOIs (`lipas.search-indexer/reindex-lois!`).

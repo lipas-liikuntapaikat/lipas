@@ -261,3 +261,31 @@ SELECT *
 FROM sports_site_current
 WHERE document #>> '{ptv,org-id}' = :ptv_org_id
   AND document #>> '{ptv,publishing-status}' = 'Published'
+
+-- :name get-current-revisions
+-- :command :query
+-- :result :many
+-- :doc Which revision (row id) of each site is the current one
+SELECT lipas_id, id, type_code
+FROM sports_site_current
+
+-- :name get-revisions-by-ids
+-- :command :query
+-- :result :many
+-- :doc Revisions by their row ids
+SELECT *
+FROM sports_site
+WHERE id IN (:v*:ids)
+
+-- :name get-open-writers
+-- :command :query
+-- :result :many
+-- :doc The open transactions that have written to :table. They hold this lock
+-- :doc from their first write until they end, and it's in nobody's way.
+SELECT virtualtransaction
+FROM pg_locks
+WHERE locktype = 'relation'
+  AND mode = 'RowExclusiveLock'
+  AND granted
+  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND relation = :table ::regclass

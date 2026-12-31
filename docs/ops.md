@@ -183,7 +183,21 @@ scp + the same installer; the server's `/var/lipas` checkout stays untouched.
 4. Verifies `https://localhost/api/health` end-to-end; stamps `/var/lipas/DEPLOYED`
 5. Optionally reindexes Elasticsearch: `--reindex` sports sites,
    `--reindex-lois` LOIs (Muut kohteet). Each builds a new index and swaps
-   its alias; a failed one leaves the old index serving and fails the deploy
+   its alias. A failed one fails the deploy. It leaves the old index serving,
+   unless it failed at or after the swap: then the new one may be live and miss
+   saves made during the reindex. The log says so. Reindex again once the cause
+   is fixed
+
+A reindex refuses to replace the live index with one less than half its size. If
+fewer is right, or if the log says that the live index is broken, first make sure
+that the database is the right one and complete. No deploy passes the flag that
+skips this check, so run the reindex on the server:
+
+```bash
+cd /var/lipas && source .env.sh
+docker compose run --rm backend-index-search --accept-fewer         # sports sites
+docker compose run --rm backend-index-search --lois --accept-fewer  # LOIs
+```
 
 ### Self-hosted runners
 

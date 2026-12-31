@@ -111,9 +111,11 @@ Or from REPL:
 ((requiring-resolve 'lipas.search-indexer/main) (user/db) (user/search) "legacy")
 ```
 
-A site whose document can't be built is logged and left out, and the rest are
-indexed. The log ends with the ids of the sites left out. If there are more than
-10 of them, the reindex fails and V1 keeps the old index.
+A site whose document can't be built, or that Elasticsearch refuses, is logged and
+left out, and the rest are indexed. The log ends with the ids of the sites left
+out. If there are more than 10 of them, the reindex fails and V1 keeps the old
+index. See [search.md](search.md#process) for what else fails it, and for how
+what is saved during the reindex gets into the new index.
 
 ## Real-Time Index Sync
 

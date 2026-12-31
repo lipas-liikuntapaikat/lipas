@@ -1,5 +1,5 @@
 (ns lipas.search-indexer-test
-  "A full reindex goes through `index-search-sports-sites!` type by type.
+  "A full reindex fills a new index with `fill-index!`.
   On 2026-11-22 one site it couldn't enrich aborted the run before the alias
   swap, while the deploy reported success. LOIs are reindexed the same way
   (`reindex-lois!`)."
@@ -51,9 +51,9 @@
     (db/upsert-sports-site! db user (site 9990003 [point-repeated square]))
     (db/upsert-sports-site! db user (site 9990004 [spike]))
 
-    (let [skipped (sut/index-search-sports-sites! db *client* idx [103])]
+    (let [skipped (:left-out (sut/fill-index! *client* idx (sut/search-source db [103])))]
       (testing "the site without any polygon area is left out, and reported"
-        (is (= [9990002] skipped))
+        (is (= #{9990002} skipped))
         (is (nil? (indexed 9990002))))
 
       (testing "the other sites are indexed"

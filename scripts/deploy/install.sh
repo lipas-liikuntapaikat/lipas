@@ -181,8 +181,8 @@ if $INSTALL_BACKEND; then
   fi
 fi
 
-# A failed reindex leaves the old index serving and fails the deploy, but only
-# after DEPLOYED records what was installed: the release itself went in.
+# A failed reindex fails the deploy, but only after DEPLOYED records what was
+# installed: the release itself went in.
 REINDEX_RESULT=$REINDEX
 if $REINDEX; then
   echo "Reindexing Elasticsearch..."
@@ -215,10 +215,10 @@ echo "Deploy complete."
 cat "$LIPAS_DIR/DEPLOYED"
 
 if [[ "$REINDEX_RESULT" == failed ]]; then
-  echo "ERROR: the reindex failed, so the search index still serves the old data. See the indexer log above." >&2
+  echo "ERROR: the reindex failed. The indexer log above says why, and if a new index is in use that may miss saves made during the reindex. Reindex again once the cause is fixed." >&2
 fi
 if [[ "$REINDEX_LOIS_RESULT" == failed ]]; then
-  echo "ERROR: the LOI reindex failed, so the LOI index still serves the old data. See the indexer log above." >&2
+  echo "ERROR: the LOI reindex failed. The indexer log above says why, and if a new index is in use that may miss saves made during the reindex. Reindex again once the cause is fixed." >&2
 fi
 if [[ "$REINDEX_RESULT" == failed || "$REINDEX_LOIS_RESULT" == failed ]]; then
   exit 1

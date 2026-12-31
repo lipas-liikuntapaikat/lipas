@@ -37,9 +37,12 @@
   (use-fixtures :once once)
   (use-fixtures :each each with-rebuilt-idx))
 
-(defn- rebuild! [type-codes]
-  (indexer/index-legacy-search-sports-sites! (test-db) (:client (test-search))
-                                             rebuilt-idx type-codes))
+(defn- rebuild!
+  "Returns the lipas-ids of the sites left out."
+  [type-codes]
+  (-> (indexer/fill-index! (:client (test-search)) rebuilt-idx
+                           (indexer/legacy-source (test-db) type-codes))
+      :left-out sort))
 
 (defn- after-save
   "The site as V1 gives it from the index that saves write to."
@@ -180,12 +183,14 @@
            from swapping the old index for this one"
     (let [user (tu/gen-admin-user :db-component (test-db))]
       (db/upsert-sports-sites! (test-db) user (map broken-site (range 8830000 8830011)))
-      (is (thrown-with-msg? Exception #"Too many sites" (rebuild! [1120]))))))
+      (is (thrown-with-msg? Exception #"Too many" (rebuild! [1120]))))))
 
 (deftest a-site-V1-can-not-show-is-saved-all-the-same-test
   (let [user (tu/gen-admin-user :db-component (test-db))
         good ((makers 2510) nil)
         lipas-id (save! user good)
+        ;; a rebuild fails if it can't index a single site
+        _ (save! user good)
         broken (assoc good :lipas-id lipas-id :name "New name"
                       :rinks [{:name "A" :length-m "sixty" :width-m "30"}])]
     (is (some? (after-save lipas-id)))

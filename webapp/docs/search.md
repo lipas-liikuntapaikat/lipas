@@ -290,14 +290,47 @@ its alias's name).
 
 ### Process
 
-1. **Create timestamped index**: `search-2024-01-15t10-30-00`
-2. **Bulk index by type-code**: Iterates all ~250 type codes
-3. **Swap alias**: Atomically point alias to new index
-4. **Delete stale indexes**: Clean up previous and orphaned failed-run indexes
+`lipas.search-indexer/rebuild!` does the same for sites, V1 and LOIs:
 
-A site or LOI whose document can't be built is logged and left out. The V1 index
-has a limit: if more than 10 sites can't be built, the reindex fails before the
-swap and the old index stays.
+1. **Create a new index**, named by time: `search-2024-01-15t10-30-00`
+2. **Fill it by comparing**: which revision of each site does the database have,
+   and which one is in the new index? What differs is indexed, 200 at a time,
+   until nothing does. The first time everything differs, after that only what
+   people have saved meanwhile.
+3. **Check it**: it must hold as many documents as were put in it
+4. **Swap the alias**: atomically point it to the new index
+5. **Compare again**, at once, and once more after waiting for the transactions
+   that had written to the table before the swap. Some saves index before they
+   commit (LOIs, takeovers, syncs to PTV).
+6. **Delete stale indexes**: the previous one, and leftovers of killed runs
+
+Saves know nothing of this. They write through the alias, to whichever index is
+live. A save is either in the database by step 5, or writes to the new index
+itself.
+
+A site or LOI that can't be built, or that Elasticsearch refuses, is logged and
+left out. **The rebuild fails if more than 10 are left out, if all are, or if the
+new index would hold less than half of what the live one does.** Then the old
+index stays, the new one is deleted and the command exits with 1. So does any
+other failure before the swap. If the index should be that much smaller, for
+example because the database was replaced with a smaller one, add
+`--accept-fewer` to the command.
+
+A live index that is missing or closed can't be compared with, so then the size
+isn't checked. If Elasticsearch answers 503 when asked for its size, the rebuild
+asks again for a minute and then fails: Elasticsearch may be busy, or the live
+index broken. To replace a broken one, make sure that the database is the right
+one and complete, and add `--accept-fewer`.
+
+If catching up after the swap fails, or if the swap got no answer, the command
+also exits with 1, but the new index may be live and miss what was saved during
+the rebuild. The log says so. Reindex again.
+
+One rebuild of each kind runs at a time (an advisory lock in the database). A
+second one fails at once.
+
+`--analytics` is built from all revisions by its own code. Saves don't write to
+it, and it has no limit for what may be left out.
 
 ### Bulk Indexing
 
