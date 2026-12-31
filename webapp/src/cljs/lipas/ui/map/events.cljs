@@ -15,6 +15,7 @@
             [lipas.ui.ptv.review-data :as ptv-review]
             [lipas.ui.ptv.review-fetch :as review-fetch]
             [lipas.ui.search.db :as search-db]
+            [lipas.ui.sports-sites.save :as save]
             [lipas.ui.utils :refer [==>] :as utils]
             [lipas.view-link :as view-link]
             [re-frame.core :as rf]
@@ -905,11 +906,9 @@
     (if (get-in db [:sports-sites :save-in-progress?])
       {}
       (let [draft? false
-            type (get-in db [:sports-sites :types (-> data :type :type-code)])
-            data (-> data
-                     utils/make-saveable
-                     (assoc :event-date (utils/timestamp))
-                     (update :properties #(select-keys % (-> type :props keys))))]
+            data (save/new-site->revision (get-in db [:sports-sites :types])
+                                          data
+                                          (utils/timestamp))]
         ;; commit-rev sets the flag too, but only after the second click's
         ;; event if that is already in the queue
         {:db (assoc-in db [:sports-sites :save-in-progress?] true)

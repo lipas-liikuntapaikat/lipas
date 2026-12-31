@@ -430,3 +430,7 @@
 (rf/reg-sub ::save-dialog-open?
   (fn [db _]
     (-> db :search :save-dialog-open?)))
+
+(rf/reg-sub ::quick-edit
+  (fn [db _]
+    (:quick-edit db)))

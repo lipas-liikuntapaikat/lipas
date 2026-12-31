@@ -128,7 +128,7 @@
            in-progress?     false
            server-sorted?   false
            on-sort-change   :default
-           on-item-save     #(prn "Item save clicked!" %)
+           on-item-save     #(prn "Item save clicked!" %1 %2)
            allow-editing?   (constantly false)
            allow-saving?    (constantly false)
            multi-select?    false}}]
@@ -142,7 +142,9 @@
                sort-asc?       (r/atom sort-asc?)
                on-sort-change* #(on-sort-change {:sort-fn @sort-fn*
                                                  :asc?    @sort-asc?})
-               editing?        (r/atom nil)]
+               editing?        (r/atom nil)
+               ;; Items as they were when editing them started
+               originals       (r/atom nil)]
 
     (let [any-editable? (some allow-editing? items)]
 
@@ -232,7 +234,7 @@
                      [:> Tooltip {:title save-label}
                       [:> IconButton {:disabled (not (allow-saving? (@editing? id)))
                                       :on-click (fn []
-                                                  (on-item-save (@editing? id))
+                                                  (on-item-save (@editing? id) (@originals id))
                                                   (swap! editing? dissoc id))}
                        [:> Icon "save"]]]]
 
@@ -270,6 +272,7 @@
                          {:on-click (fn []
                                       (when on-edit-start
                                         (on-edit-start item))
+                                      (swap! originals assoc id item)
                                       (swap! editing? assoc id item))}
                          [:> Icon "edit"]]]])])])
 
