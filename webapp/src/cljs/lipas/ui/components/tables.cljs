@@ -120,7 +120,7 @@
            action-icon hide-action-btn? action-label on-sort-change
            in-progress?  allow-editing? on-item-save edit-label
            save-label discard-label allow-saving? multi-select?
-           on-edit-start server-sorted? sort-then sort-hints]
+           on-edit-start container-ref server-sorted? sort-then sort-hints]
     :or   {sort-cmp         compare
            sort-asc?        false
            action-icon      "keyboard_arrow_right"
@@ -147,7 +147,8 @@
     (let [any-editable? (some allow-editing? items)]
 
       [:> Paper
-       {:style
+       {:ref container-ref
+        :style
         {:width "100%" :overflow-x "scroll" :margin-top "0.5em" :margin-bottom "1em"}}
 
        (when in-progress?
