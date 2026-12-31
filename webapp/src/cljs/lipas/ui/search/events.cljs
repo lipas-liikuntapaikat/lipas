@@ -1,11 +1,10 @@
 (ns lipas.ui.search.events
   (:require [ajax.core :as ajax]
-            [clojure.string :as str]
+            [lipas.quick-edit :as quick-edit]
             [lipas.search-query :as search-query]
             [lipas.search-views :as search-views]
             [lipas.ui.search.db :as db]
             [lipas.ui.utils :as utils]
-            [lipas.utils :as cutils]
             [re-frame.core :as rf]))
 
 (rf/reg-event-fx ::search
@@ -156,6 +155,12 @@
            (assoc-in db [:search :filters :type-codes] type-codes))
      :dispatch [::filters-updated :fit-view]}))
 
+(rf/reg-event-fx ::toggle-geometry-type-filter
+  (fn [{:keys [db]} [_ geometry-type on?]]
+    {:db (update-in db [:search :filters :geometry-types]
+                    #((if on? conj disj) (set %) geometry-type))
+     :dispatch [::filters-updated :fit-view]}))
+
 (rf/reg-event-fx ::set-city-filter
   (fn [{:keys [db]} [_ city-codes append?]]
     {:db (if append?
@@ -297,15 +302,6 @@
     {:db (assoc-in db [:search :filters :properties-filters] {})
      :dispatch [::filters-updated :fit-view]}))
 
-(defn- kw->path [kw]
-  (-> kw name (str/split #"\.") (->> (mapv keyword))))
-
-(def data-keys
-  [:name :name-localized.se :name-localized.en :marketing-name :www
-   :phone-number :email :owner :admin :type.type-code
-   :renovation-years :construction-year :location.address :location.postal-code
-   :location.postal-office :location.city.city-code])
-
 ;; Used by quick-edit feature in search results table
 (rf/reg-event-fx ::save-edits
   (fn [{:keys [db]} [_ {:keys [lipas-id] :as data}]]
@@ -317,9 +313,7 @@
 
      ;; When all is fine we create new revision merged with edits from
      ;; the table and commit the new revision to the backend.
-      (let [d (->> (select-keys data data-keys)
-                   (reduce (fn [res [k v]] (assoc-in res (kw->path k) v)) {}))
-            r (-> (utils/make-revision s) (cutils/deep-merge d) utils/clean)
+      (let [r (-> (utils/make-revision s) (quick-edit/apply-edits data) utils/clean)
             cb (fn [] [[::submit-search]])]
         {:dispatch-n
          [[:lipas.ui.sports-sites.events/commit-rev r false cb]]})

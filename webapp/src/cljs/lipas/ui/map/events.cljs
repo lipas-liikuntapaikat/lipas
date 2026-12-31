@@ -257,6 +257,20 @@
                                        :geom-type geom-type
                                        :sub-mode :editing}))))
 
+(rf/reg-event-db ::start-drawing-hole
+  (fn [db [_ geom-type]]
+    (-> db
+        (update-in [:map :mode] merge {:name :adding
+                                       :geom-type geom-type
+                                       :sub-mode :drawing-hole}))))
+
+(rf/reg-event-db ::stop-drawing-hole
+  (fn [db [_ geom-type]]
+    (-> db
+        (update-in [:map :mode] merge {:name :adding
+                                       :geom-type geom-type
+                                       :sub-mode :editing}))))
+
 (rf/reg-event-db ::start-splitting-geom
   (fn [db [_ geom-type]]
     (-> db
@@ -749,21 +763,38 @@
    [:lipas.ui.login.events/refresh-login]])
 
 (rf/reg-event-fx ::save-new-site
+  ;; A double-click on Save dispatches this twice, before the button has
+  ;; time to turn disabled. The second save would create another site.
   (fn [{:keys [db]} [_ data]]
-    (let [draft? false
-          type (get-in db [:sports-sites :types (-> data :type :type-code)])
-          data (-> data
-                   utils/make-saveable
-                   (assoc :event-date (utils/timestamp))
-                   (update :properties #(select-keys % (-> type :props keys))))]
-      {:dispatch
-       [:lipas.ui.sports-sites.events/commit-rev data draft? on-success-new]})))
+    (if (get-in db [:sports-sites :save-in-progress?])
+      {}
+      (let [draft? false
+            type (get-in db [:sports-sites :types (-> data :type :type-code)])
+            data (-> data
+                     utils/make-saveable
+                     (assoc :event-date (utils/timestamp))
+                     (update :properties #(select-keys % (-> type :props keys))))]
+        ;; commit-rev sets the flag too, but only after the second click's
+        ;; event if that is already in the queue
+        {:db (assoc-in db [:sports-sites :save-in-progress?] true)
+         :dispatch
+         [:lipas.ui.sports-sites.events/commit-rev data draft? on-success-new]}))))
 
 ;; Import geoms ;;
 
+(defn- clear-import-candidates
+  "Forgets the imported file and what was selected from it."
+  [db]
+  (update-in db [:map :import] merge {:data nil
+                                      :batch-id nil
+                                      :error nil
+                                      :selected-items #{}}))
+
 (rf/reg-event-db ::toggle-import-dialog
   (fn [db _]
-    (update-in db [:map :import :dialog-open?] not)))
+    (-> db
+        clear-import-candidates
+        (update-in [:map :import :dialog-open?] not))))
 
 (rf/reg-event-db ::select-import-file-encoding
   (fn [db [_ encoding]]
@@ -817,10 +848,7 @@
                         [:lipas.ui.events/set-active-notification
                          {:message (tr :map.import/unknown-format ext)
                           :success? false}])]}
-        {:db (-> db
-                 (assoc-in [:map :import :data] nil)
-                 (assoc-in [:map :import :batch-id] nil)
-                 (assoc-in [:map :import :error] nil))}))))
+        {:db (clear-import-candidates db)}))))
 
 (rf/reg-event-db ::select-import-items
   (fn [db [_ ids]]
@@ -844,8 +872,7 @@
       {:db (-> db
                (assoc-in [:map :mode :geoms] fcoll)
                (assoc-in [:map :mode :sub-mode] :importing))
-       :dispatch-n [[::toggle-import-dialog]
-                    [::select-import-items #{}]]})))
+       :dispatch-n [[::toggle-import-dialog]]})))
 
 (rf/reg-event-fx ::import-selected-geoms-to-new
   (fn [{:keys [db]} _]
@@ -856,8 +883,7 @@
                    :features (into [] (->> data vals (map #(dissoc % :properties))))})]
       {:db (assoc-in db [:map :mode :geoms] fcoll)
        :dispatch-n [[::new-geom-drawn fcoll]
-                    [::toggle-import-dialog]
-                    [::select-import-items #{}]]})))
+                    [::toggle-import-dialog]]})))
 
 (defn- add-gpx-props [{:keys [locale types cities site]} feature]
   (let [city-code (-> site :location :city :city-code)
@@ -982,10 +1008,13 @@
   (fn [db _]
     (update-in db [:map :mode] dissoc :address)))
 
-(defn- problems->fcoll [tr {:keys [intersections kinks]}]
+(defn- problems->fcoll [tr {:keys [intersections kinks geom-type]}]
   (let [kfs (-> kinks
                 :features
-                (->> (map #(assoc-in % [:properties :name] (tr :map/kink))))
+                (->> (map #(assoc-in % [:properties :name]
+                                     (tr (if (= "Polygon" geom-type)
+                                           :map/polygon-kink
+                                           :map/kink)))))
                 not-empty)
         ifs (-> intersections
                 :features

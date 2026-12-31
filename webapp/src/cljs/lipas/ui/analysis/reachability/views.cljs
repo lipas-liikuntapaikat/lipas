@@ -394,7 +394,7 @@
          [:> Paper
           {:style
            {:padding "1em" :background-color "#f5e642"}}
-          [:> Typography {:variant "body2" :paragraph true}
+          [:> Typography {:variant "body2" :sx {:font-weight 600} :paragraph true}
            "Info"]
           [:> Typography {:variant "body1" :paragraph true}
            (tr :analysis/description)]
@@ -413,11 +413,16 @@
          :container true
          :justify-content "space-between"
          :align-items "center"}
+        ;; :xs "auto", as a container is otherwise 100 % wide and pushes the
+        ;; report button to the next row
         [:> Grid {:item true
+                  :xs "auto"
                   :container true
+                  :wrap "nowrap"
                   :align-items "center"
-                  :spacing 1}
-         [:> Grid {:item true}
+                  :spacing 1
+                  :style {:max-width "100%"}}
+         [:> Grid {:item true :style {:min-width 0}}
           [selects/select
            {:items sites
             :value selected-site

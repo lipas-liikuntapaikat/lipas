@@ -20,11 +20,12 @@
       [:> Icon "alarm_add"]]]))
 
 (def preselect-opts
-  [[:tomorrow         (utils/now+ (* 24 60 60 1000))]
-   [:in-a-week        (utils/now+ (* 7 24 60 60 1000))]
-   [:after-one-month  (utils/now+ (* 30 24 60 60 1000))]
-   [:after-six-months (utils/now+ (* 180 24 60 60 1000))]
-   [:in-a-year        (utils/now+ (* 365 24 60 60 1000))]])
+  "Days from today"
+  [[:tomorrow         1]
+   [:in-a-week        7]
+   [:after-one-month  30]
+   [:after-six-months 180]
+   [:in-a-year        365]])
 
 (defn dialog []
   (let [tr     (<== [:lipas.ui.subs/translator])
@@ -67,6 +68,10 @@
             :label     (tr :reminders/select-date)
             :required  true
             :value     (-> form :data :date)
+            :error     (:in-past? form)
+            :helperText (when (:in-past? form)
+                          (tr :reminders/date-in-past))
+            :inputProps {:min (utils/days-from-today 0)}
             :on-change #(==> [::events/set-date %])}]]
 
          [:> Grid {:item true :xs 12}

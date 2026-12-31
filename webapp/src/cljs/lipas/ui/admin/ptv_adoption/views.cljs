@@ -246,7 +246,7 @@
         ^{:key (str user-id "-" (or (:id org) (first cities)))}
         [:> TableRow
          [:> TableCell
-          [:> Typography {:variant "body2"} (if (seq name) name username)]
+          [:> Typography {:variant "body2" :sx {:font-weight 600}} (if (seq name) name username)]
           [:> Typography {:variant "caption" :color "textSecondary"} email]]
          [:> TableCell (str/join ", " cities)]
          [:> TableCell

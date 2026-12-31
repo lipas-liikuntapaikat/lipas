@@ -244,6 +244,7 @@
   [{:keys [tr size]}]
   (let [statuses (<== [::subs/statuses-filter])
         type-codes (<== [::subs/types-filter])
+        geometry-types (<== [::subs/geometry-types-filter])
         city-codes (<== [::subs/cities-filter])
         admins (<== [::subs/admins-filter])
         owners (<== [::subs/owners-filter])
@@ -277,7 +278,15 @@
       [selects/type-category-selector
        {:tr tr
         :value type-codes
-        :on-change #(==> [::events/set-type-filter %])}]]
+        :on-change #(==> [::events/set-type-filter %])}]
+
+      ;; Points, routes, areas
+      (into [:<>]
+            (for [geometry-type ["Point" "LineString" "Polygon"]]
+              [checkboxes/checkbox
+               {:value (contains? geometry-types geometry-type)
+                :label (tr (keyword :type geometry-type))
+                :on-change #(==> [::events/toggle-geometry-type-filter geometry-type %])}]))]
 
      ;; Regions filter (cities, avis, provinces)
      [filter-layout {:size size}
@@ -557,11 +566,16 @@
           :label-fn :name
           :label2-fn (fn [search-doc]
                        (when search-doc
-                         (str (-> search-doc :type.name) ", "
-                              (-> search-doc :location.city.name)
+                         (r/as-element
+                           [:<>
+                            (when-let [closed (:closed search-doc)]
+                              [:> Typography {:component "span" :variant "inherit" :color "error"}
+                               closed " · "])
+                            (str (-> search-doc :type.name) ", "
+                                 (-> search-doc :location.city.name)
                                  ;; uncomment for search tuning
                                  ;;" " (-> % :score)
-                              )))
+                                 )])))
           :on-item-click on-result-click}])]]))
 
 (defn search-input
@@ -626,20 +640,11 @@
        :align-items "flex-start"
        :direction "column"}
 
-      ;; Search input and button
+      ;; Search input and button: full width like the list view; capped in
+      ;; the wide table view so the field doesn't stretch across the screen.
       (if (= :list result-view)
         [search-input]
-
-        [:> Stack
-         {:spacing 2
-          :direction "row"
-          :align-items "flex-end"
-          :justify-content "space-between"}
-         ;; LIPAS-text
-         [:> Typography {:variant "h2" :style {:opacity 0.7}}
-          "LIPAS"]
-
-         [search-input {:max-width "300px"}]])
+        [search-input {:max-width "800px"}])
 
       ;; Search only from area visible on map
       (when (= result-view :list)
@@ -667,7 +672,7 @@
 
         ;; Results ocunt
         [:> Typography
-         {:variant "body2" :style {:font-size "0.9rem" :margin-left "0.5em"}}
+         {:variant "body2" :style {:font-weight 600 :font-size "0.9rem" :margin-left "0.5em"}}
          (tr :search/results-count total)]
 
         ;; Clear filters button

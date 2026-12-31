@@ -20,6 +20,8 @@
  :modify-linestring "Modifera rutten",
  :modify-polygon "Modifera området",
  :polygon-invalid "Område {1}: {2}",
+ :polygon-kink
+ "Områdets kant korsar sig själv på de ställen som är markerade med rött. Flytta punkterna så att kanten inte korsar sig själv.",
  :polygon-no-area "Områdets punkter ligger på samma linje, så området har ingen yta.",
  :polygon-not-added "Området lades inte till: {1} Rita området på nytt.",
  :polygon-too-few-points "Ett område måste ha minst tre olika punkter.",

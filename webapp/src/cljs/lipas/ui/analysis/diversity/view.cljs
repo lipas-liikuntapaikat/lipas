@@ -92,7 +92,7 @@
                                 :default-expanded false}
        [:<>
         [:> Grid {:item true :xs 12}
-         [:> Typography {:variant "body2"}
+         [:> Typography {:variant "body2" :sx {:font-weight 600}}
           (str (tr :map.import/headline) " (polygon)")]]
         [:> Grid {:item true}
          [:input
@@ -179,7 +179,8 @@
                 [:> Grid {:item true :xs 2}
                  [:> MuiTooltip {:title (tr :analysis/delete-category)}
                   [:> IconButton
-                   {:on-click #(==> [::events/delete-category idx])}
+                   {:color "error"
+                    :on-click #(==> [::events/delete-category idx])}
                    [:> Icon "delete"]]]]]]]))]))
 
 (defn overlay-switches []

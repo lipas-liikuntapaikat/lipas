@@ -212,7 +212,8 @@
               {:onClick (fn [_e] (rf/dispatch [::events/edit-role i]))}
               [:> Icon "edit"]]
              [:> IconButton
-              {:onClick (fn [_e] (rf/dispatch [::events/remove-role x]))
+              {:color "error"
+               :onClick (fn [_e] (rf/dispatch [::events/remove-role x]))
                                ;; Deleting item while editing would break the editing :roles idx numbers
                :disabled editing?}
               [:> Icon "delete"]]]])]

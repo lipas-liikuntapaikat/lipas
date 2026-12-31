@@ -773,7 +773,7 @@
                         :boxShadow (if expanded "0px 6px 10px rgba(0, 0, 0, 0.15)" "")
                         :transition "box-shadow 0.3s ease"}}
       [:> Box {:sx #js{:display "flex" :justifyContent "space-between" :alignItems "center"}}
-       [:> Typography {:variant "body2" :gutterBottom false}
+       [:> Typography {:variant "body2" :sx {:font-weight 600} :gutterBottom false}
         "SECTION SETTINGS"]
        [:> IconButton {:onClick #(set-expanded! (not expanded))
                        :size "small"
@@ -816,7 +816,7 @@
                         :boxShadow (if expanded "0px 6px 10px rgba(0, 0, 0, 0.15)" "")
                         :transition "box-shadow 0.3s ease"}}
       [:> Box {:sx #js{:display "flex" :justifyContent "space-between" :alignItems "center"}}
-       [:> Typography {:variant "body2" :gutterBottom false}
+       [:> Typography {:variant "body2" :sx {:font-weight 600} :gutterBottom false}
         "PAGE SETTINGS"]
        [:> IconButton {:onClick #(set-expanded! (not expanded))
                        :size "small"

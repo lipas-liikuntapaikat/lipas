@@ -578,11 +578,43 @@
       ->fcoll
       ->clj))
 
+(defn- polygon-vertices [f]
+  (when (= "Polygon" (-> f :geometry :type))
+    (sequence cat (-> f :geometry :coordinates))))
+
+(defn- drop-touches
+  "`kinks` without the points where a polygon's edge only touches a corner,
+  e.g. a hole's corner on the outer edge. Nothing crosses there."
+  [kinks fcoll]
+  (if (empty? (:features kinks))
+    kinks
+    (let [vertices (into [] (mapcat polygon-vertices) (:features fcoll))
+          ;; about 1 cm
+          near? (fn [a b] (< (Math/abs (- a b)) 1e-7))
+          touch? (fn [kink]
+                   (let [[x y] (-> kink :geometry :coordinates)]
+                     (some (fn [[vx vy]] (and (near? x vx) (near? y vy))) vertices)))]
+      (update kinks :features #(into [] (remove touch?) %)))))
+
 (defn find-problems [fcoll]
-  (when (#{"LineString"} (-> fcoll :features first :geometry :type))
-    {:kinks (find-kinks fcoll)
-     ;;:intersections (find-intersections fcoll)
-     }))
+  (let [geom-type (-> fcoll :features first :geometry :type)]
+    (when (#{"LineString" "Polygon"} geom-type)
+      {:geom-type geom-type
+       :kinks (drop-touches (find-kinks fcoll) fcoll)
+       ;;:intersections (find-intersections fcoll)
+       })))
+
+(defn- feature-area [^js f]
+  (let [^js geom (.getGeometry f)]
+    (when (#{"Polygon" "MultiPolygon"} (.getType geom))
+      (.getArea geom))))
+
+(defn smallest-area-first
+  "`features`, listed from the topmost down, with the ones the user most
+  likely points at first: points and lines, then areas from the smallest up.
+  A big area drawn on top would otherwise hide the small ones inside it."
+  [features]
+  (sort-by #(or (feature-area %) 0) features))
 
 (defn fix-features [ol-features]
   ol-features)
