@@ -58,7 +58,32 @@
 
     (keyword (str (name k) ".keyword"))))
 
-(defn resolve-sort [{:keys [sort-fn asc?]} locale decay? center]
+(defn change-sort
+  "The new sort after the user picks column `sort-fn` in the results table.
+  A new column starts in ascending order, and the column sorted by until
+  now decides the order (`:then`) of the rows that are equal in the new
+  one. For the same column only the direction changes."
+  [current {:keys [sort-fn asc?]}]
+  (cond
+    (= sort-fn (:sort-fn current)) (assoc current :asc? asc?)
+    ;; Hardly any two sites are equally far
+    (contains? #{nil :score} (:sort-fn current)) {:sort-fn sort-fn :asc? true}
+    :else {:sort-fn sort-fn
+           :asc? true
+           :then (select-keys current [:sort-fn :asc?])}))
+
+(defn- ->sort-clause [{:keys [sort-fn asc?]} locale]
+  {(->sort-key sort-fn locale)
+   (cond-> {:order (if asc? "asc" "desc")
+            ;; Sites with no value for the column go to the bottom in both
+            ;; directions. This is also ES's default, but pin it so the
+            ;; behaviour is stated rather than inherited.
+            :missing "_last"}
+     ;; Int array: ES sorts arrays by min asc and max desc by default, so
+     ;; [1990 2010] would sort on 1990 one way and 2010 the other.
+     (= sort-fn :renovation-years) (assoc :mode "min"))})
+
+(defn resolve-sort [{:keys [sort-fn then] :as sort} locale decay? center]
   (if-not decay?
 
     {:sort
@@ -76,18 +101,9 @@
      (filterv some?
               [(cond
                  (= sort-fn :score) :_score
-                 sort-fn {(->sort-key sort-fn locale)
-                          (cond-> {:order (if asc? "asc" "desc")
-                                   ;; Sites with no value for the column go to
-                                   ;; the bottom in both directions. This is
-                                   ;; also ES's default, but pin it so the
-                                   ;; behaviour is stated rather than inherited.
-                                   :missing "_last"}
-                            ;; Int array: ES sorts arrays by min asc and max
-                            ;; desc by default, so [1990 2010] would sort on
-                            ;; 1990 one way and 2010 the other.
-                            (= sort-fn :renovation-years) (assoc :mode "min"))}
+                 sort-fn (->sort-clause sort locale)
                  :else nil)
+               (when then (->sort-clause then locale))
                ;; Deterministic tiebreaker. Without it, docs sharing a sort key
                ;; -- which is *every* site missing the sorted column, up to 97%
                ;; of them for e.g. marketing-name -- come back in Lucene doc-id
@@ -129,6 +145,39 @@
      {:type "envelope"
       :coordinates [top-left bottom-right]}
      :relation "intersects"}}})
+
+(defn- largest-per-kind
+  "How many of the largest areas, and of the longest routes, the map gets in
+  addition to the sites nearest to its center. Zoomed in the sites come with
+  their full geometries, tens of kilobytes for a route across the country."
+  [zoom]
+  (if (> full-geoms-threshold zoom) 25 5))
+
+(defn- box?
+  "The corners are missing until the map has reported its view, and at the
+  far edges of the map they can be the wrong way around in WGS84."
+  [{[left top] :top-left [right bottom] :bottom-right}]
+  (and left top right bottom (< left right) (< bottom top)))
+
+(defn- ->largest-aggs
+  "The largest areas and the longest routes that are at least partly in
+  `bbox`, or anywhere without one. The map shows only the sites nearest to
+  its center, and a national park or a long route over half the view may not
+  be one of them."
+  [bbox zoom source]
+  (letfn [(largest [field]
+            {:filter {:range {field {:gt 0}}}
+             :aggs {:top {:top_hits {:size (largest-per-kind zoom)
+                                     ;; An index without the field gives
+                                     ;; nothing instead of an error
+                                     :sort [{field {:order "desc"
+                                                    :unmapped_type "long"}}
+                                            {:lipas-id {:order "asc"}}]
+                                     :_source source}}}})]
+    {:in-view
+     {:filter (if bbox (->geo-intersects-filter bbox) {:match_all {}})
+      :aggs {:areas (largest :search-meta.location.size.area-m2)
+             :routes (largest :search-meta.location.size.length-m)}}}))
 
 ;; NOTE: this used to `merge` an `add-distance-fields` map here, which asked ES
 ;; to run three Painless `script_fields` (arcDistance to the map centre) on
@@ -282,6 +331,10 @@
                      :lat lat}}}}})
 
        (cond-> params
+         ;; terse? = the map is on screen
+         (and terse? (or (not (> zoom 3)) (box? bbox)))
+         (assoc :aggs (->largest-aggs (when (> zoom 3) bbox) zoom (:_source params)))
+
          bbox? (add-filter (->geo-intersects-filter bbox))
          statuses (add-filter {:terms {:status statuses}})
          type-codes (add-filter {:terms {:type.type-code type-codes}})

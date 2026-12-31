@@ -6,6 +6,8 @@
  :clear-property-filters "Avmarkera tilläggsfilter",
  :contains-text "Innehåller text",
  :display-closest-first "Visa närmaste platser först",
+ :sorted-first "Raderna sorteras först efter den här kolumnen",
+ :sorted-then "Lika rader sorteras efter den här kolumnen",
  :filters "Filtrera sökning",
  :list-view "Visa resultaten i listan",
  :page-size "Visa",

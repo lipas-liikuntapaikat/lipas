@@ -6,6 +6,8 @@
  :clear-property-filters "Poista lisäsuodattimet",
  :contains-text "Hakusana...",
  :display-closest-first "Näytä lähimmät kohteet ensin",
+ :sorted-first "Rivit järjestetään ensin tämän mukaan",
+ :sorted-then "Samanarvoiset rivit järjestetään tämän mukaan",
  :filters "Rajaa hakua",
  :list-view "Näytä hakutulokset listana",
  :page-size "Näytä kerralla",
