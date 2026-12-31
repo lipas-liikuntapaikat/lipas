@@ -112,19 +112,30 @@
     (print-results results)
     skipped))
 
+(def ^:private max-left-out-of-legacy
+  "A few sites that can't be built are bad data. More than this is a bug in our
+  code, and yesterday's index is better than one without them."
+  100)
+
 (defn index-legacy-search-sports-sites!
   "Indexes the sites of `types` that the V1 API carries into `idx-name`, as a
   save does. Returns the lipas-ids of the sites left out because their
-  document can't be built."
+  document can't be built. Throws if they are too many, so that `main` keeps
+  the old index."
   [db client idx-name types]
-  (index-types!
-    client idx-name :sportsPlaceId types
-    (fn [type-code]
-      ;; Straight from the DB, not through `core`: V1 has no use for what that
-      ;; adds, and a site it fails on would stop the rebuild.
-      (->> (db/get-sports-sites-by-type-code db type-code {})
-           (filter core/in-legacy-index?)
-           (build-docs "lipas-id" :lipas-id core/->legacy-sports-place)))))
+  (let [skipped (index-types!
+                  client idx-name :sportsPlaceId types
+                  (fn [type-code]
+                    ;; Straight from the DB, not through `core`: V1 has no use
+                    ;; for what that adds, and a site it fails on would stop
+                    ;; the rebuild.
+                    (->> (db/get-sports-sites-by-type-code db type-code {})
+                         (filter core/in-legacy-index?)
+                         (build-docs "lipas-id" :lipas-id core/->legacy-sports-place))))]
+    (when (< max-left-out-of-legacy (count skipped))
+      (throw (ex-info "Too many sites can't be built for the V1 API, keeping the old index"
+                      {:left-out (count skipped) :max max-left-out-of-legacy})))
+    skipped))
 
 (defn index-search-sports-sites!
   "Indexes the current revision of every site of `types` into `idx-name`.

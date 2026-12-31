@@ -1325,17 +1325,6 @@
         :all
         legacy-locations/format-location)))
 
-(defn index-legacy-sports-place!
-  "Indexes sports-site to the legacy Elasticsearch index, which the V1 API
-  reads. See `->legacy-sports-place`."
-  ([search sports-site]
-   (index-legacy-sports-place! search sports-site false))
-  ([{:keys [indices client]} sports-site sync?]
-   (let [legacy-data (->legacy-sports-place sports-site)
-         idx-name (get-in indices [:legacy-sports-site :search])]
-     ;; Use :sportsPlaceId as the id-fn since the data is in legacy camelCase format
-     (search/index! client idx-name :sportsPlaceId legacy-data sync?))))
-
 (defn delete-from-legacy-index!
   "Deletes a sports-site from the legacy Elasticsearch index.
    Used when a site becomes inactive (out-of-service-permanently or incorrect-data)."
@@ -1346,6 +1335,28 @@
       (catch Exception e
         ;; Log but don't fail - document might not exist
         (log/debug "Could not delete from legacy index" {:lipas-id lipas-id :error (.getMessage e)})))))
+
+(defn index-legacy-sports-place!
+  "Indexes sports-site to the legacy Elasticsearch index, which the V1 API
+  reads. See `->legacy-sports-place`.
+
+  A site whose document can't be built is logged and taken out of the index,
+  as the nightly rebuild leaves it out. It doesn't fail the save, which has
+  already stored the site."
+  ([search sports-site]
+   (index-legacy-sports-place! search sports-site false))
+  ([{:keys [indices client] :as search} sports-site sync?]
+   (let [idx-name (get-in indices [:legacy-sports-site :search])
+         legacy-data (try
+                       (->legacy-sports-place sports-site)
+                       (catch Exception e
+                         (log/error "Left out of the V1 API: lipas-id" (:lipas-id sports-site) "-"
+                                    (.getName (class e)) (ex-message e))
+                         nil))]
+     (if legacy-data
+       ;; Use :sportsPlaceId as the id-fn since the data is in legacy camelCase format
+       (search/index! client idx-name :sportsPlaceId legacy-data sync?)
+       (delete-from-legacy-index! search (:lipas-id sports-site))))))
 
 (defn search
   [{:keys [indices client]} params]

@@ -53,6 +53,14 @@
     (assoc-in (test-search) [:indices :legacy-sports-site :search] rebuilt-idx)
     :fi lipas-id))
 
+(defn- stored
+  "The whole document in index `idx`. V1 doesn't answer with all of it: the
+  geometry it searches by and the other languages stay behind."
+  [idx lipas-id]
+  (try (-> (search/fetch-document (:client (test-search)) idx lipas-id) :body :_source)
+       (catch Exception e
+         (when-not (= 404 (:status (ex-data e))) (throw e)))))
+
 (defn- save!
   "Saves a new site as the interface does. Returns the id it got."
   [user site]
@@ -110,6 +118,8 @@
                   rebuilt (after-rebuild lipas-id)]]
       (testing (str "type " type-code ", " status (when renovated? ", renovated"))
         (is (= saved rebuilt))
+        (is (= (stored (get-in (test-search) [:indices :legacy-sports-site :search]) lipas-id)
+               (stored rebuilt-idx lipas-id)))
         (if (#{"active" "out-of-service-temporarily"} status)
           (do
             (is (= lipas-id (:sportsPlaceId saved)))
@@ -146,11 +156,13 @@
                             [:pool1LengthMM :pool1WidthM :pool2LengthM
                              :waterSlidesCount :waterslidesTotalLengthM])))))))
 
+(defn- broken-site [lipas-id]
+  (assoc-in (tu/make-point-site lipas-id) [:location :geometries :features] []))
+
 (deftest a-broken-site-does-not-stop-the-rebuild-test
-  (let [user (tu/gen-admin-user :db-component (test-db))
-        broken (assoc-in (tu/make-point-site 8820002) [:location :geometries :features] [])]
+  (let [user (tu/gen-admin-user :db-component (test-db))]
     (db/upsert-sports-site! (test-db) user (tu/make-point-site 8820001))
-    (db/upsert-sports-site! (test-db) user broken)
+    (db/upsert-sports-site! (test-db) user (broken-site 8820002))
     (db/upsert-sports-site! (test-db) user (tu/make-point-site 8820003))
     ;; of a type that comes after the broken site's
     (db/upsert-sports-site! (test-db) user ((makers 3110) 8820004))
@@ -162,3 +174,24 @@
     (testing "the rest are rebuilt"
       (doseq [lipas-id [8820001 8820003 8820004]]
         (is (= lipas-id (:sportsPlaceId (after-rebuild lipas-id))))))))
+
+(deftest a-rebuild-that-can-not-build-most-sites-fails-test
+  (testing "that is a bug in the code, not bad data: V1 keeps the old index"
+    (let [user (tu/gen-admin-user :db-component (test-db))]
+      (db/upsert-sports-sites! (test-db) user (map broken-site (range 8830000 8830101)))
+      (is (thrown-with-msg? Exception #"Too many sites" (rebuild! [1120]))))))
+
+(deftest a-site-V1-can-not-show-is-saved-all-the-same-test
+  (let [user (tu/gen-admin-user :db-component (test-db))
+        good ((makers 2510) nil)
+        lipas-id (save! user good)
+        broken (assoc good :lipas-id lipas-id :name "New name"
+                      :rinks [{:name "A" :length-m "sixty" :width-m "30"}])]
+    (is (some? (after-save lipas-id)))
+    (core/save-sports-site! (test-db) (test-search) (test-ptv) user broken false)
+    (is (= "New name" (:name (core/get-sports-site (test-db) lipas-id))))
+
+    (testing "and is out of V1 after both"
+      (is (= [lipas-id] (rebuild! [2510])))
+      (is (nil? (after-save lipas-id)))
+      (is (nil? (after-rebuild lipas-id))))))
