@@ -7,6 +7,14 @@
  :leave-unsaved-title "Leave without saving?",
  :leave-without-saving "Leave without saving",
  :no "No",
+ :open-newest-version "Open the newest version",
  :resurrect?
  "Are you sure you want to resurrect this sports facility?",
+ :site-changed-form
+ "Someone has saved a newer version of this sports site since you opened it, so your changes were not saved. They are still on this form. Open the newest version in a new tab and make your changes there. You can copy them from this form.",
+ :site-changed-nothing-saved
+ "Someone has saved a newer version of this sports site since you opened it, so nothing was saved. The newest version is now shown. Check it and try again.",
+ :site-changed-row
+ "Someone has saved a newer version of this sports site since you started editing the row, so your changes were not saved. They are still on the row. You can look at the newest version in a new tab. When you save the row again, only the fields you changed are saved, and everything else stays as in the newest version.",
+ :site-changed-title "The sports site has been changed",
  :yes "Yes"}

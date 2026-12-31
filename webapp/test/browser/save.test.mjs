@@ -96,13 +96,13 @@ async function openForEdit(name) {
   await press(button('edit_icon'));
 }
 
-// Clicks Save and waits until the backend has stored it.
-async function save(click = () => press(button('save_icon'))) {
+// Clicks Save and waits until the backend has stored or refused it.
+async function save(click = () => press(button('save_icon')), status = 201) {
   const [resp] = await Promise.all([
     page.waitForResponse((r) => new URL(r.url()).pathname === '/api/sports-sites' && r.request().method() === 'POST'),
     click(),
   ]);
-  assert.equal(resp.status(), 201);
+  assert.equal(resp.status(), status);
   return resp.json();
 }
 
@@ -225,7 +225,7 @@ async function openForQuickEdit(name, meanwhile = () => {}) {
   await page.locator('tr', { hasText: name }).locator('button', { hasText: /edit$/ }).click();
   await loaded;
   const row = page.locator('tr', { has: page.locator('button', { hasText: /^save$/ }) });
-  return { row, saveRow: () => save(() => row.locator('button', { hasText: /^save$/ }).click()) };
+  return { row, saveRow: (status) => save(() => row.locator('button', { hasText: /^save$/ }).click(), status) };
 }
 
 test('quick edit in the results table changes only the edited cell', async () => {
@@ -259,16 +259,21 @@ test('a renovation year removed in quick edit stays removed', async () => {
   await assertOnlyChanged(name, before, (d) => { d.renovated = [2015]; });
 });
 
-// Edits the site in another window, as someone else would.
-async function inAnotherWindow(name, edit) {
+// Does something in another window, as someone else would.
+async function inWindow(open, act) {
   const mine = page;
-  page = await mine.context().newPage();
-  await openForEdit(name);
-  await edit();
-  await save();
+  page = await open();
+  page.setDefaultTimeout(5000);
+  await act();
   await page.close();
   page = mine;
 }
+
+const inAnotherWindow = (name, edit) => inWindow(() => page.context().newPage(), async () => {
+  await openForEdit(name);
+  await edit();
+  await save();
+});
 
 test('quick edit keeps what others have changed since the search', async () => {
   const name = 'Selaintesti vuodet';
@@ -365,6 +370,151 @@ for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
   });
 }
 
+// The dialog that tells that the site has a newer version.
+const siteChanged = () => page.getByRole('dialog', { name: 'Liikuntapaikkaa on muutettu' });
+const keepEditing = async () => {
+  await press(siteChanged().getByRole('button', { name: 'Jatka muokkaamista' }));
+  await siteChanged().waitFor({ state: 'detached' });
+};
+
+for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  test(`${deviceName}: a form opened before someone else's save isn't saved over it`, async () => {
+    const name = 'Selaintesti kenttä';
+    await newPage(device);
+    await openForEdit(name);
+    await fill('Markkinointinimi', 'Omani');
+    await inAnotherWindow(name, () => fill('Web-sivu', 'https://toinen.example.invalid'));
+    const theirs = await stored(sites[name]);
+
+    // However many times it's tried.
+    for (let i = 0; i < 2; i++) {
+      await save(undefined, 409);
+      await siteChanged().waitFor();
+      assert.deepEqual(await stored(sites[name]), theirs, 'nothing is stored');
+      await keepEditing();
+      assert.equal(await field('Markkinointinimi').inputValue(), 'Omani');
+      assert.equal(await field('Web-sivu').inputValue(), 'https://example.invalid');
+    }
+
+    // The newest version opens beside it, and the edit can be made there.
+    await save(undefined, 409);
+    const openNewest = () => Promise.all([
+      page.waitForEvent('popup'), press(siteChanged().getByRole('button', { name: 'Avaa uusin versio' })),
+    ]).then(([popup]) => popup);
+    await inWindow(openNewest, async () => {
+      await press(button('edit_icon'));
+      assert.equal(await field('Web-sivu').inputValue(), 'https://toinen.example.invalid');
+      await fill('Markkinointinimi', 'Omani');
+      await save();
+    });
+    await assertOnlyChanged(name, theirs, (d) => { d['marketing-name'] = 'Omani'; });
+    assert.equal(await field('Markkinointinimi').inputValue(), 'Omani');
+  });
+}
+
+test('after giving up a refused edit the next one starts from the newest version', async () => {
+  const name = 'Selaintesti kenttä';
+  await newPage();
+  await openForEdit(name);
+  await fill('Markkinointinimi', 'Omani');
+  await inAnotherWindow(name, () => fill('Web-sivu', 'https://toinen.example.invalid'));
+  const theirs = await stored(sites[name]);
+  await save(undefined, 409);
+  await keepEditing();
+  await page.locator('.MuiFab-root:visible', { hasText: /^close$/ }).click(); // discard
+  await page.getByRole('dialog').getByRole('button', { name: 'Kyllä' }).click();
+  await button('edit_icon').click();
+  assert.equal(await field('Web-sivu').inputValue(), 'https://toinen.example.invalid');
+  await fill('Markkinointinimi', 'Uudestaan');
+  await save();
+  await assertOnlyChanged(name, theirs, (d) => { d['marketing-name'] = 'Uudestaan'; });
+});
+
+test('a quick edit started before someone else\'s save is saved on top of it at the second try', async () => {
+  const name = 'Selaintesti pikamuokkaus';
+  const { row, saveRow } = await openForQuickEdit(name);
+  const nameField = row.locator('input[type=text]').first();
+  await nameField.fill(`${name} 2`);
+  await inAnotherWindow(name, () => fill('Markkinointinimi', 'Toisen muutos'));
+  const theirs = await stored(sites[name]);
+
+  await saveRow(409);
+  await siteChanged().waitFor();
+  assert.deepEqual(await stored(sites[name]), theirs, 'nothing is stored');
+  await keepEditing();
+  assert.equal(await nameField.inputValue(), `${name} 2`);
+
+  await saveRow();
+  await assertOnlyChanged(name, theirs, (d) => { d.name = `${name} 2`; });
+  await row.waitFor({ state: 'detached' });
+});
+
+test('a failed quick edit leaves the row as it was typed', async () => {
+  const name = 'Selaintesti pikamuokkaus';
+  const { row, saveRow } = await openForQuickEdit(name);
+  const nameField = row.locator('input[type=text]').first();
+  await nameField.fill(`${name} 2`);
+  await page.route('**/api/sports-sites', (r) => r.fulfill({ status: 500, json: {} }));
+  await saveRow(500);
+  await page.getByText('Tallennus epäonnistui').waitFor();
+  assert.equal(await nameField.inputValue(), `${name} 2`);
+  await page.unroute('**/api/sports-sites');
+  await saveRow();
+  assert.equal((await stored(sites[name])).document.name, `${name} 2`);
+});
+
+test("closing a site that someone else has saved since shows the newest version first", async () => {
+  const name = 'Selaintesti kenttä';
+  await newPage();
+  await page.goto(`${BASE}/liikuntapaikat/${sites[name]}`);
+  await button('delete').waitFor();
+  await inAnotherWindow(name, () => fill('Markkinointinimi', 'Toisen muutos'));
+  const theirs = await stored(sites[name]);
+  const close = async (status) => {
+    await button('delete').click();
+    await select('Poiston syy', 'Poistettu käytöstä väliaikaisesti');
+    await save(() => page.getByRole('dialog').getByRole('button', { name: 'Poista' }).click(), status);
+  };
+  await close(409);
+  await page.getByText('Siksi mitään ei tallennettu.').waitFor();
+  await page.getByText('Toisen muutos').locator('visible=true').first().waitFor();
+  assert.deepEqual(await stored(sites[name]), theirs);
+  await close(201);
+  const { document } = await stored(sites[name]);
+  assert.equal(document.status, 'out-of-service-temporarily');
+  assert.equal(document['marketing-name'], 'Toisen muutos');
+});
+
+test('two saves in a row of a site that is synced to PTV', async () => {
+  const name = 'Selaintesti PTV';
+  await newPage();
+  await openForEdit(name);
+  await fill('Markkinointinimi', 'Ensimmäinen');
+  await save();
+  assert.equal((await stored(sites[name])).revisions, 3, 'the save and the sync');
+  await button('edit_icon').click();
+  await fill('Markkinointinimi', 'Toinen');
+  await save();
+  assert.equal((await stored(sites[name])).document['marketing-name'], 'Toinen');
+});
+
+test("saves are the newest version also when the user's clock is behind", async () => {
+  const name = 'Selaintesti kenttä';
+  await newPage();
+  await inAnotherWindow(name, () => fill('Web-sivu', 'https://toinen.example.invalid'));
+  await page.clock.install({ time: new Date(Date.now() - 10 * 60 * 1000) });
+  const before = await stored(sites[name]);
+  await openForEdit(name);
+  await fill('Markkinointinimi', 'Ensimmäinen');
+  await save();
+  await assertOnlyChanged(name, before, (d) => { d['marketing-name'] = 'Ensimmäinen'; });
+  await button('edit_icon').click();
+  assert.equal(await field('Markkinointinimi').inputValue(), 'Ensimmäinen');
+  await fill('Markkinointinimi', 'Toinen');
+  await save();
+  assert.equal((await stored(sites[name])).document['marketing-name'], 'Toinen');
+});
+
 test("quick edit can't be saved while an earlier save of the row is running", async () => {
   const name = 'Selaintesti pikamuokkaus';
   const { row, saveRow } = await openForQuickEdit(name);
@@ -373,23 +523,22 @@ test("quick edit can't be saved while an earlier save of the row is running", as
   await page.keyboard.press('Escape');
   await row.locator('input[type=text]').first().fill(`${name} 1`);
 
-  // The first save is held back, so the row's next fetch returns the old copy.
+  // The first save is held back.
   let store;
   const storing = new Promise((resolve) => { store = resolve; });
   await page.route('**/api/sports-sites', async (r) => { await storing; await r.continue(); });
   const saved = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/sports-sites'));
   await saveButton.click();
-  const loaded = page.waitForResponse((r) => r.url().endsWith(`/api/sports-sites/${sites[name]}`));
-  await page.locator('tr', { hasText: name }).locator('button', { hasText: /edit$/ }).click();
-  await loaded;
-  await page.waitForTimeout(300); // the fetched copy is taken in and drawn
-  assert.ok(await saveButton.isDisabled());
+  await row.locator('button:disabled', { hasText: /^save$/ }).waitFor();
+  assert.ok(await row.locator('button', { hasText: /^undo$/ }).isDisabled());
+  // What is typed meanwhile stays, to be saved next.
+  await row.locator('input[type=text]:visible').nth(1).fill('Toinen muutos');
 
   store();
   assert.equal((await saved).status(), 201);
   const before = await stored(sites[name]);
   assert.equal(before.document.name, `${name} 1`);
-  await row.locator('input[type=text]:visible').nth(1).fill('Toinen muutos');
+  assert.ok(!before.document['marketing-name']);
   await saveRow();
   await assertOnlyChanged(name, before, (d) => { d['marketing-name'] = 'Toinen muutos'; });
 });

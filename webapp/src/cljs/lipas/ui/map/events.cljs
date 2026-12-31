@@ -15,6 +15,7 @@
             [lipas.ui.ptv.review-data :as ptv-review]
             [lipas.ui.ptv.review-fetch :as review-fetch]
             [lipas.ui.search.db :as search-db]
+            [lipas.ui.sports-sites.events :as sports-site-events]
             [lipas.ui.sports-sites.save :as save]
             [lipas.ui.utils :refer [==>] :as utils]
             [lipas.view-link :as view-link]
@@ -713,7 +714,11 @@
           ;; PTV's time: say so until the save's own notification replaces
           ;; this (sports-sites.events/save-success, save-failure)
           syncs? (ptv-review/save-syncs? (ptv-review/app-user db) editing)
-          on-failure (partial on-failure-default {:lipas-id lipas-id})
+          on-failure (fn [error]
+                       (cond-> (on-failure-default {:lipas-id lipas-id})
+                         (sports-site-events/site-changed? error)
+                         (conj [:lipas.ui.sports-sites.events/site-changed lipas-id
+                                (tr :confirm/site-changed-form)])))
           fetched (get-in db (ptv-review/site-path lipas-id))
           review (when syncs?
                    (ptv-review/site-form-review fetched
@@ -850,7 +855,11 @@
         (fn []
           (==> [:lipas.ui.sports-sites.events/resurrect
                 lipas-id
-                on-success-default on-failure-default]))]})))
+                on-success-default
+                (fn [error]
+                  (cond-> (on-failure-default {:lipas-id lipas-id})
+                    (sports-site-events/site-changed? error)
+                    (conj [:lipas.ui.sports-sites.events/get lipas-id])))]))]})))
 
 (rf/reg-event-fx ::start-adding-new-site
   (fn [{:keys [db]} [_ template opts]]

@@ -119,6 +119,8 @@
    ;; e.g. archiving an already archived site note — conflict with its state
    :invalid-note-status (exception-handler 409 :invalid-note-status)
    :sports-site-not-found (exception-handler 404 :sports-site-not-found)
+   ;; saved from an older version than the current one — core/check-based-on!
+   :sports-site-changed (exception-handler 409 :sports-site-changed)
    ;; permanent closure saved without its year — core/check-decommission-year
    :decommission-year-required (exception-handler 400 :decommission-year-required)
 

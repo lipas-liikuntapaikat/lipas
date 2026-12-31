@@ -115,7 +115,11 @@
   "`sort-then` is the column (`:sort-fn` and `:asc?`) that decides the order
   of the rows that are equal in the first one. It's only shown in the header,
   so it's for `server-sorted?` tables. `sort-hints` are the tooltips of the
-  two columns' numbers."
+  two columns' numbers.
+
+  `on-item-save` gets the edited row, the row as it was when editing started,
+  and a function to call with whether the row was saved, once that is known.
+  The row stays open until it was, so that nothing typed is lost."
   [{:keys [headers items on-select key-fn sort-fn sort-asc? sort-cmp
            action-icon hide-action-btn? action-label on-sort-change
            in-progress?  allow-editing? on-item-save edit-label
@@ -128,7 +132,9 @@
            in-progress?     false
            server-sorted?   false
            on-sort-change   :default
-           on-item-save     #(prn "Item save clicked!" %1 %2)
+           on-item-save     (fn [item original on-done]
+                              (prn "Item save clicked!" item original)
+                              (on-done true))
            allow-editing?   (constantly false)
            allow-saving?    (constantly false)
            multi-select?    false}}]
@@ -144,7 +150,22 @@
                                                  :asc?    @sort-asc?})
                editing?        (r/atom nil)
                ;; Items as they were when editing them started
-               originals       (r/atom nil)]
+               originals       (r/atom nil)
+               ;; Ids of the rows being saved
+               saving          (r/atom #{})
+               save-row!       (fn [id]
+                                 (let [row (@editing? id)]
+                                   (swap! saving conj id)
+                                   (on-item-save
+                                     row (@originals id)
+                                     (fn [saved?]
+                                       (swap! saving disj id)
+                                       (when saved?
+                                         (if (= row (@editing? id))
+                                           (swap! editing? dissoc id)
+                                           ;; typed more while saving: that is
+                                           ;; still to be saved
+                                           (swap! originals assoc id row)))))))]
 
     (let [any-editable? (some allow-editing? items)]
 
@@ -232,15 +253,15 @@
 
                     [:> Grid {:item true}
                      [:> Tooltip {:title save-label}
-                      [:> IconButton {:disabled (not (allow-saving? (@editing? id)))
-                                      :on-click (fn []
-                                                  (on-item-save (@editing? id) (@originals id))
-                                                  (swap! editing? dissoc id))}
+                      [:> IconButton {:disabled (or (contains? @saving id)
+                                                    (not (allow-saving? (@editing? id))))
+                                      :on-click #(save-row! id)}
                        [:> Icon "save"]]]]
 
                     [:> Grid {:item true}
                      [:> Tooltip {:title discard-label}
-                      [:> IconButton {:on-click #(swap! editing? dissoc id)}
+                      [:> IconButton {:disabled (contains? @saving id)
+                                      :on-click #(swap! editing? dissoc id)}
                        [:> Icon "undo"]]]]]
 
                    [:> Grid {:container true :wrap "nowrap"}

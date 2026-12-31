@@ -91,6 +91,11 @@
                                    :activity-service-company? true}})
      (site tu/make-point-site 900012 "Selaintesti pikatyyppi"
            {:type-code 3110 :properties {:area-m2 400 :pool-water-area-m2 250 :school-use? true}})
+     ;; Without texts a sync fails before anything is sent to PTV. Its
+     ;; failure is stored as a second version, as a sync's result is.
+     (site tu/make-point-site 900013 "Selaintesti PTV"
+           {:type-code 1340 :properties {:area-m2 700}}
+           :ptv {:org-id "00000000-0000-4000-8000-000000000000" :sync-enabled true})
      (site tu/make-point-site 900011 "Selaintesti vuodet"
            {:type-code 1340 :properties {:area-m2 700}}
            :renovations [{:year 2001 :type "major-renovation"}

@@ -29,6 +29,14 @@ VALUES (
   :acting_org_id ::uuid
 );
 
+-- :name lock-sports-site
+-- :command :query
+-- :result :one
+-- :doc Waits for and takes the site's lock until the end of the transaction.
+-- :doc The first key keeps it apart from other uses of advisory locks.
+SELECT 1 AS locked
+FROM pg_advisory_xact_lock(hashtext('sports_site'), :lipas_id ::int)
+
 -- :name get
 -- :command :query
 -- :result :one

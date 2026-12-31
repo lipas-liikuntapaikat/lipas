@@ -7,7 +7,8 @@
             [lipas.ui.sports-sites.save :as save]
             [lipas.ui.utils :as utils]
             [lipas.utils :as cutils]
-            [re-frame.core :as rf]))
+            [re-frame.core :as rf]
+            [reitit.frontend.easy :as rfe]))
 
 (rf/reg-event-fx ::edit-site
   (fn [{:keys [db]} [_ lipas-id]]
@@ -67,6 +68,12 @@
     {:db (assoc-in db [:sports-sites lipas-id :editing] nil)
      :fx [[:dispatch [:lipas.ui.sports-sites.activities.events/clear]]]}))
 
+(defn site-changed?
+  "Whether the save that failed with `error` was refused because the site has
+  a newer version than the one the edit was made from."
+  [error]
+  (= "sports-site-changed" (-> error :response :type)))
+
 ;; Save revision (data). Triggers REST-api call
 (rf/reg-event-fx ::commit-rev
   [interceptors/check-token]
@@ -122,6 +129,26 @@
                                               [:lipas.ui.ptv.events/notify-if-sync-failed result]]))
        :tracker/event! ["sports-site" "save" "lipas-id" lipas-id]})))
 
+(rf/reg-event-fx ::site-changed
+  ;; The backend refused the save of a form or a table row, because the site
+  ;; has a newer version than the one the edit was made from. What the user
+  ;; typed stays where it is, and `message` says how to go on from there.
+  (fn [{:keys [db]} [_ lipas-id message]]
+    (let [tr   (:translator db)
+          href (rfe/href :lipas.ui.routes.map/details-view {:lipas-id lipas-id})]
+      {:dispatch-n
+       ;; in place of ::save-failure's own
+       [[:lipas.ui.events/set-active-notification nil]
+        [:lipas.ui.events/confirm-with
+         {:title            (tr :confirm/site-changed-title)
+          :message          message
+          :cancel-label     (tr :confirm/keep-editing)
+          :confirm-label    (tr :confirm/open-newest-version)
+          :confirm-primary? true
+          :dismissible?     true
+          ;; Not through an event: browsers let only a click open a tab.
+          :on-confirm       #(js/window.open href "_blank")}]]})))
+
 (rf/reg-event-fx ::save-failure
   (fn [{:keys [db]} [_ on-failure error]]
     (let [tr     (:translator db)
@@ -143,6 +170,15 @@
 
             "ptv-org-mismatch"
             {:message (tr :ptv/org-mismatch) :success? false}
+
+            ;; For a save with nothing typed, such as closing the site: its
+            ;; `on-failure` loads the newest version. The forms' own
+            ;; dispatches ::site-changed.
+            "sports-site-changed"
+            {:title    (tr :confirm/site-changed-title)
+             :message  (tr :confirm/site-changed-nothing-saved)
+             :severity :warning
+             :sticky?  true}
 
             {:message  (tr :notifications/save-failed)
              :success? false})]
@@ -320,7 +356,9 @@
                        (utils/->end-of-year year)
                        (utils/timestamp))
           data       (-> data
-                         (assoc :event-date event-date :status status)
+                         (assoc :based-on (save/based-on data)
+                                :event-date event-date
+                                :status status)
                          (cond->
                            closure? (assoc :decommission-year (js/parseInt year 10))
                            (not closure?) (dissoc :decommission-year))
@@ -329,8 +367,11 @@
                                      [:lipas.ui.search.events/submit-search]
                                      [::select-delete-status nil]
                                      [::select-delete-year utils/this-year]]
-                              reminder (conj [:lipas.ui.reminders.events/add reminder])))]
-      {:dispatch [::commit-rev data draft? on-success]})))
+                              reminder (conj [:lipas.ui.reminders.events/add reminder])))
+          on-failure (fn [error]
+                       (when (site-changed? error)
+                         [[::get (:lipas-id data)]]))]
+      {:dispatch [::commit-rev data draft? on-success on-failure]})))
 
 (rf/reg-event-fx ::duplicate
   (fn [{:keys [db]} [_ rev]]

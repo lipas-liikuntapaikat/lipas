@@ -248,6 +248,12 @@
              (rebase-onto-closure! tx user sports-site))
            inserted)))))
 
+(defn lock-sports-site!
+  "Makes other transactions that ask for the same lock wait until `tx` ends.
+  Revisions are only ever added, so there is no row to lock."
+  [tx lipas-id]
+  (sports-site/lock-sports-site tx {:lipas_id lipas-id}))
+
 (defn upsert-sports-sites! [db-spec user sports-sites]
   (jdbc/with-db-transaction [tx db-spec]
     (doseq [sports-site sports-sites]
