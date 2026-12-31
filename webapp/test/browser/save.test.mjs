@@ -15,6 +15,7 @@ const PASSWORD = 'browser-test-password';
 const UNDECLARED = 'height-m';
 
 const DESKTOP = { viewport: { width: 1400, height: 900 } };
+const WIDE = { viewport: { width: 1600, height: 900 } };
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 
 
@@ -215,7 +216,7 @@ test('a long list keeps its order', async () => {
 
 // `meanwhile` happens between the search and opening the row.
 async function openForQuickEdit(name, meanwhile = () => {}) {
-  await newPage({ viewport: { width: 1600, height: 900 } });
+  await newPage(WIDE);
   await page.goto(BASE + '/liikuntapaikat');
   await page.getByLabel('Näytä hakutulokset taulukossa').click();
   await page.locator('tr', { hasText: name }).waitFor();
@@ -322,6 +323,47 @@ test("quick edit can't be saved on top of an old copy of the site", async () => 
   await save(() => saveButton.click()); // waits until the button is enabled
   await assertOnlyChanged(name, before, (d) => { d.name = `${name} 2`; });
 });
+
+for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  test(`${deviceName}: scrolling the table sideways doesn't disturb quick edit`, async () => {
+    const name = 'Selaintesti pikamuokkaus';
+    await newPage(device);
+    await page.goto(BASE + '/liikuntapaikat');
+    if (touch) await page.locator('button[aria-label="Hae"]').tap(); // the search starts folded
+    await press(page.getByLabel('Näytä hakutulokset taulukossa'));
+    await page.locator('tr', { hasText: name }).waitFor();
+    for (const column of ['Markkinointinimi', 'Katuosoite', 'Web-sivu', 'Nimi englanniksi', 'Puhelinnumero']) {
+      await select('Valitse tietokentät', column);
+      await page.keyboard.press('Escape');
+    }
+    await inAnotherWindow(name, () => fill('Markkinointinimi', 'Toisen muutos'));
+    const before = await stored(sites[name]);
+
+    const row = page.locator('tr', { has: page.locator('button', { hasText: /^save$/ }) });
+    const nameField = row.locator('input[type=text]:visible').first();
+    const bar = page.locator('.floating-scrollbar');
+    const tableLeft = () => page.locator('table').evaluate((el) => el.parentElement.scrollLeft);
+    const scroll = async (left) => {
+      await bar.evaluate((el, to) => { el.scrollLeft = to; }, left);
+      await page.waitForTimeout(100);
+      assert.equal(await tableLeft(), left);
+    };
+
+    let load;
+    const loading = new Promise((resolve) => { load = resolve; });
+    await page.route(`**/api/sports-sites/${sites[name]}`, async (r) => { await loading; await r.continue(); });
+    await press(page.locator('tr', { hasText: name }).locator('button', { hasText: /edit$/ }));
+    await nameField.fill(`${name} 2`);
+    await scroll(100);
+    await row.locator('button:disabled', { hasText: /^save$/ }).waitFor();
+    load();
+    await row.locator('button:enabled', { hasText: /^save$/ }).waitFor();
+    await scroll(50);
+    assert.equal(await nameField.inputValue(), `${name} 2`);
+    await save(() => press(row.locator('button', { hasText: /^save$/ })));
+    await assertOnlyChanged(name, before, (d) => { d.name = `${name} 2`; });
+  });
+}
 
 test("quick edit can't be saved while an earlier save of the row is running", async () => {
   const name = 'Selaintesti pikamuokkaus';

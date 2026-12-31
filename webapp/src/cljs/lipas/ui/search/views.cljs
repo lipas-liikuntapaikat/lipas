@@ -20,6 +20,7 @@
             [lipas.ui.components.checkboxes :as checkboxes]
             [lipas.ui.components.layouts :as layouts]
             [lipas.ui.components.lists :as lists]
+            [lipas.ui.components.scrolling :as scrolling]
             [lipas.ui.components.selects :as selects]
             [lipas.ui.components.tables :as tables]
             [lipas.ui.components.text-fields :as text-fields]
@@ -460,42 +461,46 @@
 
      ;; The table
      [:> Grid {:item true :xs 12}
-      [tables/table-v2
-       {:key (:sort-fn sort-opts)
-        ;; Sorting happens in ES (see search-query/resolve-sort) -- the table
-        ;; renders the hits in the order they arrive.
-        :server-sorted? true
-        :sort-fn (:sort-fn sort-opts)
-        :in-progress? in-progress?
-        :items results
-        :action-icon "location_on"
-        :action-label (tr :map/zoom-to-site)
-        :edit-label (tr :actions/edit)
-        :save-label (tr :actions/save)
-        :discard-label (tr :actions/discard)
-        :on-select #(on-result-click %)
-        :sort-asc? (:asc? sort-opts)
-        :sort-then (:then sort-opts)
-        :sort-hints [(tr :search/sorted-first) (tr :search/sorted-then)]
-        :allow-editing? :permission?
-        :allow-saving? (fn [item]
-                         (and
-                           (get-in quick-edit [(:lipas-id item) :fetched?])
-                           (not saving?)
-                           (->> item
-                                (reduce
-                                  (fn [res [k v]]
-                                    (if-let [spec (and (or (-> k specs :required?)
-                                                           (some? v))
-                                                       (-> k specs :spec))]
-                                      (conj res (m/validate spec v))
-                                      (conj res true)))
-                                  [])
-                                (every? true?))))
-        :on-item-save #(==> [::events/save-edits %1 %2])
-        :on-sort-change #(==> [::events/change-sort-order %])
-        :on-edit-start #(==> [::events/start-quick-edit (:lipas-id %)])
-        :headers headers}]]
+      [scrolling/floating-scrollbar
+       {:render
+        (fn [ref]
+          [tables/table-v2
+           {:key (:sort-fn sort-opts)
+            :container-ref ref
+            ;; Sorting happens in ES (see search-query/resolve-sort) -- the table
+            ;; renders the hits in the order they arrive.
+            :server-sorted? true
+            :sort-fn (:sort-fn sort-opts)
+            :in-progress? in-progress?
+            :items results
+            :action-icon "location_on"
+            :action-label (tr :map/zoom-to-site)
+            :edit-label (tr :actions/edit)
+            :save-label (tr :actions/save)
+            :discard-label (tr :actions/discard)
+            :on-select #(on-result-click %)
+            :sort-asc? (:asc? sort-opts)
+            :sort-then (:then sort-opts)
+            :sort-hints [(tr :search/sorted-first) (tr :search/sorted-then)]
+            :allow-editing? :permission?
+            :allow-saving? (fn [item]
+                             (and
+                               (get-in quick-edit [(:lipas-id item) :fetched?])
+                               (not saving?)
+                               (->> item
+                                    (reduce
+                                      (fn [res [k v]]
+                                        (if-let [spec (and (or (-> k specs :required?)
+                                                               (some? v))
+                                                           (-> k specs :spec))]
+                                          (conj res (m/validate spec v))
+                                          (conj res true)))
+                                      [])
+                                    (every? true?))))
+            :on-item-save #(==> [::events/save-edits %1 %2])
+            :on-sort-change #(==> [::events/change-sort-order %])
+            :on-edit-start #(==> [::events/start-quick-edit (:lipas-id %)])
+            :headers headers}])}]]
 
      ;; Pagination vol 2
      [:> Grid {:item true}
@@ -505,7 +510,9 @@
         :page page
         :page-size page-size
         :page-sizes page-sizes
-        :change-page-size? true}]]]))
+        :change-page-size? true}]]
+
+     [scrolling/back-to-top {:label (tr :actions/back-to-top)}]]))
 
 (defn results-table [_props]
   (r/with-let [panel (atom nil)
