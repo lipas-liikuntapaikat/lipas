@@ -85,7 +85,7 @@
 ;; assistant_logs :tool-rounds / :budget-exhausted?.
 (def max-tool-iterations 8)
 (def max-history-messages 12)
-(def support-email "lipasinfo@jyu.fi")
+(def support-email "lipas@lvv.fi")
 
 ;; Per-user budgets used to live here, behind a private limiter this
 ;; namespace ran itself. They are now declared in route data on
@@ -785,7 +785,7 @@ USER CONTEXT:
     {:status 200 :body (dissoc result :tool-rounds :budget-exhausted?)}))
 
 (defn escalate!
-  "Send a user-confirmed support request to lipasinfo via the email job
+  "Send a user-confirmed support request to Lipas support (lipas@lvv.fi) via the email job
    queue. The user's address goes into the body — support replies
    directly to them.
 

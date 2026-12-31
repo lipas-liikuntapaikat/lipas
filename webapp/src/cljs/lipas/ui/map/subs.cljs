@@ -124,6 +124,19 @@
            :edit-data
            @(rf/subscribe [:lipas.ui.sports-sites.subs/editing-rev lipas-id])})))))
 
+(defn- largest-hits
+  "The largest areas and longest routes in view (see
+  lipas.search-query/->largest-aggs) that aren't among `hits`."
+  [^js results hits]
+  (let [ids (into #{} (map (fn [^js hit] (aget (.-_source hit) "lipas-id"))) hits)
+        in-view (some-> results (aget "aggregations") (aget "in-view"))]
+    (into []
+          (comp (mapcat (fn [kind]
+                          (some-> in-view (aget kind) (aget "top") (aget "hits") (aget "hits"))))
+                (remove (fn [^js hit]
+                          (contains? ids (aget (.-_source hit) "lipas-id")))))
+          ["areas" "routes"])))
+
 (rf/reg-sub ::geometries-fast
   ;; NOTE: This is JSON.parse result from the ajax call
   :<- [:lipas.ui.search.subs/search-results-fast]
@@ -132,12 +145,13 @@
   (fn [[^js results lipas-id' tr] _]
     (when results
       (let [locale-str (name (tr))
-            data (or (some-> results .-hits .-hits)
+            hits (or (some-> results .-hits .-hits)
                      #js [])]
-        (->> data
+        (->> (concat (map #(vector % false) hits)
+                     (map #(vector % true) (largest-hits results hits)))
              (keep
-               (fn [^js obj]
-                 (let [obj              (.-_source obj)
+               (fn [[^js hit extra?]]
+                 (let [obj              (.-_source hit)
                        ;; Hmm, consider cljs-bean here? Should be nearly as fast
                        geoms            (or
                                           ;; Full geoms
@@ -173,7 +187,9 @@
                                                                        :name             name
                                                                        :type-code        type-code
                                                                        :status           status
-                                                                       :travel-direction travel-direction})
+                                                                       :travel-direction travel-direction
+                                                                       ;; Not in the results list
+                                                                       :extra            extra?})
                                         geom))}))))
              not-empty)))))
 
@@ -455,7 +471,10 @@
      :types-props            types-props
      :geom-type              (:geometry-type type)
      :save-in-progress?      save-in-progress?
-     :problems?              (-> mode :problems :data :features seq)
+     :problems?              (and (= "LineString" (:geometry-type type))
+                                  (-> mode :problems :data :features seq))
+     :self-crossing?         (and (= "Polygon" (:geometry-type type))
+                                  (-> mode :problems :data :features seq))
      :portal                 (case (:type-code type)
                                (3110 3130) "uimahallit"
                                (2510 2520) "jaahallit"
@@ -506,7 +525,10 @@
        :size-categories size-categories
        :zoomed?         zoomed?
        :geom            geom
-       :problems?       (-> mode :problems :data :features seq)
+       :problems?       (and (= "LineString" (:geometry-type type))
+                             (-> mode :problems :data :features seq))
+       :self-crossing?  (and (= "Polygon" (:geometry-type type))
+                             (-> mode :problems :data :features seq))
        :sub-mode        sub-mode
        :active-step     (cond
                           (= :finished sub-mode) 2

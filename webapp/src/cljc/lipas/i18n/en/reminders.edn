@@ -1,10 +1,12 @@
 {:after-one-month "After one month",
  :after-six-months "After six months",
+ :date-in-past "The reminder must be set in the future",
  :description "We will email the message to you at the selected time",
  :in-a-week "In a week",
  :in-a-year "In a year",
  :message "Message",
  :placeholder "Remember to check sports-facility \"{1}\" {2}",
+ :remind-after-closing "Add a reminder to check whether the facility is open again",
  :select-date "Select date",
  :title "Add reminder",
  :tomorrow "Tomorrow"}

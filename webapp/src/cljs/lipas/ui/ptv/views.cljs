@@ -164,7 +164,7 @@
      [:> AccordionSummary {:expandIcon (r/as-element [:> Icon "expand_more"])}
       [:> Stack {:direction "row" :spacing 1 :align-items "center"}
        [:> Icon {:fontSize "small" :color "action"} "help_outline"]
-       [:> Typography {:variant "body2"}
+       [:> Typography {:variant "body2" :sx {:font-weight 600}}
         (case field
           :description      (tr :ptv/writing-guidance-description)
           :user-instruction (tr :ptv/writing-guidance-user-instruction))]]]
@@ -893,7 +893,7 @@
         (when in-progress?
           [:> Stack {:direction "row" :spacing 1 :alignItems "center"}
            [:> CircularProgress {:size 16}]
-           [:> Typography {:variant "body2"} (str processed-count "/" total-count)]])])
+           [:> Typography {:variant "body2" :sx {:font-weight 600}} (str processed-count "/" total-count)]])])
      (when failed
        [:> Stack {:sx #js {:mx 2}}
         [export-halted-alert {:tr tr :sports-sites sites :failed failed
@@ -3209,7 +3209,11 @@
              :aria-label (tr :ptv.actions/refresh-data)
              :on-click #(==> [::events/fetch-ptv-org-data selected-org])}
             [:> Icon "refresh"]]]])
-       [:> Box {:sx #js {:minWidth 250}}
+       ;; Compact: the organisation name in the tabs' size, not the
+       ;; inputs' larger one.
+       [:> Box {:sx #js {:minWidth 250
+                         "& .MuiInputBase-root" #js {:fontSize "0.875rem"}
+                         "& .MuiInputLabel-root:not(.MuiInputLabel-shrink)" #js {:fontSize "0.875rem"}}}
         [org-selector {:label (tr :ptv.actions/select-org)}]]]
 
       (when loading?

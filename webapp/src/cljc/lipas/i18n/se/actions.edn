@@ -15,6 +15,7 @@
  :done "Klar"
  :download "Ladda ner",
  :download-excel "Ladda",
+ :drag-to-reorder "Dra för att ändra ordningen",
  :duplicate "Kopiera",
  :edit "Redigera",
  :fill-data "Fyll i informationen",

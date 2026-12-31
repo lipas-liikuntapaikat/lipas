@@ -586,7 +586,7 @@ services:
 - Separate configs for dev/prod
 
 **Target Environments:**
-- `lipas-dev.cc.jyu.fi` - Development/staging
+- `test.lipas.fi` - Development/staging
 - `lipas.fi` - Production
 
 ---

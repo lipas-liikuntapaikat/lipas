@@ -710,7 +710,7 @@ Give a Lipas-created service a Swedish version in PTV, e.g.
 Expect: the chip "Ajan tasalla", "Synkronoi nyt" disabled (nothing to
 send); the panel "Synkronointi poistaa PTV:stä ruotsinkielisen
 kieliversion." with the row's hint to ask Lipas support to enable the
-language (lipasinfo@jyu.fi), no "Ota PTV:n tekstit". Edit any text: "Synkronoi
+language (lipas@lvv.fi), no "Ota PTV:n tekstit". Edit any text: "Synkronoi
 nyt" asks about the Swedish version first. Reset with `(ps/p1-baseline!)`.
 
 **L4. A version marked for removal** (p5) — see C2.

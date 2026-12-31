@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="fi">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Lipaksen avoin data: rajapinnat, paikkatietorajapinnat ja CC BY 4.0 -lisenssi.">
+    <meta name="author" content="Lupa- ja valvontavirasto">
+    <link rel="icon" type="image/svg+xml" href="/img/brand/favicon.svg">
+    <title>Lipas – avoin data</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: 'Source Sans 3', Aptos, 'Segoe UI', Roboto, sans-serif;
+        font-size: 1.0625rem;
+        line-height: 1.55;
+        color: #2a2a2a;
+        background: #f9f9f6;
+      }
+      header { background: #00008e; color: #fff; }
+      header .container { padding-top: 1.25rem; padding-bottom: 1.25rem; }
+      header a { color: #fff; text-decoration: none; font-weight: 700; font-size: 1.25rem; }
+      .container { max-width: 52rem; margin: 0 auto; padding: 0 1.25rem; }
+      main.container { padding-top: 2rem; padding-bottom: 3rem; }
+      h1, h2, h3 { color: #00008e; line-height: 1.2; }
+      h1 { font-size: 2.25rem; margin: 0 0 1rem; }
+      h2 { font-size: 1.5rem; margin: 0 0 0.75rem; }
+      h3 { font-size: 1.125rem; margin: 1.25rem 0 0.5rem; }
+      section {
+        background: #fff;
+        border-top: 4px solid #92d1d6;
+        padding: 1.25rem 1.5rem;
+        margin-bottom: 1.25rem;
+      }
+      a { color: #00008e; }
+      a:focus-visible { outline: 3px solid #465bd2; outline-offset: 2px; }
+      code, pre {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9375rem;
+      }
+      pre {
+        background: #f9f9f6;
+        padding: 0.75rem 1rem;
+        overflow-x: auto;
+      }
+      ul { padding-left: 1.25rem; }
+      li { margin-bottom: 0.25rem; }
+      blockquote {
+        margin: 0.75rem 0;
+        padding: 0.5rem 1rem;
+        border-left: 4px solid #358272;
+        background: #f9f9f6;
+      }
+      footer { color: #555; font-size: 0.9375rem; padding-bottom: 2rem; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="container">
+        <a href="/">LIPAS</a>
+      </div>
+    </header>
+
+    <main class="container">
+      <h1>Avoin data</h1>
+      <p>
+        Lipas on valtakunnallinen liikuntapaikkojen, ulkoilureittien ja
+        virkistysalueiden tietokanta. Kaikki Lipaksen tiedot ovat avointa
+        dataa, ja niitä voi käyttää ilman rekisteröitymistä. Lipasta ylläpitää
+        Lupa- ja valvontavirasto.
+      </p>
+
+      <section id="rajapinta">
+        <h2>Rajapinta (REST API)</h2>
+        <p>
+          Liikuntapaikat, ulkoilureitit ja virkistysalueet ominaisuustietoineen
+          ja sijainteineen ovat saatavilla JSON-muodossa osoitteesta
+          <a href="https://api.lipas.fi">api.lipas.fi</a>.
+        </p>
+        <ul>
+          <li>
+            Suositeltu versio V2:
+            <a href="https://api.lipas.fi/v2/swagger-ui/index.html">rajapintakuvaus (Swagger)</a>
+            ja <a href="https://github.com/lipas-liikuntapaikat/lipas/blob/master/docs/api-v2.md">tietomallin esittely</a> (englanniksi)
+          </li>
+          <li>
+            Vanha versio V1:
+            <a href="https://api.lipas.fi/v1/swagger-ui/index.html">rajapintakuvaus (Swagger)</a>
+          </li>
+        </ul>
+        <p>Esimerkki: Helsingin uimahallit</p>
+        <pre>curl "https://api.lipas.fi/v2/sports-sites?type-codes=3110&amp;city-codes=91"</pre>
+      </section>
+
+      <section id="paikkatietorajapinnat">
+        <h2>Paikkatietorajapinnat (WFS ja WMS)</h2>
+        <p>
+          Lipaksen tiedot ovat saatavilla myös OGC-standardien mukaisina
+          paikkatietorajapintoina paikkatieto-ohjelmiin, kuten QGISiin.
+          Jokaisella liikuntapaikkatyypillä on oma tasonsa.
+        </p>
+        <ul>
+          <li>WFS (vektoriaineisto): <code>https://lipas.fi/geoserver/lipas/wfs</code>
+            (<a href="https://lipas.fi/geoserver/lipas/wfs?service=WFS&amp;request=GetCapabilities">GetCapabilities</a>)</li>
+          <li>WMS (karttakuvat): <code>https://lipas.fi/geoserver/lipas/wms</code>
+            (<a href="https://lipas.fi/geoserver/lipas/wms?service=WMS&amp;request=GetCapabilities">GetCapabilities</a>)</li>
+        </ul>
+      </section>
+
+      <section id="tyyppiluokitus">
+        <h2>Liikuntapaikkojen tyyppiluokitus</h2>
+        <p>
+          Ajantasainen tyyppiluokitus ja tyyppikohtaiset ominaisuustiedot
+          löytyvät Lipaksen ohjeista, josta ne voi myös ladata
+          Excel-tiedostona:
+          <a href="/?ohje=tietomalli-liikuntapaikkojen-tyyppiluokittelu-ja-kerattavat-tiedot/tyyppiluokkaselain-ja-ladattava-tietomallikuvaus">tyyppiluokkaselain ja ladattava tietomallikuvaus</a>.
+          Aiemmin julkaistut tyyppikoodi-PDF:t eivät ole ajan tasalla.
+        </p>
+      </section>
+
+      <section id="lisenssi">
+        <h2>Lisenssi</h2>
+        <p>
+          Lipaksen tiedot on lisensoitu
+          <a href="https://creativecommons.org/licenses/by/4.0/deed.fi">Creative Commons Nimeä 4.0 Kansainvälinen (CC BY 4.0)</a>
+          -lisenssillä. Voit vapaasti käyttää, kopioida, jakaa ja muokata
+          aineistoa myös kaupallisesti, kunhan mainitset lähteen, esimerkiksi:
+        </p>
+        <blockquote>Liikuntapaikat: Lipas.fi, Lupa- ja valvontavirasto, otospäivä</blockquote>
+        <p>
+          Lisenssi ei koske kuvia, jotka kolmannet osapuolet ovat julkaisseet ja
+          joihin Lipas vain viittaa.
+        </p>
+      </section>
+
+      <section id="yhteystiedot">
+        <h2>Yhteystiedot</h2>
+        <p>
+          Kysymykset ja palaute: <a href="mailto:lipas@lvv.fi">lipas@lvv.fi</a>
+        </p>
+      </section>
+
+      <section id="svenska" lang="sv">
+        <h2>Öppna data</h2>
+        <p>
+          Alla data i Lipas är öppna data under licensen
+          <a href="https://creativecommons.org/licenses/by/4.0/deed.sv">CC BY 4.0</a>
+          och kan användas utan registrering. Lipas förvaltas av
+          Tillstånds- och tillsynsverket. Gränssnittet finns på
+          <a href="https://api.lipas.fi">api.lipas.fi</a> och WFS/WMS-tjänsterna
+          på <code>https://lipas.fi/geoserver/lipas/</code>. Ange källan, till
+          exempel ”Idrottsplatser: Lipas.fi, Tillstånds- och tillsynsverket,
+          datum”. Kontakt: <a href="mailto:lipas@lvv.fi">lipas@lvv.fi</a>
+        </p>
+      </section>
+
+      <section id="english" lang="en">
+        <h2>Open data</h2>
+        <p>
+          All Lipas data is open data under the
+          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+          licence and can be used without registration. Lipas is maintained by
+          the Finnish Supervisory Agency. The REST API is at
+          <a href="https://api.lipas.fi">api.lipas.fi</a> and the WFS/WMS
+          services at <code>https://lipas.fi/geoserver/lipas/</code>. Please
+          credit the source, for example "Sports facilities: Lipas.fi, Finnish
+          Supervisory Agency, sampling date". Contact:
+          <a href="mailto:lipas@lvv.fi">lipas@lvv.fi</a>
+        </p>
+      </section>
+    </main>
+
+    <footer class="container">
+      <p>© Lupa- ja valvontavirasto · <a href="/">lipas.fi</a></p>
+    </footer>
+  </body>
+</html>
