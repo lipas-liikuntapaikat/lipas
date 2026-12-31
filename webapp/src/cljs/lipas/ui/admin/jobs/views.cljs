@@ -399,7 +399,7 @@
         active? [:> Chip {:label "ACTIVE" :size "small" :color "error"}]
         stale? [:> Chip {:label "STALE" :size "small"}]
         :else nil)
-      [:> Typography {:variant "body2"}
+      [:> Typography {:variant "body2" :sx {:font-weight 600}}
        (str unack-count " unack / " total " total")]
       [:> Typography {:variant "body2" :color "textSecondary"}
        (->> by-type

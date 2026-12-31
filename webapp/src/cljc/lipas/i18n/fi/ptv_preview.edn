@@ -28,7 +28,7 @@
  :description-se "Kuvaus ruotsiksi",
  :description-en "Kuvaus englanniksi",
  :lang-disclaimer
- "Tieto täytetään vain mikäli integraation käyttöönoton yhteydessä on ilmoitettu että palvelupaikat halutaan kuvata tällä kielellä. Ota yhteyttä lipasinfo@jyu.fi mikäli haluat muuttaa kielivalintoja.",
+ "Tieto täytetään vain mikäli integraation käyttöönoton yhteydessä on ilmoitettu että palvelupaikat halutaan kuvata tällä kielellä. Ota yhteyttä lipas@lvv.fi mikäli haluat muuttaa kielivalintoja.",
  :tt-summary
  "Tiivistelmä on integraation käyttäjän syöttämä tieto. Mahdollisesti tekoälyn avulla tuotettu.",
  :tt-service-description
@@ -39,7 +39,7 @@
  ;; ServiceLocation rows
  :languages "Kielet",
  :tt-languages
- "Kielet, joilla kunta on ilmoittanut haluavansa kuvata palvelut ja palvelupaikat kun integraatio on otettu käyttöön ensimmäisen kerran. Ota yhteyttä lipasinfo@jyu.fi mikäli haluat muuttaa kielivalintoja.",
+ "Kielet, joilla kunta on ilmoittanut haluavansa kuvata palvelut ja palvelupaikat kun integraatio on otettu käyttöön ensimmäisen kerran. Ota yhteyttä lipas@lvv.fi mikäli haluat muuttaa kielivalintoja.",
  :tt-site-name-fi "Liikuntapaikan nimi Lipaksessa.",
  :tt-site-name-se "Liikuntapaikan nimi ruotsiksi Lipaksessa.",
  :tt-site-name-en "Liikuntapaikan nimi englanniksi Lipaksessa.",

@@ -457,9 +457,7 @@
           :hide-action-btn? true
           :items            display-data}])
       [form-table/form-table
-       {;; FIXME: Doesn't update if values are UPDATED, but
-        ;; at least updated the table if new items are added.
-        :key             (str (count (vals edit-data)))
+       {:key             (str (count (vals edit-data)))
         :read-only?      read-only?
         :headers         headers
         :items           (vals edit-data)

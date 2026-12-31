@@ -1,7 +1,9 @@
 (ns lipas.ui.components.autocompletes
-  (:require ["@mui/material/Autocomplete$default" :as Autocomplete]
+  (:require ["@mui/material/Autocomplete" :refer [createFilterOptions]]
+            ["@mui/material/Autocomplete$default" :as Autocomplete]
             ["@mui/material/FormHelperText$default" :as FormHelperText]
             ["@mui/material/TextField$default" :as TextField]
+            [clojure.string :as str]
             [lipas.ui.utils :as utils]
             [re-frame.core :as rf]
             [reagent.core :as r]
@@ -13,6 +15,21 @@
   (apply js/Object.assign #js {}
          (map #(if (map? %) (clj->js %) %) props)))
 
+(def ^:private filter-by-label (createFilterOptions))
+
+(defn- filter-by-text
+  "MUI's filterOptions that also finds options by their `text` (option →
+  string), after the ones found by their label."
+  [text]
+  (fn [options ^js state]
+    (let [term (-> state .-inputValue str/trim str/lower-case)
+          by-label (filter-by-label options state)
+          found? (set by-label)]
+      (into-array
+        (concat by-label
+                (remove found? (filter #(str/includes? (str/lower-case (text %)) term)
+                                       options)))))))
+
 ;; TODO: Deprecate/replace this, this has bad choices:
 ;; 1. :value is going through clj->js
 ;; 2. :options goes through pr-str
@@ -21,7 +38,9 @@
 ;; 4. items-by-vals ???
 (defn autocomplete
   [{:keys [label items value value-fn label-fn key-fn on-change sort-fn multi?
-           required helper-text deselect? sort-cmp render-option-fn disabled variant]
+           required helper-text deselect? sort-cmp render-option-fn disabled variant
+           ;; item → more text to search in than the label
+           search-text-fn]
     :or {label-fn :label
          disabled false
          sort-cmp compare
@@ -72,6 +91,10 @@
                          (map (comp pr-str value-fn)))}
           (when render-option-fn
             {:renderOption render-option-fn})
+          (when search-text-fn
+            {:filterOptions (filter-by-text
+                              (fn [opt]
+                                (str (some-> (items-by-vals opt) search-text-fn))))})
           (when key-fn
             {:getOptionKey (fn [opt]
                              (-> opt items-by-vals key-fn))}))]

@@ -596,6 +596,17 @@
         elevation (-> (map-utils/show-elevation-marker! elevation)
                       #_(map-utils/highlight-segment! elevation)))))
 
+(defn- results-extent
+  "Extent of the sites in the results list. The large sites the map shows in
+  addition to them are left out: they'd keep the map from zooming in."
+  [^js layer]
+  (reduce (fn [acc ^js f]
+            (if (.get f "extra")
+              acc
+              (extent/extend acc (-> f .getGeometry .getExtent))))
+          (extent/createEmpty)
+          (-> layer .getSource .getFeatures)))
+
 (defn update-default-mode!
   [{:keys [layers] :as map-ctx}
    {:keys [lipas-id fit-nonce address elevation]}]
@@ -608,7 +619,7 @@
         (map-utils/clear-highlights!)
         (cond->
           lipas-id (map-utils/select-sports-site! lipas-id)
-          fit? (map-utils/fit-to-extent! (-> layer .getSource .getExtent))
+          fit? (map-utils/fit-to-extent! (results-extent layer))
           address (map-utils/show-address-marker! address)
           elevation (-> (map-utils/show-elevation-marker! elevation)
                         #_(map-utils/highlight-segment! elevation))))))
@@ -682,7 +693,7 @@
         (map-utils/clear-population!)
         (cond->
           lipas-id (map-utils/select-sports-site! lipas-id)
-          fit? (map-utils/fit-to-extent! (-> vectors-layer .getSource .getExtent)))
+          fit? (map-utils/fit-to-extent! (results-extent vectors-layer)))
         (map-utils/enable-population-hover!)
         (show-population! reachability)
         (show-schools! reachability)
@@ -744,6 +755,12 @@
                               (set-analysis-mode! map-ctx mode)))]
     (assoc map-ctx :mode mode)))
 
+(defn- same-mode?
+  "Whether there's nothing to update. When the side panel opens or closes,
+  the user's view of the map stays as it is."
+  [mode1 mode2]
+  (= (dissoc mode1 :content-padding) (dissoc mode2 :content-padding)))
+
 (defn map-inner [_opts]
 
   ;; Internal state
@@ -772,7 +789,8 @@
                            (map-utils/update-geoms! geoms)
                            (map-utils/update-lois! lois)
                            (map-utils/set-basemap! basemap)
-                           (set-mode! mode))]
+                           (set-mode! mode)
+                           (map-utils/focus! (:focus opts)))]
 
            (reset! map-ctx* map-ctx)))
 
@@ -785,6 +803,7 @@
                overlays (-> opts :overlays)
                center (-> opts :center)
                zoom (-> opts :zoom)
+               focus (-> opts :focus)
                mode (-> opts :mode)
                lipas-id (:lipas-id mode)]
 
@@ -795,7 +814,10 @@
              (not= (:overlays @map-ctx*) overlays) (map-utils/set-overlays! overlays)
              (not= (:center @map-ctx*) center) (map-utils/update-center! center)
              (not= (:zoom @map-ctx*) zoom) (map-utils/update-zoom! zoom)
-             (not= (:mode @map-ctx*) mode) (update-mode! mode)
+             ;; First, as it tells where to bring things into view
+             true (assoc-in [:mode :content-padding] (:content-padding mode))
+             (not (same-mode? (:mode @map-ctx*) mode)) (update-mode! mode)
+             (not= (:focus @map-ctx*) focus) (map-utils/focus! focus)
              (and (= :default (:name mode))
                   lipas-id) (map-utils/refresh-select! lipas-id)
              true (ruler/update-ruler! (:ruler opts))
@@ -814,6 +836,8 @@
                  (js/setTimeout #(js/console.log "After disposal, WebGL contexts:"
                                                  (.-length (.querySelectorAll js/document "canvas"))) 50)))
 
+           ;; It's not where the map should be when it's shown again
+           (==> [::events/forget-focus])
            (reset! map-ctx* nil)))
 
        :display-name "map-inner"})))
@@ -825,6 +849,7 @@
         overlays (rf/subscribe [::subs/selected-overlays])
         center (rf/subscribe [::subs/center])
         zoom (rf/subscribe [::subs/zoom])
+        focus (rf/subscribe [::subs/focus])
         mode (rf/subscribe [::subs/mode])
         ruler (rf/subscribe [::subs/ruler])]
     (fn []
@@ -835,6 +860,7 @@
         :overlays @overlays
         :center @center
         :zoom @zoom
+        :focus @focus
         :mode @mode
         :ruler @ruler
         :popup-ref popup-ref}])))

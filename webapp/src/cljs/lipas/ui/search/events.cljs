@@ -1,10 +1,10 @@
 (ns lipas.ui.search.events
   (:require [ajax.core :as ajax]
-            [clojure.string :as str]
+            [lipas.quick-edit :as quick-edit]
             [lipas.search-query :as search-query]
+            [lipas.search-views :as search-views]
             [lipas.ui.search.db :as db]
             [lipas.ui.utils :as utils]
-            [lipas.utils :as cutils]
             [re-frame.core :as rf]))
 
 (rf/reg-event-fx ::search
@@ -31,6 +31,7 @@
     (let [tr (:translator db)]
       {:db (-> db
                (assoc-in [:errors :search (utils/timestamp)] error)
+               (assoc-in [:search :fit-view?] false)
                (assoc-in [:search :in-progress?] false))
        :dispatch [:lipas.ui.events/set-active-notification
                   {:message (tr :notifications/get-failed)
@@ -38,26 +39,52 @@
 
 (rf/reg-event-fx ::search-fast
   (fn [{:keys [db]} [_ params fit-view? terse?]]
-    {:http-xhrio
-     {:method :post
-      :uri (str (:backend-url db) "/actions/search")
-      :params (search-query/->es-search-body params (-> db :user :login) terse?)
-      :format (ajax/json-request-format)
-      :response-format (ajax/raw-response-format)
-      :on-success [::search-success-fast fit-view?]
-      :on-failure [::search-failure]}
-     :db (assoc-in db [:search :in-progress?] true)}))
+    (let [request-id (inc (get-in db [:search :request-id] 0))]
+      {:http-xhrio
+       {:method :post
+        :uri (str (:backend-url db) "/actions/search")
+        :params (search-query/->es-search-body params (-> db :user :login) terse?)
+        :format (ajax/json-request-format)
+        :response-format (ajax/raw-response-format)
+        :on-success [::search-success-fast request-id]
+        :on-failure [::search-failure-fast request-id]}
+       :db (-> db
+               (assoc-in [:search :request-id] request-id)
+               (assoc-in [:search :in-progress?] true)
+             ;; Kept until some response is shown: a newer search may
+             ;; replace this one before it's done
+               (update-in [:search :fit-view?] #(or fit-view? %)))})))
+
+(rf/reg-event-fx ::search-failure-fast
+  (fn [{:keys [db]} [_ request-id error]]
+    ;; A newer search is still on its way or done
+    (when (= request-id (get-in db [:search :request-id]))
+      {:dispatch [::search-failure error]})))
 
 (rf/reg-event-fx ::search-success-fast
-  (fn [{:keys [db]} [_ fit-view? resp]]
+  (fn [{:keys [db]} [_ request-id resp]]
     ;; TODO: Not sure if calling JSON.parse here is any faster than letting ajax lib call it?
     ;; or well, that probably ALSO does clj conversion which we don't want.
     ;; What about fetch and .json method?
     ;; Consider also using cljs-bean. - Juho
-    {:db (-> db
-             (assoc-in [:search :results-fast] (js/JSON.parse resp))
-             (assoc-in [:search :in-progress?] false))
-     :dispatch-n [(when fit-view? [:lipas.ui.map.events/fit-to-current-vectors])]}))
+    ;;
+    ;; A response that's no longer the latest may be for another view, page
+    ;; or area than the one on screen.
+    (when (= request-id (get-in db [:search :request-id]))
+      (let [^js results (js/JSON.parse resp)
+            total (or (some-> results .-hits .-total .-value) 0)
+            {:keys [page page-size]} (get-in db [:search :pagination])
+            last-page (search-views/last-page total page-size)]
+        (if (> page last-page)
+          ;; The search has fewer results than before
+          {:db (assoc-in db [:search :pagination :page] last-page)
+           :dispatch [::submit-search]}
+          {:db (-> db
+                   (assoc-in [:search :results-fast] results)
+                   (assoc-in [:search :in-progress?] false)
+                   (assoc-in [:search :fit-view?] false))
+           :dispatch-n [(when (get-in db [:search :fit-view?])
+                          [:lipas.ui.map.events/fit-to-current-vectors])]})))))
 
 (rf/reg-event-db ::update-search-string
   (fn [db [_ s]]
@@ -70,39 +97,39 @@
        (-> db :analysis :center :lat)))
 
 (defn- collect-search-data [db]
-  (let [analysis? (analysis-mode? db)]
+  (let [analysis? (analysis-mode? db)
+        area (search-views/search-area db)]
     (-> db
         :search
         (select-keys [:string :filters :sort :pagination])
         (assoc :locale ((-> db :translator)))
         (assoc :decay? (not analysis?))
-        (assoc :zoom (-> db :map :zoom))
-        (assoc :bbox {:top-left (-> db :map :top-left-wgs84)
-                      :bottom-right (-> db :map :bottom-right-wgs84)})
+        (assoc :zoom (:zoom area))
+        (assoc :bbox {:top-left (:top-left-wgs84 area)
+                      :bottom-right (:bottom-right-wgs84 area)})
         (assoc :center (if analysis?
                          (-> db :analysis :center)
-                         (-> db :map :center-wgs84)))
+                         (:center-wgs84 area)))
         (assoc :geom (-> db :analysis :buffer-geom :features first :geometry))
         (assoc :distance (if analysis?
                            (-> db :analysis :distance-km (* 1000))
-                           (/ (max (-> db :map :width)
-                                   (-> db :map :height)) 2))))))
+                           (/ (max (:width area) (:height area)) 2))))))
 
 (rf/reg-event-fx ::submit-search
   (fn [{:keys [db]} [_ fit-view?]]
     (let [params (collect-search-data db)
-          terse? (-> db :search :results-view (= :list))]
+          terse? (= :map (search-views/shown db))]
       {:dispatch [::search-fast params fit-view? terse?]})))
 
 (rf/reg-event-fx ::search-with-keyword
   (fn [{:keys [db]} [_ fit-view?]]
     (let [kw (-> db :search :string)]
-      {:dispatch [::submit-search fit-view?]
+      {:dispatch [::filters-updated fit-view?]
        :tracker/search! [(or kw "")]})))
 
 (rf/reg-event-fx ::filters-updated
   (fn [{:keys [db]} [_ fit-view?]]
-    {:db (assoc-in db [:search :pagination :page] 0)
+    {:db (search-views/to-first-page db)
      :fx [[:dispatch [::submit-search fit-view?]]]}))
 
 (rf/reg-event-fx ::set-status-filter
@@ -110,18 +137,28 @@
     {:db (if append?
            (update-in db [:search :filters :statuses] into statuses)
            (assoc-in db [:search :filters :statuses] statuses))
-     :dispatch [::filters-updated :fit-view]}))
+     ;; The sites are in the same places as before: the map can stay.
+     ;; LOIs follow the filter too, but are searched only as the map moves.
+     :dispatch-n [[::filters-updated]
+                  [:lipas.ui.loi.events/search]]}))
 
 (rf/reg-event-fx ::remove-status-filter
   (fn [{:keys [db]} [_ status]]
     {:db (update-in db [:search :filters :statuses] (comp disj set) status)
-     :dispatch [::filters-updated :fit-view]}))
+     :dispatch-n [[::filters-updated]
+                  [:lipas.ui.loi.events/search]]}))
 
 (rf/reg-event-fx ::set-type-filter
   (fn [{:keys [db]} [_ type-codes append?]]
     {:db (if append?
            (update-in db [:search :filters :type-codes] into type-codes)
            (assoc-in db [:search :filters :type-codes] type-codes))
+     :dispatch [::filters-updated :fit-view]}))
+
+(rf/reg-event-fx ::toggle-geometry-type-filter
+  (fn [{:keys [db]} [_ geometry-type on?]]
+    {:db (update-in db [:search :filters :geometry-types]
+                    #((if on? conj disj) (set %) geometry-type))
      :dispatch [::filters-updated :fit-view]}))
 
 (rf/reg-event-fx ::set-city-filter
@@ -203,41 +240,34 @@
 
 (rf/reg-event-fx ::set-results-view
   (fn [{:keys [db]} [_ view]]
-    {:db (assoc-in db [:search :results-view] view)
-     :dispatch-n [(when (= :list view) [::reset-sort-order])
-                  (when (= :list view) [::change-result-page-size 250])
-                  (when (= :table view) [::change-result-page-size 25])]}))
+    (let [new-db (-> db
+                     search-views/forget-return
+                     (assoc-in [:search :results-view] view)
+                     search-views/switch)]
+      {:db new-db
+       :fx [(when (not= (search-views/shown db) (search-views/shown new-db))
+              [:dispatch [::submit-search]])]})))
+
+(rf/reg-event-db ::remember-table-scroll
+  (fn [db [_ scroll-top]]
+    (assoc-in db [:search :table-scroll-top] scroll-top)))
 
 (rf/reg-event-db ::select-results-table-columns
   (fn [db [_ v]]
     (assoc-in db [:search :selected-results-table-columns] v)))
 
-(rf/reg-event-fx ::reset-sort-order
-  (fn [{:keys [db]} _]
-    {:db (assoc-in db [:search :sort] {:asc? false :sort-fn :score})
-     :dispatch [::submit-search]}))
-
-(defn resolve-sort-change
-  "If sort-fn has changed, reset sort order to ascending"
-  [db sort]
-  (if (= (-> db :search :sort :sort-fn) (sort :sort-fn))
-    sort
-    {:asc? true :sort-fn (sort :sort-fn)}))
-
 (rf/reg-event-fx ::change-sort-order
   (fn [{:keys [db]} [_ sort]]
-    (let [new-sort (resolve-sort-change db sort)]
-      {:db (update-in db [:search :sort] merge new-sort)
-       :dispatch [::submit-search]})))
+    {:db (update-in db [:search :sort] search-query/change-sort sort)
+     :dispatch [::submit-search]}))
 
-;; This can be combined with other sort options
 (rf/reg-event-fx ::toggle-sorting-by-distance
   (fn [{:keys [db]} _]
-    (let [path [:search :sort]]
-      {:db (update-in db path #(if (= (:sort-fn %) :score)
-                                 (merge % {:sort-fn :name :asc? true})
-                                 (merge % {:sort-fn :score :asc? false})))
-       :dispatch [::submit-search]})))
+    {:db (assoc-in db [:search :sort]
+                   (if (= :score (get-in db [:search :sort :sort-fn]))
+                     {:sort-fn :name :asc? true}
+                     {:sort-fn :score :asc? false}))
+     :dispatch [::submit-search]}))
 
 (rf/reg-event-fx ::change-result-page
   (fn [{:keys [db]} [_ page]]
@@ -272,15 +302,6 @@
     {:db (assoc-in db [:search :filters :properties-filters] {})
      :dispatch [::filters-updated :fit-view]}))
 
-(defn- kw->path [kw]
-  (-> kw name (str/split #"\.") (->> (mapv keyword))))
-
-(def data-keys
-  [:name :name-localized.se :name-localized.en :marketing-name :www
-   :phone-number :email :owner :admin :type.type-code
-   :renovation-years :construction-year :location.address :location.postal-code
-   :location.postal-office :location.city.city-code])
-
 ;; Used by quick-edit feature in search results table
 (rf/reg-event-fx ::save-edits
   (fn [{:keys [db]} [_ {:keys [lipas-id] :as data}]]
@@ -292,9 +313,7 @@
 
      ;; When all is fine we create new revision merged with edits from
      ;; the table and commit the new revision to the backend.
-      (let [d (->> (select-keys data data-keys)
-                   (reduce (fn [res [k v]] (assoc-in res (kw->path k) v)) {}))
-            r (-> (utils/make-revision s) (cutils/deep-merge d) utils/clean)
+      (let [r (-> (utils/make-revision s) (quick-edit/apply-edits data) utils/clean)
             cb (fn [] [[::submit-search]])]
         {:dispatch-n
          [[:lipas.ui.sports-sites.events/commit-rev r false cb]]})
@@ -332,5 +351,5 @@
     {:db (-> db
              (assoc-in [:search :filters] filters)
              (assoc-in [:search :string] string))
-     :dispatch [::submit-search]
+     :dispatch [::filters-updated]
      :tracker/event! ["user" "open-saved-search"]}))

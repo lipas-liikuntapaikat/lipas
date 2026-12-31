@@ -482,6 +482,14 @@
   (let [fs (-> fcoll clj->js ->ol-features)]
     (fit-to-features! map-ctx fs {})))
 
+(defn focus!
+  "Brings a point to the middle of the part of the map that the side panel
+  doesn't cover."
+  [map-ctx {:keys [lon lat zoom] :as focus}]
+  (when focus
+    (fit-to-extent! map-ctx #js [lon lat lon lat] {:maxZoom zoom}))
+  (assoc map-ctx :focus focus))
+
 (defn select-sports-site!
   ([map-ctx lipas-id]
    (select-sports-site! map-ctx lipas-id {}))

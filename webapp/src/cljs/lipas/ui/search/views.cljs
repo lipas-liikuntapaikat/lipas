@@ -9,6 +9,7 @@
             ["@mui/material/IconButton$default" :as IconButton]
             ["@mui/material/Stack$default" :as Stack]
             ["@mui/material/TablePagination$default" :as TablePagination]
+            ["@mui/material/TextField$default" :as TextField]
             ["@mui/material/ToggleButton$default" :as ToggleButton]
             ["@mui/material/ToggleButtonGroup$default" :as ToggleButtonGroup]
             ["@mui/material/Tooltip$default" :as Tooltip]
@@ -19,6 +20,7 @@
             [lipas.ui.components.checkboxes :as checkboxes]
             [lipas.ui.components.layouts :as layouts]
             [lipas.ui.components.lists :as lists]
+            [lipas.ui.components.scrolling :as scrolling]
             [lipas.ui.components.selects :as selects]
             [lipas.ui.components.tables :as tables]
             [lipas.ui.components.text-fields :as text-fields]
@@ -27,6 +29,7 @@
             [lipas.ui.search.subs :as subs]
             [lipas.ui.utils :refer [<== ==>] :as utils]
             [malli.core :as m]
+            [re-frame.core :as rf]
             [reagent.core :as r]))
 
 (defn- filter-layout
@@ -243,6 +246,7 @@
   [{:keys [tr size]}]
   (let [statuses (<== [::subs/statuses-filter])
         type-codes (<== [::subs/types-filter])
+        geometry-types (<== [::subs/geometry-types-filter])
         city-codes (<== [::subs/cities-filter])
         admins (<== [::subs/admins-filter])
         owners (<== [::subs/owners-filter])
@@ -276,7 +280,15 @@
       [selects/type-category-selector
        {:tr tr
         :value type-codes
-        :on-change #(==> [::events/set-type-filter %])}]]
+        :on-change #(==> [::events/set-type-filter %])}]
+
+      ;; Points, routes, areas
+      (into [:<>]
+            (for [geometry-type ["Point" "LineString" "Polygon"]]
+              [checkboxes/checkbox
+               {:value (contains? geometry-types geometry-type)
+                :label (tr (keyword :type geometry-type))
+                :on-change #(==> [::events/toggle-geometry-type-filter geometry-type %])}]))]
 
      ;; Regions filter (cities, avis, provinces)
      [filter-layout {:size size}
@@ -387,7 +399,16 @@
         :label-rows-per-page (tr :search/page-size)})
      (dissoc props :tr :change-page-size? :total :page-sizes :page-size))])
 
-(defn results-table [{:keys [on-result-click]}]
+(defn- keep-scroll
+  "A `:ref` for something inside the scrolling side panel. Scrolls the panel
+  to `scroll-top`, and keeps the panel in the `panel` atom."
+  [panel scroll-top]
+  (fn [^js el]
+    (reset! panel (some-> el (.closest ".MuiDrawer-paper")))
+    (when (and @panel scroll-top)
+      (set! (.-scrollTop ^js @panel) scroll-top))))
+
+(defn- results-table* [{:keys [on-result-click content-ref]}]
   (let [tr (<== [:lipas.ui.subs/translator])
         specs (<== [::subs/results-table-specs])
         headers (<== [::subs/results-table-headers])
@@ -405,6 +426,7 @@
      {:container true
       :align-items "center"
       :justify-content "space-between"
+      :ref content-ref
       :style {:padding "0.5em"}}
 
      ;; Pagination
@@ -437,33 +459,43 @@
 
      ;; The table
      [:> Grid {:item true :xs 12}
-      [tables/table-v2
-       {:key (:sort-fn sort-opts)
-        :in-progress? in-progress?
-        :items results
-        :action-icon "location_on"
-        :action-label (tr :map/zoom-to-site)
-        :edit-label (tr :actions/edit)
-        :save-label (tr :actions/save)
-        :discard-label (tr :actions/discard)
-        :on-select #(on-result-click %)
-        :sort-asc? (:asc? sort-opts)
-        :allow-editing? :permission?
-        :allow-saving? (fn [item]
-                         (->> item
-                              (reduce
-                                (fn [res [k v]]
-                                  (if-let [spec (and (or (-> k specs :required?)
-                                                         (some? v))
-                                                     (-> k specs :spec))]
-                                    (conj res (m/validate spec v))
-                                    (conj res true)))
-                                [])
-                              (every? true?)))
-        :on-item-save #(==> [::events/save-edits %])
-        :on-sort-change #(==> [::events/change-sort-order %])
-        :on-edit-start #(==> [:lipas.ui.sports-sites.events/get (:lipas-id %)])
-        :headers headers}]]
+      [scrolling/floating-scrollbar
+       {:render
+        (fn [ref]
+          [tables/table-v2
+           {:key (:sort-fn sort-opts)
+            :container-ref ref
+            ;; Sorting happens in ES (see search-query/resolve-sort) -- the table
+            ;; renders the hits in the order they arrive.
+            :server-sorted? true
+            :sort-fn (:sort-fn sort-opts)
+            :in-progress? in-progress?
+            :items results
+            :action-icon "location_on"
+            :action-label (tr :map/zoom-to-site)
+            :edit-label (tr :actions/edit)
+            :save-label (tr :actions/save)
+            :discard-label (tr :actions/discard)
+            :on-select #(on-result-click %)
+            :sort-asc? (:asc? sort-opts)
+            :sort-then (:then sort-opts)
+            :sort-hints [(tr :search/sorted-first) (tr :search/sorted-then)]
+            :allow-editing? :permission?
+            :allow-saving? (fn [item]
+                             (->> item
+                                  (reduce
+                                    (fn [res [k v]]
+                                      (if-let [spec (and (or (-> k specs :required?)
+                                                             (some? v))
+                                                         (-> k specs :spec))]
+                                        (conj res (m/validate spec v))
+                                        (conj res true)))
+                                    [])
+                                  (every? true?)))
+            :on-item-save #(==> [::events/save-edits %])
+            :on-sort-change #(==> [::events/change-sort-order %])
+            :on-edit-start #(==> [:lipas.ui.sports-sites.events/get (:lipas-id %)])
+            :headers headers}])}]]
 
      ;; Pagination vol 2
      [:> Grid {:item true}
@@ -473,7 +505,20 @@
         :page page
         :page-size page-size
         :page-sizes page-sizes
-        :change-page-size? true}]]]))
+        :change-page-size? true}]]
+
+     [scrolling/back-to-top {:label (tr :actions/back-to-top)}]]))
+
+(defn results-table [_props]
+  (r/with-let [panel (atom nil)
+               content-ref (keep-scroll panel @(rf/subscribe [::subs/table-scroll-top]))]
+    (fn [{:keys [on-result-click]}]
+      [results-table*
+       {:content-ref content-ref
+        :on-result-click (fn [item]
+                           (when-let [^js el @panel]
+                             (==> [::events/remember-table-scroll (.-scrollTop el)]))
+                           (on-result-click item))}])))
 
 (defn results-list [{:keys [on-result-click]}]
   (let [tr (<== [:lipas.ui.subs/translator])
@@ -529,11 +574,16 @@
           :label-fn :name
           :label2-fn (fn [search-doc]
                        (when search-doc
-                         (str (-> search-doc :type.name) ", "
-                              (-> search-doc :location.city.name)
+                         (r/as-element
+                           [:<>
+                            (when-let [closed (:closed search-doc)]
+                              [:> Typography {:component "span" :variant "inherit" :color "error"}
+                               closed " · "])
+                            (str (-> search-doc :type.name) ", "
+                                 (-> search-doc :location.city.name)
                                  ;; uncomment for search tuning
                                  ;;" " (-> % :score)
-                              )))
+                                 )])))
           :on-item-click on-result-click}])]]))
 
 (defn search-input
@@ -575,6 +625,35 @@
           :on-click #(==> [::events/save-current-search @name'])}
          (tr :actions/save)]]])))
 
+(defn- copy-link-button [{:keys [tr]}]
+  [:> Tooltip {:title (tr :search/copy-link-tooltip)
+               ;; The button's name is its text
+               :describe-child true}
+   [:> Button
+    {:size "small"
+     :start-icon (r/as-element [:> Icon "link"])
+     :on-click #(==> [:lipas.ui.map.events/copy-view-link])}
+    (tr :search/copy-link)]])
+
+(defn- link-dialog
+  "The link for copying by hand"
+  [{:keys [tr]}]
+  (let [url (<== [:lipas.ui.map.subs/view-link])
+        close #(==> [:lipas.ui.map.events/show-view-link nil])]
+    [:> Dialog {:open (some? url) :on-close close :full-width true}
+     [:> DialogContent
+      [:> Typography {:sx {:mb 2}} (tr :search/copy-link-by-hand)]
+      [:> TextField
+       {:value (or url "")
+        :full-width true
+        :multiline true
+        :auto-focus true
+        :on-focus (fn [^js e] (.select (.-target e)))
+        :slot-props #js {:htmlInput #js {:readOnly true
+                                         :aria-label (tr :search/copy-link)}}}]]
+     [:> DialogActions
+      [:> Button {:on-click close} (tr :actions/close)]]]))
+
 (defn search-view [{:keys [tr on-result-click]}]
   (let [total (<== [::subs/search-results-total-count])
         result-view (<== [::subs/search-results-view])
@@ -591,6 +670,8 @@
      (when (= result-view :table)
        [save-dialog])
 
+     [link-dialog {:tr tr}]
+
      [:> Stack
       {:sx {:px 2
             :pb 1}
@@ -598,20 +679,11 @@
        :align-items "flex-start"
        :direction "column"}
 
-      ;; Search input and button
+      ;; Search input and button: full width like the list view; capped in
+      ;; the wide table view so the field doesn't stretch across the screen.
       (if (= :list result-view)
         [search-input]
-
-        [:> Stack
-         {:spacing 2
-          :direction "row"
-          :align-items "flex-end"
-          :justify-content "space-between"}
-         ;; LIPAS-text
-         [:> Typography {:variant "h2" :style {:opacity 0.7}}
-          "LIPAS"]
-
-         [search-input {:max-width "300px"}]])
+        [search-input {:max-width "800px"}])
 
       ;; Search only from area visible on map
       (when (= result-view :list)
@@ -635,11 +707,11 @@
          :spacing 1
          :justify-content "space-between"
          :direction "row"
-         :style {:padding-top "0.5em" :padding-bottom "0.5em"}}
+         :style {:padding-top "0.5em" :padding-bottom "0.5em" :flex-wrap "wrap"}}
 
         ;; Results ocunt
         [:> Typography
-         {:variant "body2" :style {:font-size "0.9rem" :margin-left "0.5em"}}
+         {:variant "body2" :style {:font-weight 600 :font-size "0.9rem" :margin-left "0.5em"}}
          (tr :search/results-count total)]
 
         ;; Clear filters button
@@ -678,9 +750,10 @@
                         (swap! ugly-forcer inc))}
            (tr :search/clear-filters)])
 
-        ;; Change result view (list | table)
-
-        [:> Stack {:direction "row"}
+        ;; Copy link, change result view (list | table)
+        ;; On the right also when there's no room for them on the first row
+        [:> Stack {:direction "row" :align-items "center" :style {:margin-left "auto"}}
+         [copy-link-button {:tr tr}]
          [:> Tooltip {:title (tr :search/list-view)}
           [:> IconButton {:on-click #(==> [::events/set-results-view :list])}
            [:> Icon {:color (if (= :list result-view)

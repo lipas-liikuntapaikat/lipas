@@ -243,7 +243,28 @@
       :else
       (show! new-match))))
 
+(defn- decodable? [s]
+  (try
+    (js/decodeURIComponent s)
+    true
+    (catch :default _ false)))
+
+(defn- drop-broken-params!
+  "Takes query parameters with broken percent-encoding, such as the end of
+  a link cut short (`q=j%C3`), off the address: the router can't read them,
+  and the whole app would fail to start."
+  []
+  (let [^js location (.-location js/window)
+        params (str/split (subs (.-search location) 1) #"&")]
+    (when-not (every? decodable? params)
+      (let [query (str/join "&" (filter decodable? params))]
+        (.replaceState js/window.history nil ""
+                       (str (.-pathname location)
+                            (when (seq query) (str "?" query))
+                            (.-hash location)))))))
+
 (defn init! []
+  (drop-broken-params!)
   (rfe/start!
     routes
     on-navigate

@@ -15,6 +15,10 @@
 ;; invisible to a fi-based run, and being absent from the fallback they cannot
 ;; render for anyone.
 
+;; The scripts have no ns form, so linting several of them in one go (as the
+;; pre-commit hook does) counts them all as `user` and their requires as
+;; duplicates.
+#_{:clj-kondo/ignore [:duplicate-require]}
 (require '[clojure.edn :as edn]
          '[clojure.java.io :as io]
          '[clojure.string :as str]

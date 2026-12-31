@@ -103,17 +103,30 @@
 (defn- resolve-key [key-fn item]
   (or (key-fn item) (:id item) (:lipas-id item) (gensym)))
 
+(defn- sort-place
+  "Small number after the label of a column the rows are sorted by, when
+  there are two of them."
+  [{:keys [n hint]}]
+  [:sup {:title hint
+         :style {:margin-left "0.25em" :font-size "0.75em" :line-height 1}}
+   n])
+
 (defn table-v2
+  "`sort-then` is the column (`:sort-fn` and `:asc?`) that decides the order
+  of the rows that are equal in the first one. It's only shown in the header,
+  so it's for `server-sorted?` tables. `sort-hints` are the tooltips of the
+  two columns' numbers."
   [{:keys [headers items on-select key-fn sort-fn sort-asc? sort-cmp
            action-icon hide-action-btn? action-label on-sort-change
            in-progress?  allow-editing? on-item-save edit-label
            save-label discard-label allow-saving? multi-select?
-           on-edit-start]
+           on-edit-start container-ref server-sorted? sort-then sort-hints]
     :or   {sort-cmp         compare
            sort-asc?        false
            action-icon      "keyboard_arrow_right"
            hide-action-btn? false
            in-progress?     false
+           server-sorted?   false
            on-sort-change   :default
            on-item-save     #(prn "Item save clicked!" %)
            allow-editing?   (constantly false)
@@ -134,7 +147,8 @@
     (let [any-editable? (some allow-editing? items)]
 
       [:> Paper
-       {:style
+       {:ref container-ref
+        :style
         {:width "100%" :overflow-x "scroll" :margin-top "0.5em" :margin-bottom "1em"}}
 
        (when in-progress?
@@ -172,18 +186,31 @@
                  [:> TableCell {:style    (when hidden? {:display :none})
                                 :on-click #(do (reset! sort-fn* key)
                                                (on-sort-change*))}
-                  [:> TableSortLabel
-                   {:active    (= key @sort-fn*)
-                    :direction (if @sort-asc? "asc" "desc")
-                    :on-click  #(swap! sort-asc? not)}
-                   label]]))]
+                  (let [first? (= key @sort-fn*)
+                        then? (and (not first?) (= key (:sort-fn sort-then)))
+                        asc? (if then? (:asc? sort-then) @sort-asc?)]
+                    [:> TableSortLabel
+                     {:active    (or first? then?)
+                      :direction (if asc? "asc" "desc")
+                      :on-click  #(swap! sort-asc? not)}
+                     label
+                     (when (and sort-then first?)
+                       [sort-place {:n 1 :hint (first sort-hints)}])
+                     (when then?
+                       [sort-place {:n 2 :hint (second sort-hints)}])])]))]
 
         ;; Body
         [:> TableBody
 
          ;; Rows
          (doall
-           (for [item (if @sort-fn*
+           ;; `server-sorted?` callers get `items` untouched: they re-query on
+           ;; every header click and the backend decides the order. Sorting
+           ;; again here would silently override it -- cljs `compare` is
+           ;; case-sensitive code-point order and puts nil first, so blank
+           ;; cells would jump between the top and the bottom of the page on
+           ;; every asc/desc toggle.
+           (for [item (if (and @sort-fn* (not server-sorted?))
                         (sort-by @sort-fn* (if @sort-asc?
                                              sort-cmp
                                              utils/reverse-cmp)
