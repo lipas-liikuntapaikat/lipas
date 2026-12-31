@@ -7,6 +7,7 @@
             [lipas.data.ptv-review :as ptv-sync]
             [lipas.gpx :as gpx]
             [lipas.polygon-checks :as polygon-checks]
+            [lipas.search-views :as search-views]
             [lipas.ui.map.hooks :as hooks]
             [lipas.ui.map.utils :as map-utils]
             [lipas.ui.ptv.review-data :as ptv-review]
@@ -34,13 +35,42 @@
   ;; module; base-module callers (the AI assistant) dispatch this via
   ;; [:lipas.ui.lazy/load-then :map …] so the projection setup is loaded.
   (fn [_ [_ wgs84-coords zoom]]
-    (let [{:keys [lat lon]} (wgs84->epsg3067 wgs84-coords)]
-      {:fx [[:dispatch [::set-center lat lon]]
-            [:dispatch [::set-zoom zoom]]]})))
+    {:fx [[:dispatch [::focus-on (wgs84->epsg3067 wgs84-coords) zoom]]]}))
 
-(rf/reg-event-db ::toggle-drawer
+(rf/reg-event-db ::focus-on
+  ;; Brings a point to the middle of the visible part of the map, i.e.
+  ;; beside the side panel. ::set-center is for the middle of the whole map.
+  (fn [db [_ {:keys [lon lat]} zoom]]
+    (assoc-in db [:map :focus] {:lon lon
+                                :lat lat
+                                :zoom zoom
+                                ;; the same point can be focused on again
+                                :nonce (str (gensym))})))
+
+(rf/reg-event-db ::forget-focus
   (fn [db _]
-    (update-in db [:map :drawer-open?] not)))
+    (update db :map dissoc :focus)))
+
+(defn- switch-results-view
+  "Effects for a `new-db` in which the results may be on another view, the
+  table or the map, than in `db`."
+  [db new-db]
+  (let [new-db (search-views/switch new-db)]
+    {:db new-db
+     :fx [(when (not= (search-views/shown db) (search-views/shown new-db))
+            [:dispatch [:lipas.ui.search.events/submit-search]])]}))
+
+(rf/reg-event-fx ::update-results-view
+  ;; After something else than the events here has changed the state
+  (fn [{:keys [db]} _]
+    (switch-results-view db db)))
+
+(defn- small-screen? [db]
+  (contains? #{"xs" "sm"} (:screen-size db)))
+
+(rf/reg-event-fx ::toggle-drawer
+  (fn [{:keys [db]} _]
+    (switch-results-view db (update-in db [:map :drawer-open?] not))))
 
 ;; Width and height are in meters when using EPSG:3067 projection
 (rf/reg-event-fx ::set-view
@@ -110,8 +140,7 @@
              lat* (-> position .-coords .-latitude)
              {:keys [lon lat]} (wgs84->epsg3067 [lon* lat*])]
          (when (and lon lat)
-           (==> [::set-center lat lon])
-           (==> [::set-zoom 12]))))}))
+           (==> [::focus-on {:lon lon :lat lat} 12]))))}))
 
 (rf/reg-event-db ::set-center
   (fn [db [_ lat lon]]
@@ -148,22 +177,29 @@
   (fn [db _]
     (assoc-in db [:map :mode :elevation] nil)))
 
-(rf/reg-event-db ::show-sports-site*
+(rf/reg-event-fx ::show-sports-site*
                  ;; Reset the tab to "perustiedot" only when switching to a
                  ;; *different* sports-site. The save flow routes through
                  ;; `nil → X` to make the map refocus on updated entries
                  ;; (see ::save-edits below), which would otherwise clobber
                  ;; the user's current tab — confusing if e.g. they were on
                  ;; the PTV tab when a sync error needs surfacing.
-  (fn [db [_ lipas-id]]
-    (let [drawer-open? (or lipas-id (-> db :screen-size #{"sm" "xs"} boolean not))
+  (fn [{:keys [db]} [_ lipas-id]]
+    (let [closed-site (when-not lipas-id (-> db :map :mode :lipas-id))
+          drawer-open? (or (some? lipas-id)
+                           (not (small-screen? db))
+                           ;; back to the list or table it was picked from
+                           (boolean (and closed-site
+                                         (-> db :map :opened-from-results?))))
           last-shown (-> db :map :last-shown-lipas-id)
           different? (and lipas-id (not= last-shown lipas-id))]
-      (cond-> db
-        true       (assoc-in [:map :mode :lipas-id] lipas-id)
-        true       (assoc-in [:map :drawer-open?] drawer-open?)
-        lipas-id   (assoc-in [:map :last-shown-lipas-id] lipas-id)
-        different? (assoc-in [:map :selected-sports-site-tab] 0)))))
+      (switch-results-view
+        db
+        (cond-> db
+          true       (assoc-in [:map :mode :lipas-id] lipas-id)
+          true       (assoc-in [:map :drawer-open?] drawer-open?)
+          lipas-id   (assoc-in [:map :last-shown-lipas-id] lipas-id)
+          different? (assoc-in [:map :selected-sports-site-tab] 0))))))
 
 ;; Geom editing events ;;
 
@@ -400,7 +436,7 @@
        [(when (= mode :analysis)
           [:dispatch [:lipas.ui.analysis.reachability.events/show-analysis lipas-id]])
         (when (not= mode :analysis)
-          [:dispatch [::show-sports-site lipas-id]])]})))
+          [:dispatch [::show-sports-site lipas-id {:from-results? false}]])]})))
 
 (rf/reg-event-fx ::loi-selected
   (fn [_ [_ _event loi-id]]
@@ -408,13 +444,26 @@
      [[:dispatch [::show-loi loi-id]]]}))
 
 (rf/reg-event-fx ::unselected
-  (fn [{:keys [db]} [_ _]]
-    (let [mode (-> db :map :mode :name)]
+  (fn [{:keys [db]} [_ event]]
+    (cond
+      (= :analysis (-> db :map :mode :name))
+      {}
+
+      ;; Closing a site or LOI would cover the map with the table, which a
+      ;; click on the map isn't meant to do. They're closed with the button.
+      (and (search-views/table-chosen? db) (search-views/detail-open? db))
+      {::keep-selected event}
+
+      :else
       {:fx
-       [(when (not= mode :analysis)
-          [:dispatch [::show-sports-site nil]])
-        (when (not= mode :analysis)
-          [:dispatch [::show-loi nil]])]})))
+;; After a click on the map, the map is what the user wants to see
+       [[:dispatch [::show-sports-site nil {:from-results? false}]]
+        [:dispatch [::show-loi nil]]]})))
+
+(rf/reg-fx ::keep-selected
+  ;; OpenLayers has already taken the selection off
+  (fn [^js event]
+    (.extend (.getFeatures (.-target event)) (.-deselected event))))
 
 ;;; Higher order events ;;;
 
@@ -422,6 +471,7 @@
   (fn [_ [_ loi-id]]
     {:fx
      [[:dispatch [:lipas.ui.loi.events/select-loi loi-id]]
+      [:dispatch [::update-results-view]]
       (if loi-id
         [:dispatch [:lipas.ui.events/navigate :lipas.ui.routes.map/loi-view {:loi-id loi-id}]]
         [:dispatch [:lipas.ui.events/navigate :lipas.ui.routes.map/map]])]}))
@@ -430,14 +480,22 @@
   (fn [{:keys [db]} [_ loi-id]]
     (let [loi (get-in db [:lois loi-id])
           width (:screen-size db)
-          drawer-open? (or loi-id (-> db :screen-size #{"sm" "xs"} boolean not))]
+          drawer-open? (or (some? loi-id) (not (small-screen? db)))]
       {:db (assoc-in db [:map :drawer-open?] drawer-open?)
        :fx [[:dispatch [:lipas.ui.loi.events/select-loi loi-id]]
+            [:dispatch [::update-results-view]]
             (when loi [:dispatch [::zoom-to-loi loi width]])]})))
 
 (rf/reg-event-fx ::show-sports-site
-  (fn [_ [_ lipas-id]]
-    {:dispatch-n
+  ;; `from-results?` tells if the site was picked from the list or table of
+  ;; results. When left out, it stays as it was for a site opened again,
+  ;; e.g. after saving.
+  (fn [{:keys [db]} [_ lipas-id {:keys [from-results?]}]]
+    {:db (cond-> db
+           (or (some? from-results?)
+               (and lipas-id (not= lipas-id (-> db :map :last-shown-lipas-id))))
+           (assoc-in [:map :opened-from-results?] (boolean from-results?)))
+     :dispatch-n
      (if lipas-id
        (let [params {:lipas-id lipas-id}]
          [[:lipas.ui.events/navigate :lipas.ui.routes.map/details-view params]
@@ -935,18 +993,20 @@
 
 (rf/reg-event-fx ::show-address
   (fn [{:keys [db]} [_ {:keys [label geometry]}]]
-    (let [{:keys [lon lat]} (-> geometry :coordinates wgs84->epsg3067)
-
-          feature {:type "Feature" :geometry geometry :properties {:name label}}]
+    (let [feature {:type "Feature" :geometry geometry :properties {:name label}}]
       {:db (assoc-in db [:map :mode :address] feature)
-       :dispatch-n
-       [[::set-center lat lon]
-        [::set-zoom 14]
-        [::toggle-address-search-dialog]]})))
+       :fx
+       [;; On a small screen the panel covers the map
+        (when (and (small-screen? db) (-> db :map :drawer-open?))
+          [:dispatch [::toggle-drawer]])
+        [:dispatch [::focus-on (wgs84->epsg3067 (:coordinates geometry)) 14]]
+        [:dispatch [::toggle-address-search-dialog]]]})))
 
 (rf/reg-event-db ::hide-address
+  ;; Dispatched at every click on the map. Without an address nothing
+  ;; changes, as a changed mode brings an open site back into view.
   (fn [db _]
-    (assoc-in db [:map :mode :address] nil)))
+    (update-in db [:map :mode] dissoc :address)))
 
 (defn- problems->fcoll [tr {:keys [intersections kinks geom-type]}]
   (let [kfs (-> kinks
@@ -1093,9 +1153,12 @@
   (fn [db [_ fids]]
     (assoc-in db [:map :mode :selected-features] fids)))
 
+;; Also at every click on the map, see ::hide-address
 (rf/reg-event-db ::clear-highlight
   (fn [db _]
-    (assoc-in db [:map :mode :selected-features] #{})))
+    (cond-> db
+      (seq (get-in db [:map :mode :selected-features]))
+      (assoc-in [:map :mode :selected-features] #{}))))
 
 (rf/reg-event-db ::select-add-mode
   (fn [db [_ add-mode]]
