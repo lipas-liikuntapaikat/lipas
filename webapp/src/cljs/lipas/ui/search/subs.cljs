@@ -166,7 +166,7 @@
                 :admins admins
                 :owners owners
                 :user user}
-          hits (.-hits results)]
+          hits (some-> results .-hits)]
       (when hits
         (->> (.-hits hits)
              (map (partial ->table-entry2 data))

@@ -199,9 +199,25 @@
 (defn strong1 [text] [:strong text])
 (defn strong2 [text] [:strong {:style {:text-transform "uppercase"}} text])
 
+;; Links (lipas.view-link) may select what's no longer in use. Such choices are
+;; named, but not offered to others.
+
+(defn- retired-regions [city-codes]
+  (for [code city-codes
+        :let [city (cities/abolished-by-city-code code)]
+        :when city]
+    (assoc city :region-id (str "city-" code))))
+
+(defn- retired-types [type-codes]
+  (for [code type-codes
+        :let [type (types/all code)]
+        :when (and type (not (types/active code)))]
+    (assoc type :cat-id (str "type-" code))))
+
 (defn region-selector [{:keys [value on-change regions]}]
-  (let [regions      (or regions
-                         (<== [:lipas.ui.sports-sites.subs/regions]))
+  (let [regions      (concat (or regions
+                                 (<== [:lipas.ui.sports-sites.subs/regions]))
+                             (retired-regions value))
         regions-by-v (utils/index-by :region-id regions)
         tr           (<== [:lipas.ui.subs/translator])
         locale       (tr)
@@ -246,7 +262,8 @@
            type-codes])))
 
 (defn type-category-selector [{:keys [value on-change label]}]
-  (let [cats         (<== [:lipas.ui.sports-sites.subs/type-categories])
+  (let [cats         (concat (<== [:lipas.ui.sports-sites.subs/type-categories])
+                             (retired-types value))
         tr           (<== [:lipas.ui.subs/translator])
         cats-by-v    (utils/index-by :cat-id cats)
         locale       (tr)
