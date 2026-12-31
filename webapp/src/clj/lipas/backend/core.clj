@@ -1896,7 +1896,8 @@
     (if (and current-date submitted
              (not closes?)
              (not (.isAfter submitted current-date)))
-      (let [now (java.time.Instant/now)]
+      ;; Milliseconds, like the dates from browsers
+      (let [now (java.time.Instant/ofEpochMilli (System/currentTimeMillis))]
         (assoc sports-site :event-date
                (str (if (.isAfter now current-date)
                       now

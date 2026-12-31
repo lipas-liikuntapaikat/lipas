@@ -36,8 +36,10 @@
 (defn- current [] (core/get-sports-site (test-db) lipas-id))
 (defn- shown "As the interface loads it." [] (core/get-sports-site2 (test-search) lipas-id))
 (defn- revisions [] (count (core/get-full-sports-site-history (test-db) lipas-id)))
-(defn- now [] (str (Instant/now)))
-(defn- ago [seconds] (str (.minusSeconds (Instant/now) seconds)))
+;; Milliseconds, like the interface's: PostgreSQL would round nanoseconds
+(defn- instant [] (Instant/ofEpochMilli (System/currentTimeMillis)))
+(defn- now [] (str (instant)))
+(defn- ago [seconds] (str (.minusSeconds (instant) seconds)))
 
 (defn- seed!
   "The site as saved a while ago, stored and indexed."
@@ -181,7 +183,7 @@
       (is (= 201 (:status (post! user (edit saved :comment "2" :event-date (ago 600))))))
       (is (= ["2" "2"] (map :comment [(current) (shown)]))))
     (testing "also right after a version dated ahead"
-      (let [ahead (str (.plusSeconds (Instant/now) 600))]
+      (let [ahead (str (.plusSeconds (instant) 600))]
         (core/upsert-sports-site!* (test-db) user (assoc (current) :event-date ahead))
         (is (= 201 (:status (post! user (edit (current) :comment "3")))))
         (is (= "3" (:comment (current))))))
