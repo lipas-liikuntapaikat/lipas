@@ -1,0 +1,412 @@
+// Saves sites in a real browser and compares what was stored before and
+// after. Runs against lipas.e2e.server (made-up data, see
+// dev/lipas/e2e/server.clj), which must be up:
+//
+//   clojure -M:frontend:dev -m shadow.cljs.devtools.cli release app
+//   clojure -M:dev -m lipas.e2e.server
+//   npm run test:browser
+import test, { before, beforeEach, after, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:3450';
+const USER = 'browser-test';
+const PASSWORD = 'browser-test-password';
+const UNDECLARED = 'height-m';
+
+const DESKTOP = { viewport: { width: 1400, height: 900 } };
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+
+
+let browser, state, sites;
+let page, errors, touch;
+
+const getJson = async (path) => {
+  const resp = await fetch(BASE + path);
+  assert.equal(resp.status, 200, path);
+  return resp.json();
+};
+const stored = (id) => getJson(`/e2e/document/${id}`);
+
+async function newPage(device = DESKTOP) {
+  const context = await browser.newContext({ ...device, locale: 'fi-FI', storageState: state });
+  page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  errors = [];
+  touch = device.hasTouch;
+  page.on('pageerror', (e) => errors.push(e.message));
+  // Nothing leaves this machine: no tiles, fonts or statistics.
+  await context.route((url) => url.origin !== new URL(BASE).origin, (r) => r.abort());
+  return page;
+}
+
+before(async () => {
+  sites = await getJson('/e2e/sites');
+  browser = await chromium.launch();
+  await newPage();
+  await page.goto(BASE + '/kirjaudu');
+  await page.locator('input[type=text]:visible').first().fill(USER);
+  await page.locator('input[type=password]').fill(PASSWORD);
+  await page.locator('button:visible', { hasText: /^Kirjaudu/i }).last().click();
+  await page.waitForURL('**/profiili');
+  state = await page.context().storageState();
+});
+// Every test starts from the same sites, so one can't hide another's fault.
+beforeEach(async () => {
+  assert.equal((await fetch(BASE + '/e2e/reset', { method: 'POST' })).status, 200);
+});
+afterEach(async () => {
+  await page?.context().close();
+});
+after(async () => {
+  await browser?.close();
+});
+
+const button = (icon) => page.locator('button:visible', { hasText: new RegExp(`${icon}$`) }).first();
+const field = (label) => page.getByLabel(label, { exact: true }).locator('visible=true').first();
+// A phone has no mouse: a click there would hover too, and open tooltips.
+const press = (locator) => (touch ? locator.tap() : locator.click());
+const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
+
+// Types into a field and lets it draw before the next step. Leaving a number
+// field writes back the value it last drew, so going on within the same frame,
+// which no person does, would undo the change.
+async function fill(label, value) {
+  await field(label).fill(value);
+  await page.evaluate(() => new Promise((done) => {
+    requestAnimationFrame(() => requestAnimationFrame(done));
+  }));
+}
+
+async function chooseType(label, name) {
+  await field(label).fill(name);
+  await page.getByRole('option', { name, exact: true }).click();
+}
+
+// Material UI's selects have no accessible name, so go by the visible label.
+async function select(label, option) {
+  await page.locator('.MuiFormControl-root:visible', { hasText: label })
+    .locator('[role=combobox]').first().click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
+
+async function openForEdit(name) {
+  await page.goto(`${BASE}/liikuntapaikat/${sites[name]}`);
+  await press(button('edit_icon'));
+}
+
+// Clicks Save and waits until the backend has stored it.
+async function save(click = () => press(button('save_icon'))) {
+  const [resp] = await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === '/api/sports-sites' && r.request().method() === 'POST'),
+    click(),
+  ]);
+  assert.equal(resp.status(), 201);
+  return resp.json();
+}
+
+const major = (renovation) => renovation.type === 'major-renovation';
+
+// What a save is meant to add or change besides the edit itself.
+function comparable(doc) {
+  const { 'event-date': _e, 'search-meta': _s, 'renovation-years': years = [], renovations = [], ...rest } =
+    structuredClone(doc);
+  delete rest.properties?.[UNDECLARED]; // goes on save by design, see below
+  for (const f of rest.location.geometries.features) {
+    delete f.id; // given to features that had none
+    if (f.properties && !Object.keys(f.properties).length) delete f.properties;
+  }
+  return {
+    ...rest,
+    // the years move into :renovations, the source of truth
+    renovated: [...new Set([...years, ...renovations.filter(major).map((r) => r.year)])].sort(),
+    maintained: renovations.filter((r) => !major(r)),
+  };
+}
+
+async function assertOnlyChanged(name, before, change) {
+  assert.ok(Object.keys(before.document.properties).some((k) => k !== UNDECLARED), 'the site has properties to lose');
+  const { revisions, document } = await stored(sites[name]);
+  assert.equal(revisions, before.revisions + 1, 'one new revision');
+  const expected = comparable(before.document);
+  change(expected);
+  assert.deepEqual(comparable(document), expected);
+  assert.ok(!(UNDECLARED in document.properties), 'undeclared property is dropped');
+  assert.deepEqual(errors, []);
+}
+
+for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  for (const name of ['Selaintesti kenttä', 'Selaintesti uimahalli', 'Selaintesti reitti',
+    'Selaintesti pyöräily', 'Selaintesti melontareitti',
+    'Selaintesti melontakeskus', 'Selaintesti alue']) {
+    test(`${deviceName}: editing one field of "${name}" changes nothing else`, async () => {
+      await newPage(device);
+      const before = await stored(sites[name]);
+      await openForEdit(name);
+      const marketingName = `Muutettu ${deviceName}`;
+      await fill('Markkinointinimi', marketingName);
+      await save();
+      await assertOnlyChanged(name, before, (d) => { d['marketing-name'] = marketingName; });
+    });
+  }
+}
+
+test('a second save in the same session changes nothing else either', async () => {
+  const name = 'Selaintesti kenttä';
+  await newPage();
+  await openForEdit(name);
+  await fill('Markkinointinimi', 'Ensimmäinen');
+  await save();
+  const before = await stored(sites[name]);
+  await button('edit_icon').click();
+  await fill('Markkinointinimi', 'Toinen');
+  await save();
+  await assertOnlyChanged(name, before, (d) => { d['marketing-name'] = 'Toinen'; });
+});
+
+test('editing one property changes nothing else', async () => {
+  const name = 'Selaintesti kenttä';
+  await newPage();
+  const before = await stored(sites[name]);
+  await openForEdit(name);
+  await tab('Lisätiedot');
+  await fill('Kentän leveys m', '20');
+  await save();
+  await assertOnlyChanged(name, before, (d) => { d.properties['field-width-m'] = 20; });
+});
+
+test('adding a renovation shows it and changes nothing else', async () => {
+  const name = 'Selaintesti alue';
+  await newPage();
+  const before = await stored(sites[name]);
+  await openForEdit(name);
+  await button('Lisää toimenpide').click();
+  await fill('Vuosi', '2020');
+  await page.getByRole('option', { name: '2020', exact: true }).click();
+  await select('Toimenpiteen tyyppi', 'Perusparannus');
+  await page.getByRole('dialog').getByRole('button', { name: 'Ok', exact: true }).click();
+  await page.getByText('2020 – Perusparannus').waitFor();
+  await save();
+  await assertOnlyChanged(name, before, (d) => { d.renovated = [2020]; });
+});
+
+test('changing the type keeps the properties the new type declares', async () => {
+  const name = 'Selaintesti tyypinvaihto';
+  await newPage();
+  const before = await stored(sites[name]);
+  await openForEdit(name);
+  await chooseType('Liikuntapaikkatyyppi *', 'Kuntosali');
+  await save();
+  await assertOnlyChanged(name, before, (d) => {
+    d.type = { 'type-code': 2120 };
+    delete d.properties['pool-water-area-m2']; // a gym doesn't have it
+  });
+});
+
+test('a long list keeps its order', async () => {
+  const name = 'Selaintesti monta allasta';
+  await newPage();
+  const before = await stored(sites[name]);
+  await openForEdit(name);
+  await fill('Markkinointinimi', 'Muutettu');
+  await save();
+  await assertOnlyChanged(name, before, (d) => { d['marketing-name'] = 'Muutettu'; });
+});
+
+// `meanwhile` happens between the search and opening the row.
+async function openForQuickEdit(name, meanwhile = () => {}) {
+  await newPage({ viewport: { width: 1600, height: 900 } });
+  await page.goto(BASE + '/liikuntapaikat');
+  await page.getByLabel('Näytä hakutulokset taulukossa').click();
+  await page.locator('tr', { hasText: name }).waitFor();
+  await meanwhile();
+  const loaded = page.waitForResponse((r) => r.url().endsWith(`/api/sports-sites/${sites[name]}`));
+  await page.locator('tr', { hasText: name }).locator('button', { hasText: /edit$/ }).click();
+  await loaded;
+  const row = page.locator('tr', { has: page.locator('button', { hasText: /^save$/ }) });
+  return { row, saveRow: () => save(() => row.locator('button', { hasText: /^save$/ }).click()) };
+}
+
+test('quick edit in the results table changes only the edited cell', async () => {
+  const name = 'Selaintesti pikamuokkaus';
+  const before = await stored(sites[name]);
+  const { row, saveRow } = await openForQuickEdit(name);
+  await row.locator('input[type=text]').first().fill('Selaintesti pikamuokattu');
+  await saveRow();
+  const { document } = await stored(sites[name]);
+  assert.deepEqual(document['renovation-years'], before.document['renovation-years']); // not repeated
+  await assertOnlyChanged(name, before, (d) => { d.name = 'Selaintesti pikamuokattu'; });
+});
+
+test('a renovation year removed in quick edit stays removed', async () => {
+  const name = 'Selaintesti vuodet';
+  const before = await stored(sites[name]);
+  const { row, saveRow } = await openForQuickEdit(name);
+  await select('Valitse tietokentät', /^Perus.?korjaus.?vuodet$/); // shows the column
+  await page.keyboard.press('Escape');
+  await row.locator('[role=combobox]', { hasText: '2015, 2001' }).click();
+  await page.getByRole('option', { name: '2001', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await saveRow();
+  const { document } = await stored(sites[name]);
+  // other work done in 2001 is still there
+  assert.deepEqual(document.renovations, [
+    { year: 2001, type: 'other-maintenance' }, { year: 2015, type: 'major-renovation' },
+  ]);
+  const shown = await getJson(`/api/sports-sites/${sites[name]}`);
+  assert.deepEqual(shown['renovation-years'], [2015]);
+  await assertOnlyChanged(name, before, (d) => { d.renovated = [2015]; });
+});
+
+// Edits the site in another window, as someone else would.
+async function inAnotherWindow(name, edit) {
+  const mine = page;
+  page = await mine.context().newPage();
+  await openForEdit(name);
+  await edit();
+  await save();
+  await page.close();
+  page = mine;
+}
+
+test('quick edit keeps what others have changed since the search', async () => {
+  const name = 'Selaintesti vuodet';
+  const { row, saveRow } = await openForQuickEdit(name, () => inAnotherWindow(name, async () => {
+    await button('Lisää toimenpide').click();
+    await fill('Vuosi', '2020');
+    await page.getByRole('option', { name: '2020', exact: true }).click();
+    await select('Toimenpiteen tyyppi', 'Perusparannus');
+    await page.getByRole('dialog').getByRole('button', { name: 'Ok', exact: true }).click();
+  }));
+  const before = await stored(sites[name]);
+  assert.ok(before.document.renovations.some((r) => r.year === 2020));
+  await row.locator('input[type=text]').first().fill('Selaintesti vuodet 2');
+  await saveRow();
+  await assertOnlyChanged(name, before, (d) => { d.name = 'Selaintesti vuodet 2'; });
+});
+
+test("quick edit can't be saved on top of an old copy of the site", async () => {
+  const name = 'Selaintesti pikamuokkaus';
+  // The first edit leaves a copy of the site in the interface's memory.
+  const first = await openForQuickEdit(name);
+  await first.row.locator('input[type=text]').first().fill(`${name} 1`);
+  await first.saveRow();
+  await inAnotherWindow(name, () => fill('Markkinointinimi', 'Toisen muutos'));
+  const before = await stored(sites[name]);
+
+  const url = `**/api/sports-sites/${sites[name]}`;
+  const row = page.locator('tr', { has: page.locator('button', { hasText: /^save$/ }) });
+  const saveButton = row.locator('button', { hasText: /^save$/ });
+  const disabledSave = row.locator('button:disabled', { hasText: /^save$/ });
+  const edit = () => page.locator('tr', { hasText: `${name} 1` })
+    .locator('button', { hasText: /edit$/ }).click();
+
+  // Loading fails: the row can't be saved.
+  await page.route(url, (r) => r.abort());
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith(`/${sites[name]}`));
+  await edit();
+  await failed;
+  await row.locator('input[type=text]').first().fill(`${name} 2`);
+  await disabledSave.waitFor();
+  await row.locator('button', { hasText: /^undo$/ }).click();
+  await page.unroute(url);
+
+  // Loading is slow: it can be saved once it's done.
+  let load;
+  const loading = new Promise((resolve) => { load = resolve; });
+  await page.route(url, async (r) => { await loading; await r.continue(); });
+  await edit();
+  await row.locator('input[type=text]').first().fill(`${name} 2`);
+  await disabledSave.waitFor();
+  load();
+  await save(() => saveButton.click()); // waits until the button is enabled
+  await assertOnlyChanged(name, before, (d) => { d.name = `${name} 2`; });
+});
+
+test("quick edit can't be saved while an earlier save of the row is running", async () => {
+  const name = 'Selaintesti pikamuokkaus';
+  const { row, saveRow } = await openForQuickEdit(name);
+  const saveButton = row.locator('button', { hasText: /^save$/ });
+  await select('Valitse tietokentät', 'Markkinointinimi'); // shows the column
+  await page.keyboard.press('Escape');
+  await row.locator('input[type=text]').first().fill(`${name} 1`);
+
+  // The first save is held back, so the row's next fetch returns the old copy.
+  let store;
+  const storing = new Promise((resolve) => { store = resolve; });
+  await page.route('**/api/sports-sites', async (r) => { await storing; await r.continue(); });
+  const saved = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/sports-sites'));
+  await saveButton.click();
+  const loaded = page.waitForResponse((r) => r.url().endsWith(`/api/sports-sites/${sites[name]}`));
+  await page.locator('tr', { hasText: name }).locator('button', { hasText: /edit$/ }).click();
+  await loaded;
+  await page.waitForTimeout(300); // the fetched copy is taken in and drawn
+  assert.ok(await saveButton.isDisabled());
+
+  store();
+  assert.equal((await saved).status(), 201);
+  const before = await stored(sites[name]);
+  assert.equal(before.document.name, `${name} 1`);
+  await row.locator('input[type=text]:visible').nth(1).fill('Toinen muutos');
+  await saveRow();
+  await assertOnlyChanged(name, before, (d) => { d['marketing-name'] = 'Toinen muutos'; });
+});
+
+test('changing the type in quick edit keeps the properties the new type declares', async () => {
+  const name = 'Selaintesti pikatyyppi';
+  const before = await stored(sites[name]);
+  const { row, saveRow } = await openForQuickEdit(name);
+  await row.locator('[role=combobox]', { hasText: 'Uimahalli' }).click();
+  await page.getByRole('option', { name: 'Kuntosali', exact: true }).click();
+  await saveRow();
+  await assertOnlyChanged(name, before, (d) => {
+    d.type = { 'type-code': 2120 };
+    delete d.properties['pool-water-area-m2'];
+  });
+});
+
+test('a new site is stored as filled in', async () => {
+  await newPage();
+  await page.goto(BASE + '/liikuntapaikat');
+  await page.getByLabel('Lisää liikunta- tai ulkoilupaikka').first().click();
+  await chooseType('Liikuntapaikkatyyppi', 'Pallokenttä');
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  const add = button('Lisää kartalle');
+  for (let i = 0; i < 20 && await add.isDisabled(); i++) {
+    await page.locator('button.ol-zoom-in').click();
+    await page.waitForTimeout(300); // the zoom is animated
+  }
+  await add.click();
+  await page.waitForTimeout(500); // the map takes a moment to start drawing
+  await page.mouse.click(1000, 500);
+  await button('Valmis').click();
+  await fill('Nimi suomeksi *', 'Selaintesti uusi');
+  await select('Omistaja *', 'Kunta');
+  await select('Ylläpitäjä *', 'Kunta / tekninen toimi');
+  await fill('Katuosoite *', 'Testikatu 2');
+  await fill('Postinumero *', '91900');
+  await fill('Kunta *', 'Liminka');
+  await page.getByRole('option', { name: 'Liminka', exact: true }).click();
+  await tab('Lisätiedot');
+  await fill('Kentän leveys m', '20');
+  await fill('Kentän pituus m', '40');
+  await field('Valaistus').click();
+  const { 'lipas-id': id } = await save();
+  const { revisions, document } = await stored(id);
+  const { location, 'event-date': _e, 'search-meta': _s, 'lipas-id': _i, ...rest } = document;
+  assert.equal(revisions, 1);
+  assert.deepEqual(rest, {
+    status: 'active',
+    name: 'Selaintesti uusi',
+    owner: 'city',
+    admin: 'city-technical-services',
+    type: { 'type-code': 1340 },
+    properties: { 'field-width-m': 20, 'field-length-m': 40, 'ligthing?': true },
+  });
+  assert.equal(location.address, 'Testikatu 2');
+  assert.equal(location['postal-code'], '91900');
+  assert.deepEqual(location.city, { 'city-code': 425 });
+  assert.equal(location.geometries.features.length, 1);
+  assert.equal(location.geometries.features[0].geometry.type, 'Point');
+  assert.deepEqual(errors, []);
+});

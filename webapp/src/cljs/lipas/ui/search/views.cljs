@@ -414,6 +414,8 @@
         selected-columns (<== [::subs/selected-results-table-columns])
         sort-opts (<== [::subs/sort-opts])
         in-progress? (<== [::subs/in-progress?])
+        quick-edit (<== [::subs/quick-edit])
+        saving? (<== [:lipas.ui.sports-sites.subs/save-in-progress?])
         results (<== [::subs/search-results-table-data])
         total (<== [::subs/search-results-total-count])
         pagination-opts (<== [::subs/pagination])
@@ -477,19 +479,22 @@
         :sort-hints [(tr :search/sorted-first) (tr :search/sorted-then)]
         :allow-editing? :permission?
         :allow-saving? (fn [item]
-                         (->> item
-                              (reduce
-                                (fn [res [k v]]
-                                  (if-let [spec (and (or (-> k specs :required?)
-                                                         (some? v))
-                                                     (-> k specs :spec))]
-                                    (conj res (m/validate spec v))
-                                    (conj res true)))
-                                [])
-                              (every? true?)))
-        :on-item-save #(==> [::events/save-edits %])
+                         (and
+                           (get-in quick-edit [(:lipas-id item) :fetched?])
+                           (not saving?)
+                           (->> item
+                                (reduce
+                                  (fn [res [k v]]
+                                    (if-let [spec (and (or (-> k specs :required?)
+                                                           (some? v))
+                                                       (-> k specs :spec))]
+                                      (conj res (m/validate spec v))
+                                      (conj res true)))
+                                  [])
+                                (every? true?))))
+        :on-item-save #(==> [::events/save-edits %1 %2])
         :on-sort-change #(==> [::events/change-sort-order %])
-        :on-edit-start #(==> [:lipas.ui.sports-sites.events/get (:lipas-id %)])
+        :on-edit-start #(==> [::events/start-quick-edit (:lipas-id %)])
         :headers headers}]]
 
      ;; Pagination vol 2

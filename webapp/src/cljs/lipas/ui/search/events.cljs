@@ -1,9 +1,9 @@
 (ns lipas.ui.search.events
   (:require [ajax.core :as ajax]
-            [lipas.quick-edit :as quick-edit]
             [lipas.search-query :as search-query]
             [lipas.search-views :as search-views]
             [lipas.ui.search.db :as db]
+            [lipas.ui.sports-sites.save :as save]
             [lipas.ui.utils :as utils]
             [re-frame.core :as rf]))
 
@@ -302,18 +302,39 @@
     {:db (assoc-in db [:search :filters :properties-filters] {})
      :dispatch [::filters-updated :fit-view]}))
 
-;; Used by quick-edit feature in search results table
+;; Quick edit in the search results table. The edits are saved on top of the
+;; site as it is in the database when editing the row starts. Until that has
+;; been fetched the row can't be saved: app-db may have an older copy of the
+;; site, and saving on top of it would undo what others have saved since.
+;; Nor can it be saved while an earlier save is running, since the fetch may
+;; have been answered before that save was stored.
+;; `fetch-id` tells the fetch apart from one started by an earlier edit of the
+;; same row.
+(rf/reg-event-fx ::start-quick-edit
+  (fn [{:keys [db]} [_ lipas-id]]
+    (let [fetch-id (inc (get-in db [:quick-edit lipas-id :fetch-id] 0))]
+      {:db (assoc-in db [:quick-edit lipas-id] {:fetch-id fetch-id :fetched? false})
+       :dispatch [:lipas.ui.sports-sites.events/get lipas-id
+                  [[::quick-edit-fetched lipas-id fetch-id]]]})))
+
+(rf/reg-event-db ::quick-edit-fetched
+  (fn [db [_ lipas-id fetch-id]]
+    (cond-> db
+      (= fetch-id (get-in db [:quick-edit lipas-id :fetch-id]))
+      (assoc-in [:quick-edit lipas-id :fetched?] true))))
+
 (rf/reg-event-fx ::save-edits
-  (fn [{:keys [db]} [_ {:keys [lipas-id] :as data}]]
+  (fn [{:keys [db]} [_ {:keys [lipas-id] :as row} original-row]]
    ;; TODO maybe this would be better implemented in the backend?
 
-   ;; Sports-site data is fetched asynchronously when editing is
-   ;; started. This is a safe-guard that fetch has succeeded.
-    (if-let [s (get-in db [:sports-sites lipas-id])]
+    (if-let [s (when (and (get-in db [:quick-edit lipas-id :fetched?])
+                          (not (get-in db [:sports-sites :save-in-progress?])))
+                 (get-in db [:sports-sites lipas-id]))]
 
      ;; When all is fine we create new revision merged with edits from
      ;; the table and commit the new revision to the backend.
-      (let [r (-> (utils/make-revision s) (quick-edit/apply-edits data) utils/clean)
+      (let [r (save/quick-edit->revision (get-in db [:sports-sites :types])
+                                         s original-row row (utils/timestamp))
             cb (fn [] [[::submit-search]])]
         {:dispatch-n
          [[:lipas.ui.sports-sites.events/commit-rev r false cb]]})
