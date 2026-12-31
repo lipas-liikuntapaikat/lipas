@@ -1327,7 +1327,7 @@
 
 (defn delete-from-legacy-index!
   "Deletes a sports-site from the legacy Elasticsearch index.
-   Used when a site becomes inactive (out-of-service-permanently or incorrect-data)."
+   Used when the V1 API doesn't carry the site's status, or its document can't be built."
   [{:keys [indices client]} lipas-id]
   (let [idx-name (get-in indices [:legacy-sports-site :search])]
     (try
@@ -1350,8 +1350,7 @@
          legacy-data (try
                        (->legacy-sports-place sports-site)
                        (catch Exception e
-                         (log/error "Left out of the V1 API: lipas-id" (:lipas-id sports-site) "-"
-                                    (.getName (class e)) (ex-message e))
+                         (log/error e "Left out of the V1 API: lipas-id" (:lipas-id sports-site))
                          nil))]
      (if legacy-data
        ;; Use :sportsPlaceId as the id-fn since the data is in legacy camelCase format

@@ -113,7 +113,7 @@ Or from REPL:
 
 A site whose document can't be built is logged and left out, and the rest are
 indexed. The log ends with the ids of the sites left out. If there are more than
-100 of them, the reindex fails and V1 keeps the old index.
+10 of them, the reindex fails and V1 keeps the old index.
 
 ## Real-Time Index Sync
 
@@ -128,7 +128,7 @@ When `save-sports-site!` is called, the legacy index is updated synchronously:
 
 **Indexing rules:**
 - `status: "active"` or `"out-of-service-temporarily"` → indexed
-- `status: "out-of-service-permanently"` or `"incorrect-data"` → deleted from index
+- Any other status, such as `"out-of-service-permanently"` → deleted from index
 - Draft saves → no sync
 - The document can't be built → logged and deleted from index; the save succeeds
 

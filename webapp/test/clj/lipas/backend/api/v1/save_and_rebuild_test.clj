@@ -175,10 +175,11 @@
       (doseq [lipas-id [8820001 8820003 8820004]]
         (is (= lipas-id (:sportsPlaceId (after-rebuild lipas-id))))))))
 
-(deftest a-rebuild-that-can-not-build-most-sites-fails-test
-  (testing "that is a bug in the code, not bad data: V1 keeps the old index"
+(deftest a-rebuild-that-can-not-build-many-sites-fails-test
+  (testing "that is a bug in the code, not bad data. Failing here keeps `main`
+           from swapping the old index for this one"
     (let [user (tu/gen-admin-user :db-component (test-db))]
-      (db/upsert-sports-sites! (test-db) user (map broken-site (range 8830000 8830101)))
+      (db/upsert-sports-sites! (test-db) user (map broken-site (range 8830000 8830011)))
       (is (thrown-with-msg? Exception #"Too many sites" (rebuild! [1120]))))))
 
 (deftest a-site-V1-can-not-show-is-saved-all-the-same-test

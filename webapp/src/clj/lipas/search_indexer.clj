@@ -114,8 +114,9 @@
 
 (def ^:private max-left-out-of-legacy
   "A few sites that can't be built are bad data. More than this is a bug in our
-  code, and yesterday's index is better than one without them."
-  100)
+  code, and yesterday's index is better than one without them. Low, so that a
+  bug in the transform of one type can't take a small type out of V1."
+  10)
 
 (defn index-legacy-search-sports-sites!
   "Indexes the sites of `types` that the V1 API carries into `idx-name`, as a
@@ -278,6 +279,7 @@
            (log/error "Failed to delete stale indices" failed)))
        ;; Left-out sites don't fail the run: some can't ever be indexed (no
        ;; polygon with any area), and failing would turn every deploy red.
+       ;; Only the V1 index has a limit, see `max-left-out-of-legacy`.
        ;; Repeated here so the deploy log ends with them.
        (when (seq skipped)
          (log/error "Indexed without" (count skipped) "sites that can't be indexed,"
