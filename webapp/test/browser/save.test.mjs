@@ -425,10 +425,13 @@ test('an edit restored from a backup is saved on the version it is restored to',
   await openForEdit(name);
   await tools();
   await page.getByRole('menuitem', { name: /Palauta varmuuskopio/ }).click();
+  await page.getByText('Varmuuskopio korvaa kaikki').waitFor();
   await page.locator('input[type=file]').setInputFiles(path);
   await page.waitForFunction(() => [...document.querySelectorAll('input')].some((el) => el.value === 'Varmuuskopiosta'));
   await save();
-  assert.equal((await stored(sites[name])).document['marketing-name'], 'Varmuuskopiosta');
+  const { document } = await stored(sites[name]);
+  assert.equal(document['marketing-name'], 'Varmuuskopiosta');
+  assert.equal(document.www, undefined, 'the backup replaces the whole site, as its dialog says');
 });
 
 test('a save that was stored although its answer never came can be tried again', async () => {

@@ -84,9 +84,10 @@ A save may say which version it was made from: `:based-on`, that version's
 `:event-date` and `:status`. The site form, quick edit, closing and reopening do.
 If the site has a newer version by then, the save is refused with 409
 `sports-site-changed`, so that it doesn't put back what someone else has changed.
-A newer version that reuses the same `:event-date` and `:status` isn't noticed.
-Without `:based-on` the save goes over the current version. See
-`lipas.backend.core/save-sports-site!`.
+The same save sent again goes through (the first may have been stored without the
+user hearing of it). A newer version that reuses the same `:event-date` and
+`:status` isn't noticed. Without `:based-on` the save goes over the current
+version. See `lipas.backend.core/save-sports-site!`.
 
 ### 2. Separation of Read and Write Paths
 

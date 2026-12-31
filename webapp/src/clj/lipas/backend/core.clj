@@ -1841,17 +1841,20 @@
   So it is when the save is tried again after one that was stored although
   the user was told it failed: the connection broke, or indexing failed.
 
-  The interface gives features without an :id a new one at every save. Only
-  activities refer to those ids."
+  What others than the user add to the stored site makes no difference: the
+  elevation job's z coordinates, and the activities' copies of geometries
+  (see `get-sports-site`). Nor do the ids of features, which the interface
+  makes up at every save if there are none, unless activities refer to them."
   [sports-site current]
-  (let [without-fids (fn [features] (mapv #(dissoc % :id) features))
+  (let [comparable-feature (fn [site feature]
+                             (cond-> (update-in feature [:geometry :coordinates]
+                                                jobs-registry/coords-2d)
+                               (empty? (:activities site)) (dissoc :id)))
         comparable (fn [site]
-                     ;; `current` has the activities' geometries, see
-                     ;; `get-sports-site`
-                     (cond-> (-> (enrich-activities site)
-                                 (dissoc :event-date :search-meta :ptv))
-                       (empty? (:activities site))
-                       (update-in [:location :geometries :features] without-fids)))]
+                     (-> (dissoc site :event-date :search-meta :ptv)
+                         (update-in [:location :geometries :features]
+                                    #(mapv (partial comparable-feature site) %))
+                         enrich-activities))]
     (and (= (comparable (merge (select-keys current [:owner-org-id :edit-grants])
                                sports-site))
             (comparable current))

@@ -33,7 +33,7 @@
 ;; revision, unrecognized shape) means enqueue - a false positive costs one
 ;; redundant deduplicated job, a false negative loses an enrichment.
 
-(defn- coords-2d
+(defn coords-2d
   "Nested GeoJSON coordinates with each position truncated to [x y].
   Elevation enrichment writes z back into the stored geometries, so
   comparing in 2D keeps enrichment output from masking or faking edits."

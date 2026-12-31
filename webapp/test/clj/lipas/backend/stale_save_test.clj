@@ -240,6 +240,13 @@
         body (edit (db/get-sports-site (test-db) lipas-id) :comment "1")]
     (is (= [201 201] [(:status (post! user body))
                       (:status (post! user (assoc body :event-date (now))))]))
+    (testing "also after the elevation job"
+      (core/upsert-sports-site!*
+        (test-db) (admin)
+        (update-in (db/get-sports-site (test-db) lipas-id)
+                   [:location :geometries :features 0 :geometry :coordinates]
+                   (partial mapv #(conj (vec (take 2 %)) 12.5))))
+      (is (= 201 (:status (post! user (assoc body :event-date (now)))))))
     (testing "but not with a route changed"
       (is (refused? (post! user (assoc-in body [:activities :outdoor-recreation-routes :routes 0
                                                 :route-name :fi] "Toinen")))))))
