@@ -929,6 +929,9 @@
      :or {admin? false status "active"}}]
    (let [user (-> (mg/generate users-schema/user-schema)
                   (assoc :password test-user-password :status status)
+                  ;; The generator favors short strings, so two users of a
+                  ;; test may get the same one: "Username is already in use!"
+                  (update :username #(str (subs % 0 (min (count %) 90)) "-" (random-uuid)))
                   ;; Ensure :permissions is a map always, generate doesn't always add the key because it is optional in
                   ;; the user schema but required e.g. update-user-permissions endpoint.
                   (update :permissions (fn [generated-permissions]
