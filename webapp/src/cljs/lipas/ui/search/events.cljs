@@ -243,15 +243,12 @@
            (update-in db [:search :filters :statuses] into statuses)
            (assoc-in db [:search :filters :statuses] statuses))
      ;; The sites are in the same places as before: the map can stay.
-     ;; LOIs follow the filter too, but are searched only as the map moves.
-     :dispatch-n [[::filters-updated]
-                  [:lipas.ui.loi.events/search]]}))
+     :dispatch [::filters-updated]}))
 
 (rf/reg-event-fx ::remove-status-filter
   (fn [{:keys [db]} [_ status]]
     {:db (update-in db [:search :filters :statuses] (comp disj set) status)
-     :dispatch-n [[::filters-updated]
-                  [:lipas.ui.loi.events/search]]}))
+     :dispatch [::filters-updated]}))
 
 (rf/reg-event-fx ::set-type-filter
   (fn [{:keys [db]} [_ type-codes append?]]
