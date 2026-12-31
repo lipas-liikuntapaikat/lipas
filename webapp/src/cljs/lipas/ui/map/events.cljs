@@ -691,15 +691,22 @@
    [:lipas.ui.login.events/refresh-login]])
 
 (rf/reg-event-fx ::save-new-site
+  ;; A double-click on Save dispatches this twice, before the button has
+  ;; time to turn disabled. The second save would create another site.
   (fn [{:keys [db]} [_ data]]
-    (let [draft? false
-          type (get-in db [:sports-sites :types (-> data :type :type-code)])
-          data (-> data
-                   utils/make-saveable
-                   (assoc :event-date (utils/timestamp))
-                   (update :properties #(select-keys % (-> type :props keys))))]
-      {:dispatch
-       [:lipas.ui.sports-sites.events/commit-rev data draft? on-success-new]})))
+    (if (get-in db [:sports-sites :save-in-progress?])
+      {}
+      (let [draft? false
+            type (get-in db [:sports-sites :types (-> data :type :type-code)])
+            data (-> data
+                     utils/make-saveable
+                     (assoc :event-date (utils/timestamp))
+                     (update :properties #(select-keys % (-> type :props keys))))]
+        ;; commit-rev sets the flag too, but only after the second click's
+        ;; event if that is already in the queue
+        {:db (assoc-in db [:sports-sites :save-in-progress?] true)
+         :dispatch
+         [:lipas.ui.sports-sites.events/commit-rev data draft? on-success-new]}))))
 
 ;; Import geoms ;;
 

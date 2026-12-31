@@ -35,6 +35,18 @@
   ([idx-fn value-fn coll]
    (into {} (map (juxt idx-fn value-fn)) coll)))
 
+(defn- gensym-number [sym]
+  (parse-long (re-find #"\d+$" (name sym))))
+
+(defn index-in-order
+  "Indexes the maps of `coll` by a new `:id` symbol, in a map that keeps
+  their order. A map added with a later `(gensym)` as its id comes last. An
+  ordinary map loses the order once it has more than 8 entries."
+  [coll]
+  (into (sorted-map-by #(compare (gensym-number %1) (gensym-number %2)))
+        (map (fn [m] (let [id (gensym)] [id (assoc m :id id)])))
+        coll))
+
 (def this-year #?(:cljs (.getFullYear (js/Date.))
                   :clj  (.getYear (java.time.LocalDate/now))))
 

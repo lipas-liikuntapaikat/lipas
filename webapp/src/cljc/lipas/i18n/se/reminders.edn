@@ -1,5 +1,6 @@
 {:after-one-month "Om en månad",
  :after-six-months "Om halv år",
+ :date-in-past "Påminnelsens tidpunkt måste ligga i framtiden",
  :description "Meddelandet ska skickas till din e-post på vald tid.",
  :in-a-week "Om en vecka",
  :in-a-year "Om ett år",
