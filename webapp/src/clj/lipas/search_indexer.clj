@@ -192,6 +192,8 @@
                         {:documents n :expected (count indexed)}))))
     state))
 
+(def ^:private accept-fewer-flag "--accept-fewer")
+
 (defn- check-size!
   "Throws if the index holds less than half of what the live one does. Few
   sites go away, so then we have read the wrong database, or one that is being
@@ -201,14 +203,18 @@
         live (try
                (search/count-documents client alias)
                (catch Exception e
-                 ;; the first index of its kind
-                 (if (= 404 (:status (ex-data e))) 0 (throw e))))]
+                 ;; There is none yet, or it is broken, and the new one mends it.
+                 (log/warn "Can't count the documents of" alias "-" (ex-message e))
+                 0))]
     (when (< (* 2 n) live)
       (throw (ex-info (str "The new index would hold " n " documents and the live one holds " live
-                           ", keeping the old index. If that is right, delete the old index first.")
+                           ", keeping the old index. If fewer is right, run again with "
+                           accept-fewer-flag)
                       {:documents n :live live})))))
 
 (def writers-timeout-ms (* 10 60 1000))
+
+(def retry-pause-ms (* 10 1000))
 
 (defn- wait-for-writers!
   "Waits until the transactions that have written to `table` and are open now
@@ -221,7 +227,7 @@
       (when (seq open)
         (when (< deadline (System/currentTimeMillis))
           (throw (ex-info "A save that began before the switch hasn't ended"
-                          {:table table :open (count open)})))
+                          {:table table :open (count open) :retry? false})))
         (Thread/sleep 200)
         (recur (set/intersection open (db/get-open-writers db table)))))))
 
@@ -242,6 +248,24 @@
         (do (log/info "Caught up with" (count changed) "saved during the switch")
             (recur state changed))
         state))))
+
+(defn- settle-with-retries!
+  "The new index is live already, so a hiccup of the database or Elasticsearch
+  shouldn't leave it without what was saved meanwhile. Each try compares with
+  `state`, from before the switch, and so repeats all of it."
+  [db client idx-name source state]
+  (loop [tries 3]
+    (let [result (try
+                   (settle! db client idx-name source state)
+                   (catch Exception e
+                     (when (or (= 1 tries) (false? (:retry? (ex-data e))))
+                       (throw e))
+                     (log/warn "Couldn't catch up after the switch, trying again:" (ex-message e))
+                     ::again))]
+      (if (= ::again result)
+        (do (Thread/sleep retry-pause-ms)
+            (recur (dec tries)))
+        result))))
 
 ;;; Rebuilding ;;;
 
@@ -280,7 +304,9 @@
     (catch Exception e
       (if (<= 400 (:status (ex-data e) 0) 499)
         (delete-own-index! client idx-name)
-        (log/error "No answer to the switch, so" idx-name "may be live and isn't deleted"))
+        (log/error "No answer to the switch, so it isn't known which index is live. If it is the"
+                   "new one," idx-name "- it may miss what was saved during the rebuild."
+                   "Reindex again."))
       (throw e))))
 
 (defn- delete-old-indices!
@@ -297,12 +323,13 @@
   "Builds a new index from the database and makes `alias` point to it once it is
   complete. Search keeps the old index until then, and also if the rebuild
   fails before the switch: then the new index is deleted. If it fails after the
-  switch, the new index is live but may miss what was saved meanwhile, and
-  needs another rebuild. Throws in both cases.
+  switch, or the switch gets no answer, the new index is live, or may be, but
+  may miss what was saved meanwhile: another rebuild is needed. Throws in every
+  case.
 
   `target` says what to build, see the function of that name. Returns the new
   index's name and the ids of what was left out."
-  [db {:keys [client]} {:keys [alias prefix mappings source fill!]}]
+  [db {:keys [client]} {:keys [alias prefix mappings source fill! accept-fewer?]}]
   (with-lock db prefix
     (fn []
       (let [idx-name (str prefix "-" (search/gen-idx-name))
@@ -310,8 +337,10 @@
                     (search/create-index! client idx-name mappings)
                     (log/info "Created index" idx-name)
                     (if source
-                      (doto (fill-index! client idx-name source)
-                        (->> (check-size! client alias)))
+                      (let [state (fill-index! client idx-name source)]
+                        (when-not accept-fewer?
+                          (check-size! client alias state))
+                        state)
                       (fill! idx-name))
                     (catch Throwable t
                       (delete-own-index! client idx-name)
@@ -319,7 +348,7 @@
         (swap-alias! client alias idx-name)
         (let [state (if source
                       (try
-                        (settle! db client idx-name source state)
+                        (settle-with-retries! db client idx-name source state)
                         (catch Throwable t
                           (log/error "The new index" idx-name "is live, but may miss what was"
                                      "saved during the rebuild. Reindex again.")
@@ -429,7 +458,8 @@
              deleted
   :mappings
   :source    what it is filled from, or
-  :fill!     a function that fills it, for one that saves don't write to"
+  :fill!     a function that fills it, for one that saves don't write to
+  With :accept-fewer? too, the new index may hold much less than the live one."
   [db {:keys [client indices]} mode]
   (let [type-codes (keys types/all)]
     (case mode
@@ -467,7 +497,9 @@
   (main db search "lois"))
 
 (defn -main [& args]
-  (let [mode (case (first args)
+  (let [accept-fewer? (some? (some #{accept-fewer-flag} args))
+        args (remove #{accept-fewer-flag} args)
+        mode (case (first args)
                "--analytics" "analytics"
                "--diversity" "diversity"
                "--legacy" "legacy"
@@ -483,7 +515,8 @@
         exit-code (try
                     (case mode
                       "diversity" (diversity/seed-new-grid-from-csv! search (second args))
-                      (main system db search mode))
+                      (rebuild! db search (assoc (target db search mode)
+                                                 :accept-fewer? accept-fewer?)))
                     0
                     (catch Exception ex
                       (log/error ex "Something terrible happened while indexing" mode "!")

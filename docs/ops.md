@@ -184,8 +184,9 @@ scp + the same installer; the server's `/var/lipas` checkout stays untouched.
 5. Optionally reindexes Elasticsearch: `--reindex` sports sites,
    `--reindex-lois` LOIs (Muut kohteet). Each builds a new index and swaps
    its alias. A failed one fails the deploy. It leaves the old index serving,
-   unless it failed after the swap: then the new one is live but may miss saves
-   made during the reindex. The log says which. Reindex again in both cases
+   unless it failed at or after the swap: then the new one may be live and miss
+   saves made during the reindex. The log says so. Reindex again once the cause
+   is fixed
 
 ### Self-hosted runners
 

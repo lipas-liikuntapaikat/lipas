@@ -114,8 +114,8 @@ Or from REPL:
 A site whose document can't be built, or that Elasticsearch refuses, is logged and
 left out, and the rest are indexed. The log ends with the ids of the sites left
 out. If there are more than 10 of them, the reindex fails and V1 keeps the old
-index. What is saved during the reindex is in the new index too, see
-[search.md](search.md#process).
+index. See [search.md](search.md#process) for what else fails it, and for how
+what is saved during the reindex gets into the new index.
 
 ## Real-Time Index Sync
 

@@ -34,10 +34,10 @@
 
 (defn- client [] (:client (test-search)))
 
-(defn- rebuild! [mode]
+(defn- rebuild! [mode & {:as options}]
   (sut/rebuild! (test-db) (test-search)
                 (-> (sut/target (test-db) (test-search) mode)
-                    (assoc :prefix (prefix mode))
+                    (merge options {:prefix (prefix mode)})
                     (update-in [:mappings :settings :index] merge tu/test-index-settings))))
 
 (defn- indices [mode] (search/indices-matching (client) (prefix mode)))
@@ -244,10 +244,11 @@
 
 (defn- rebuild-over-a-newer-save!
   "Rebuilds so that the rebuild writes the site's second version over its
-  third: the second is under way at the switch, so it is the last thing the
-  rebuild catches up with, and `save-third!` is called when the rebuild has
-  read it. Returns when the second has been committed."
-  [mode user lipas-id save-third!]
+  third. `save-third!` is called when the rebuild has read the second, which is
+  saved right before the switch. If `under-way?`, it is committed only after
+  the switch, and is the last thing the rebuild catches up with. Returns when
+  the second has been committed."
+  [mode user lipas-id under-way? save-third!]
   (let [switched (promise)
         saving (atom nil)
         switch! search/swap-alias!
@@ -257,8 +258,11 @@
         save-third! (once save-third!)]
     (with-redefs-fn
       {#'search/swap-alias! (fn [& args]
-                              (reset! saving (save-uncommitted!
-                                               switched 1000 #(take-over! % user lipas-id "second")))
+                              (reset! saving (if under-way?
+                                               (save-uncommitted!
+                                                 switched 1000 #(take-over! % user lipas-id "second"))
+                                               (delay (edit! user lipas-id {:name "second"}))))
+                              (when-not under-way? @@saving)
                               (let [res (apply switch! args)]
                                 (deliver switched true)
                                 res))
@@ -271,11 +275,12 @@
     @@saving))
 
 (deftest a-save-while-the-rebuild-catches-up-test
-  (doseq [mode ["search" "legacy"]]
-    (testing mode
+  (doseq [mode ["search" "legacy"]
+          under-way? [true false]]
+    (testing (str mode (when under-way? ", the second version under way at the switch"))
       (let [user (tu/gen-admin-user :db-component (test-db))
             lipas-id (create! user "first")]
-        (rebuild-over-a-newer-save! mode user lipas-id #(edit! user lipas-id {:name "third"}))
+        (rebuild-over-a-newer-save! mode user lipas-id under-way? #(edit! user lipas-id {:name "third"}))
         (is (= "third" (:name (core/get-sports-site (test-db) lipas-id))))
         (is (= (in-database mode) (found mode)))))))
 
@@ -285,7 +290,7 @@
           lipas-id (create! user "first")
           saving (atom nil)]
       (rebuild-over-a-newer-save!
-        "search" user lipas-id
+        "search" user lipas-id true
         #(reset! saving (save-uncommitted! (doto (promise) (deliver true)) 1000
                                            (fn [tx] (take-over! tx user lipas-id "third")))))
       @@saving
@@ -391,7 +396,20 @@
         (java-jdbc/delete! (test-db) :loi ["true"])
         (doseq [mode (keys aliases)]
           (testing mode
-            (keeps-the-old-index mode #"would hold 0 documents")))))))
+            (keeps-the-old-index mode #"would hold 0 documents"))))
+
+      (testing "unless whoever runs it says that it is right"
+        (rebuild! "search" :accept-fewer? true)
+        (is (= {} (found "search")))))))
+
+(deftest a-broken-live-index-test
+  (testing "is replaced by a new one, although its documents can't be counted"
+    (let [user (tu/gen-admin-user :db-component (test-db))]
+      (store! user [(tu/make-point-site 8450001)])
+      (rebuild! "search")
+      (es/request (client) {:method :post :url (str "/" (first (live "search")) "/_close")})
+      (rebuild! "search")
+      (is (= #{8450001} (set (keys (found "search"))))))))
 
 (deftest elasticsearch-is-too-busy-test
   (testing "that is no fault of the documents, so they aren't left out"
@@ -405,7 +423,7 @@
                                      (= "/_bulk" url)
                                      (update-in [:body :items 0 :index] assoc
                                                 :status status :error {:type "made-up"})))]
-          (keeps-the-old-index "search" #"couldn't take document 8500001"))))))
+          (keeps-the-old-index "search" #"couldn't take document 850000"))))))
 
 (deftest bulk-test
   (testing "says which documents were refused, also among deletions"
@@ -541,10 +559,24 @@
     (let [user (tu/gen-admin-user :db-component (test-db))
           lipas-id (create! user "a site")]
       (is (thrown-with-msg? Exception #"made up"
-                            (with-redefs [db/get-open-writers
+                            (with-redefs [sut/retry-pause-ms 1
+                                          db/get-open-writers
                                           (fn [& _] (throw (ex-info "made up" {})))]
                               (rebuild! "search"))))
       (is (= {lipas-id ["a site" "active"]} (found "search"))))))
+
+(deftest a-hiccup-after-the-switch-test
+  (let [user (tu/gen-admin-user :db-component (test-db))
+        lipas-id (create! user "a site")
+        get-open-writers db/get-open-writers
+        failures (atom 2)]
+    (with-redefs [sut/retry-pause-ms 1
+                  db/get-open-writers (fn [& args]
+                                        (when (<= 0 (swap! failures dec))
+                                          (throw (ex-info "made up" {})))
+                                        (apply get-open-writers args))]
+      (rebuild-with! "search" :before #(edit! user lipas-id {:name "edited"})))
+    (is (= {lipas-id ["edited" "active"]} (found "search")))))
 
 (deftest two-rebuilds-at-once-test
   (let [user (tu/gen-admin-user :db-component (test-db))

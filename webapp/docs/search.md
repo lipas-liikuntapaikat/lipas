@@ -312,9 +312,12 @@ A site or LOI that can't be built, or that Elasticsearch refuses, is logged and
 left out. **The rebuild fails if more than 10 are left out, if all are, or if the
 new index would hold less than half of what the live one does.** Then the old
 index stays, the new one is deleted and the command exits with 1. So does any
-other failure before the swap.
+other failure before the swap. If the index should be that much smaller, for
+example because the database was replaced with a smaller one, add
+`--accept-fewer` to the command.
 
-A failure after the swap also exits with 1, but the new index is live and may miss
+Catching up after the swap is tried three times. If it fails, or if the swap got
+no answer, the command also exits with 1, but the new index may be live and miss
 what was saved during the rebuild. The log says so. Reindex again.
 
 One rebuild of each kind runs at a time (an advisory lock in the database). A
