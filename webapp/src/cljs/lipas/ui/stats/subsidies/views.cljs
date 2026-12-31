@@ -84,14 +84,14 @@
 
        ;; Region filter
        [:> Grid {:item true :xs 12}
-        [:> Typography {:variant "body2"} (tr :stats/filter-cities)]
+        [:> Typography {:variant "body2" :sx {:font-weight 600}} (tr :stats/filter-cities)]
         [region-selector
          {:value     cities
           :on-change #(==> [::events/select-cities %])}]]
 
        ;; Type filter
        [:> Grid {:item true :xs 12}
-        [:> Typography {:variant "body2"} (tr :stats/filter-types)]
+        [:> Typography {:variant "body2" :sx {:font-weight 600}} (tr :stats/filter-types)]
         [selects/type-category-selector
          {:tr        tr
           :value     types

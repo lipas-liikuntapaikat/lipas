@@ -160,7 +160,7 @@
   request — which is what makes the account's `email_verified_via` true.
 
   The account starts with no roles; a LIPAS admin grants them after reading the
-  notification sent to lipasinfo."
+  notification sent to Lipas support."
   [db emailer {:keys [token username password user-data]}]
   (let [email (or (jwt/unsign-email-verification-token token)
                   (throw (ex-info "Invalid or expired registration link"
@@ -172,7 +172,7 @@
                :email-verified-at  (java.sql.Timestamp/from (java.time.Instant/now))
                :email-verified-via "registration"}]
     (add-user! db user)
-    (email/send-register-notification! emailer "lipasinfo@jyu.fi" user)
+    (email/send-register-notification! emailer "lipas@lvv.fi" user)
     {:status "OK"}))
 
 ;;; Email change ;;;
@@ -2083,7 +2083,7 @@
   (newsletter/subscribe config user))
 
 (defn send-feedback! [emailer feedback]
-  (email/send-feedback-email! emailer "lipasinfo@jyu.fi" feedback))
+  (email/send-feedback-email! emailer "lipas@lvv.fi" feedback))
 
 (defn check-sports-site-name [search-cli {:keys [lipas-id name]}]
   (let [query {:size 1

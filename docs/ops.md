@@ -4,20 +4,34 @@
 
 ### Environments
 
-| Environment | Hostname | URL | Purpose |
-|-------------|----------|-----|---------|
-| Production | `lipas-prod.cc.jyu.fi` | https://lipas.fi | Live service |
-| Development | `lipas-dev.cc.jyu.fi` | https://lipas-dev.cc.jyu.fi | Staging/testing |
+| Environment | Host | SSH alias | URL | Purpose |
+|-------------|------|-----------|-----|---------|
+| Production | JYU's `lipas-prod.cc.jyu.fi` until Mon 2027-01-04, then Valtori | `lipas-prod` | https://lipas.fi | Live service |
+| Test (QA) | Valtori | `lipas-qa` | https://test.lipas.fi | Staging/testing |
 
-Both environments are identical in configuration.
+Both environments are identical in configuration. The test host replaced
+`lipas-dev.cc.jyu.fi` on 2026-12-15; that old name now redirects to
+https://test.lipas.fi. The servers are moving from JYU IT to Valtori (the state IT
+service centre) along with the transfer of LIPAS to Lupa- ja valvontavirasto
+(LVV). `infra/host/README.md` covers setting up a host and moving one.
 
 ### Server Specifications (Production)
+
+Valtori host (from 2027-01-04; the test host is the same):
+
+- **OS:** RHEL 9.9, SELinux enforcing
+- **CPU / RAM:** 4 CPUs, 29 GB
+- **Storage:** `/` 20 GB, `/var` 10 GB, `/opt` 10 GB, `/data` 300 GB
+  (application data; the checkout `/data/lipas` is bind-mounted at `/var/lipas`)
+- **Network:** Ports 80/443 open, SSH via a jump host
+
+JYU host (until 2027-01-04):
 
 - **OS:** RHEL 9.7 (Plow)
 - **CPU:** 4× Intel Xeon Gold 6240 @ 2.60GHz
 - **RAM:** 30 GB
 - **Storage:** ~300 GB on `/var` (primary application data)
-- **Network:** Ports 80/443 open, SSH via VPN
+- **Network:** Ports 80/443 open, SSH via JYU VPN
 
 ### Docker Services
 
@@ -38,11 +52,22 @@ lipas-kibana-1          Log visualization (5601)
 
 ### Responsibility Split
 
-**JYU IT Services (digipalvelut)** - Infrastructure:
+**Valtori** - Infrastructure (test host; production from 2027-01-04):
 - Server infrastructure and virtualization
 - Network and firewall configuration
-- DNS and domain management
-- SSL certificate management
+- OS package repositories (Valtori's Satellite)
+- TODO (after the Valtori move): confirm Valtori's share of OS-level security
+  updates, VM-level backups and infrastructure monitoring, and its support contact
+
+**Lupa- ja valvontavirasto (LVV)** - Owner of LIPAS:
+- Holds the domains lipas.fi, liikuntapaikat.fi and lipasinfo.fi; DNS is
+  hosted by Telia, and changes go through LVV
+
+**JYU IT Services (digipalvelut)** - Infrastructure of the production host
+until the move on 2027-01-04:
+- Server infrastructure and virtualization
+- Network and firewall configuration
+- SSL certificate of the JYU host (see [certs/README.md](../certs/README.md))
 - OS-level security updates
 - VM-level backups
 - Infrastructure monitoring and alerts
@@ -56,10 +81,15 @@ lipas-kibana-1          Log visualization (5601)
 - External integrations (PTV, UTP CMS)
 - Container and application level Deployments
 - Application monitoring and troubleshooting
+- Let's Encrypt certificates on the Valtori hosts (`infra/host/letsencrypt.sh`)
 
 ### Backup Strategy
 
-**Infrastructure (JYU IT):**
+**Infrastructure (Valtori):**
+- TODO (after the Valtori move): what Valtori's daily backups cover (is
+  `/data` included, snapshot or file-level, retention, how to restore)
+
+**Infrastructure (JYU IT, production host until 2027-01-04):**
 - Daily incremental VM snapshots
 - Daily PostgreSQL dumps (30-day retention)
 - Monthly PostgreSQL dumps (180-day retention)
@@ -68,18 +98,39 @@ lipas-kibana-1          Log visualization (5601)
 **Application (Norppandalotti):**
 - Source code in public GitHub repository
 - Elasticsearch indices backed up as needed
+- On the Valtori hosts, a nightly database dump into `/data/backups`
+  (02:00, 14 days kept; `lipas-backup-db.timer`, see `infra/host/README.md`)
 
 ### Access Requirements
 
-1. **VPN:** JYU VPN with `appdevel` or `affiliate` profile
-2. **SSH:** Key-based authentication to `lipas-dev` / `lipas-prod` hosts
+**Valtori hosts (test, and production from 2027-01-04):**
+
+1. **Jump host:** SSH reaches the hosts only through a jump host whose
+   address Valtori's firewall allows. No VPN is needed.
+2. **SSH:** Valtori directory account, key-based authentication
+   (`sudo` asks for the account's password)
 3. Configure SSH host aliases in `~/.ssh/config`:
    ```
-   Host lipas-dev
-       HostName lipas-dev.cc.jyu.fi
-       User your_username
+   Host lipas-jump
+       HostName <jump host address>
+
+   Host lipas-qa
+       HostName <public address of test.lipas.fi>
+       User your_valtori_account
+       ProxyJump lipas-jump
 
    Host lipas-prod
+       HostName <public address of the production host>
+       User your_valtori_account
+       ProxyJump lipas-jump
+   ```
+
+**JYU production host (until 2027-01-04):**
+
+1. **VPN:** JYU VPN with `appdevel` or `affiliate` profile
+2. **SSH:** Key-based authentication to `lipas-prod.cc.jyu.fi`, e.g.:
+   ```
+   Host lipas-prod-jyu
        HostName lipas-prod.cc.jyu.fi
        User your_username
    ```
@@ -104,7 +155,8 @@ same commit as the artifacts on every deploy. Design and rationale:
 | lipas-prod | Manual "Deploy to lipas-prod" workflow + approval | GitHub CI |
 | Break-glass | `bb deploy <dev\|prod>` from a laptop | The laptop |
 
-**lipas-dev (label):** add the `lipas-dev` label to a PR — dev tracks that
+**lipas-dev (label):** the label kept its name when the test host replaced
+lipas-dev, and deploys to https://test.lipas.fi. Add the `lipas-dev` label to a PR — dev tracks that
 PR's head (new pushes redeploy). Removing the label or closing the PR
 redeploys `master`. The label is exclusive: applying it strips it from other
 PRs. Every dev deploy runs migrations and a full search reindex of sports
@@ -117,7 +169,9 @@ run when the `lipas-prod` environment asks. Each successful deploy creates a
 trail and rollback store. **Rollback:** dispatch again with the previous
 release's commit.
 
-**Break-glass (laptop):** for when GitHub or a runner is down. Connect VPN,
+**Break-glass (laptop):** for when GitHub or a runner is down. Make sure
+`ssh lipas-prod` reaches the current production host (the JYU host, until
+2027-01-04, needs the JYU VPN),
 then `cd webapp && bb deploy prod`. Ships the **local working tree** via
 scp + the same installer; the server's `/var/lipas` checkout stays untouched.
 
@@ -155,7 +209,9 @@ Note `certs/` is also volume-mounted from the checkout (untracked content).
 
 ### Monitoring
 
-- **Infrastructure:** JYU IT monitors server health and availability
+- **Infrastructure:** JYU IT monitors the JYU production host until the move
+  on 2027-01-04. TODO (after the Valtori move): who monitors the Valtori
+  hosts' health and availability, and how alerts reach us
 - **Application:** External healthcheck service (custom) monitors all key service availability from the Internet
 
 ---

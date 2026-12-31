@@ -24,6 +24,7 @@
        [:> Icon {:fontSize "small"} "unarchive"]]]
      [:> Tooltip {:title (tr :lipas.org/notes-delete)}
       [:> IconButton {:size "small"
+                      :color "error"
                       :on-click #(rf/dispatch [:lipas.ui.events/confirm
                                                (tr :lipas.org/notes-delete-confirm)
                                                (fn [] (rf/dispatch [::events/set-status note "deleted"]))])}

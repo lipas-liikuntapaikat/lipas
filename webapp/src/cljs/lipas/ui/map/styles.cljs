@@ -31,8 +31,10 @@
                                   :anchor #js [0.0 0.0]
                                   :offset #js [0 0]})}))
 
-(def blue-marker-style (->marker-style {}))
-(def red-marker-style (->marker-style {:color mui/secondary}))
+;; The selected-site pin is indigo with a white outline
+;; (readable on aerials too); the other pin follows the salmon highlight.
+(def blue-marker-style (->marker-style {:color mui/primary :stroke "#fff"}))
+(def red-marker-style (->marker-style {:color mui/highlight :stroke mui/primary}))
 (def default-stroke (Stroke. #js {:color "#3399CC" :width 3}))
 (def default-fill (Fill. #js {:color "rgba(255,255,0,0.4)"}))
 (def hover-stroke (Stroke. #js {:color "rgba(255,0,0,0.4)"
@@ -42,7 +44,7 @@
 (def vertices-style
   (Style. #js {:image (Circle. #js {:radius 5
                                     :stroke (Stroke. #js {:color mui/primary})
-                                    :fill (Fill. #js {:color mui/secondary2})})
+                                    :fill (Fill. #js {:color mui/highlight2})})
                :geometry (fn [^js f]
                            (let [geom-type (-> f .getGeometry .getType)
                                  coords (case geom-type
@@ -199,21 +201,21 @@
 (defn loi-style [_f _resolution]
   #js [(Style. #js {:image (Circle. #js {:radius 8
                                          :stroke (Stroke. #js {:color mui/primary})
-                                         :fill (Fill. #js {:color mui/secondary2})})})
+                                         :fill (Fill. #js {:color mui/highlight2})})})
        (Style. #js {:stroke (Stroke. #js {:color mui/primary})
-                    :fill (Fill. #js {:color (->rgba mui/secondary 0.5)})})])
+                    :fill (Fill. #js {:color (->rgba mui/highlight 0.5)})})])
 
 (defn loi-style-hover [_f _resolution]
   #js [(Style. #js {:image (Circle. #js {:radius 10
                                          :stroke (Stroke. #js {:color mui/primary})
-                                         :fill (Fill. #js {:color mui/secondary2})})})
+                                         :fill (Fill. #js {:color mui/highlight2})})})
        (Style. #js {:stroke (Stroke. #js {:color mui/primary})
-                    :fill (Fill. #js {:color (->rgba mui/secondary 0.7)})})])
+                    :fill (Fill. #js {:color (->rgba mui/highlight 0.7)})})])
 
 (defn loi-style-selected [_f _resolution]
   (Style. #js {:image (Circle. #js {:radius 10
                                     :stroke (Stroke. #js {:color mui/gold})
-                                    :fill (Fill. #js {:color mui/secondary2})})}))
+                                    :fill (Fill. #js {:color mui/highlight2})})}))
 
 (def styleset styles/symbols)
 
@@ -276,7 +278,7 @@
 
 (def arrow-hover-icon
   (str "data:image/svg+xml;charset=utf-8,"
-       (-> {:color mui/secondary}
+       (-> {:color mui/highlight}
            (svg/->arrow-str)
            js/encodeURIComponent)))
 

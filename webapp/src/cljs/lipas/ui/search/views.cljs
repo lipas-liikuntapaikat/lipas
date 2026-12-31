@@ -598,20 +598,11 @@
        :align-items "flex-start"
        :direction "column"}
 
-      ;; Search input and button
+      ;; Search input and button: full width like the list view; capped in
+      ;; the wide table view so the field doesn't stretch across the screen.
       (if (= :list result-view)
         [search-input]
-
-        [:> Stack
-         {:spacing 2
-          :direction "row"
-          :align-items "flex-end"
-          :justify-content "space-between"}
-         ;; LIPAS-text
-         [:> Typography {:variant "h2" :style {:opacity 0.7}}
-          "LIPAS"]
-
-         [search-input {:max-width "300px"}]])
+        [search-input {:max-width "800px"}])
 
       ;; Search only from area visible on map
       (when (= result-view :list)
@@ -639,7 +630,7 @@
 
         ;; Results ocunt
         [:> Typography
-         {:variant "body2" :style {:font-size "0.9rem" :margin-left "0.5em"}}
+         {:variant "body2" :style {:font-weight 600 :font-size "0.9rem" :margin-left "0.5em"}}
          (tr :search/results-count total)]
 
         ;; Clear filters button

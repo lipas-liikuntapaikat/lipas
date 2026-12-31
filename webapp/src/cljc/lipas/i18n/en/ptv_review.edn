@@ -76,7 +76,7 @@
  :language-removed-missing "The sync removes the {1} language version from PTV: its name, summary and description. In LIPAS it has no {2}, and a language version is published only when it has both a summary and a description."
  :language-marked "You marked the {1} language version for removal, so the sync removes it from PTV. You can undo the removal on the language version's tab."
  :language-kept "{1} language version stays in PTV, and its texts are copied into LIPAS."
- :language-enable-hint "{1} isn't enabled for your organisation in LIPAS. To keep the language version, ask LIPAS support to enable the language (lipasinfo@jyu.fi) before syncing. You can also copy the texts from here."
+ :language-enable-hint "{1} isn't enabled for your organisation in LIPAS. To keep the language version, ask LIPAS support to enable the language (lipas@lvv.fi) before syncing. You can also copy the texts from here."
  :show-removed-texts "Show the texts that are removed"
  :hide-removed-texts "Hide the texts that are removed"
  :take-ptv-texts "Take the PTV texts"
