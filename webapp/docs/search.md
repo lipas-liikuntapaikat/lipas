@@ -316,8 +316,11 @@ other failure before the swap. If the index should be that much smaller, for
 example because the database was replaced with a smaller one, add
 `--accept-fewer` to the command.
 
-A live index that is missing, closed or broken can't be compared with, so then the
-size isn't checked.
+A live index that is missing or closed can't be compared with, so then the size
+isn't checked. If Elasticsearch answers 503 when asked for its size, the rebuild
+asks again for a minute and then fails: Elasticsearch may be busy, or the live
+index broken. To replace a broken one, make sure that the database is the right
+one and complete, and add `--accept-fewer`.
 
 If catching up after the swap fails, or if the swap got no answer, the command
 also exits with 1, but the new index may be live and miss what was saved during

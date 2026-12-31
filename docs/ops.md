@@ -188,6 +188,17 @@ scp + the same installer; the server's `/var/lipas` checkout stays untouched.
    saves made during the reindex. The log says so. Reindex again once the cause
    is fixed
 
+A reindex refuses to replace the live index with one less than half its size. If
+fewer is right, or if the log says that the live index is broken, first make sure
+that the database is the right one and complete. No deploy passes the flag that
+skips this check, so run the reindex on the server:
+
+```bash
+cd /var/lipas && source .env.sh
+docker compose run --rm backend-index-search --accept-fewer         # sports sites
+docker compose run --rm backend-index-search --lois --accept-fewer  # LOIs
+```
+
 ### Self-hosted runners
 
 Both hosts run a GitHub Actions runner under `/opt/lipas-runner` (own compose

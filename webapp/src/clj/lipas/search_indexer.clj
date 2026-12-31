@@ -194,22 +194,51 @@
 
 (def ^:private accept-fewer-flag "--accept-fewer")
 
+(def count-pause-ms (* 10 1000))
+
+(defn- count-live
+  "How many documents the live index holds. 0 if there is none yet, or if it is
+  closed: the new one mends that. Elasticsearch answers 503 both when it is
+  busy for a moment and when the index is broken, so that is tried a few times.
+  If it doesn't pass, whoever runs this has to say which it is."
+  [client alias]
+  (loop [tries 6]
+    (let [{:keys [live status]}
+          (try
+            {:live (search/count-documents client alias)}
+            (catch Exception e
+              (let [status (:status (ex-data e))]
+                (when-not (#{400 404 503} status)
+                  (throw e))
+                {:status status})))]
+      (cond
+        live live
+
+        (not= 503 status)
+        (do (log/warn "No size to compare with, the live index" alias "answers" status)
+            0)
+
+        (< 1 tries)
+        (do (log/warn "Elasticsearch can't count the documents of" alias "now, trying again")
+            (Thread/sleep count-pause-ms)
+            (recur (dec tries)))
+
+        :else
+        (throw (ex-info (str "Elasticsearch can't count the documents of the live index " alias
+                             " (503), so the size of the new one can't be checked. Keeping the old"
+                             " index. If Elasticsearch is only busy, run again later. If the live"
+                             " index is broken, make sure that the database is the right one and"
+                             " complete, and run again with " accept-fewer-flag
+                             ", which skips this check.")
+                        {:alias alias :status status}))))))
+
 (defn- check-size!
   "Throws if the index holds less than half of what the live one does. Few
   sites go away, so then we have read the wrong database, or one that is being
   restored, or a bug of ours takes the sites for ones that don't belong here."
   [client alias {:keys [indexed]}]
   (let [n (count indexed)
-        live (try
-               (search/count-documents client alias)
-               (catch Exception e
-                 ;; There is none yet, or it is closed or broken, and the new
-                 ;; one mends it. Anything else is no reason to skip the check.
-                 (let [status (:status (ex-data e))]
-                   (when-not (#{404 400 503} status)
-                     (throw e))
-                   (log/warn "Can't compare the size with the live index:" alias "answers" status)
-                   0)))]
+        live (count-live client alias)]
     (when (< (* 2 n) live)
       (throw (ex-info (str "The new index would hold " n " documents and the live one holds " live
                            ", keeping the old index. If fewer is right, run again with "
@@ -443,7 +472,7 @@
   :mappings
   :source    what it is filled from, or
   :fill!     a function that fills it, for one that saves don't write to
-  With :accept-fewer? too, the new index may hold much less than the live one."
+  With :accept-fewer? too, its size isn't compared with the live one's."
   [db {:keys [client indices]} mode]
   (let [type-codes (keys types/all)]
     (case mode

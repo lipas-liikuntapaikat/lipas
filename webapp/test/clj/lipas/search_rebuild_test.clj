@@ -402,7 +402,7 @@
         (rebuild! "search" :accept-fewer? true)
         (is (= {} (found "search")))))))
 
-(deftest a-broken-live-index-test
+(deftest a-closed-live-index-test
   (testing "is replaced by a new one, although its documents can't be counted"
     (let [user (tu/gen-admin-user :db-component (test-db))]
       (store! user [(tu/make-point-site 8450001)])
@@ -418,6 +418,34 @@
                                                    (throw (ex-info "made up" {:status 429}))
                                                    (count-documents client idx)))]
             (keeps-the-old-index "search" #"made up")))))))
+
+(deftest a-live-index-that-answers-503-test
+  (let [user (tu/gen-admin-user :db-component (test-db))
+        count-documents search/count-documents
+        failing (fn [times]
+                  (let [left (atom times)]
+                    (fn [client idx]
+                      (when (and (= idx (aliases "search")) (<= 0 (swap! left dec)))
+                        (throw (ex-info "made up" {:status 503})))
+                      (count-documents client idx))))]
+    (store! user (map tu/make-point-site (range 8460001 8460006)))
+    (rebuild! "search")
+    (with-redefs [sut/count-pause-ms 1]
+      (testing "for a moment: the rebuild goes on"
+        (with-redefs [search/count-documents (failing 5)]
+          (rebuild! "search"))
+        (is (= 5 (count (found "search")))))
+
+      (java-jdbc/delete! (test-db) :sports_site ["lipas_id > 8460001"])
+      (testing "for a moment: the size is still checked"
+        (with-redefs [search/count-documents (failing 5)]
+          (keeps-the-old-index "search" #"would hold 1 documents")))
+
+      (testing "all the time: the rebuild fails, and says what to do"
+        (with-redefs [search/count-documents (failing 1000)]
+          (keeps-the-old-index "search" #"run again with --accept-fewer")
+          (rebuild! "search" :accept-fewer? true))
+        (is (= #{8460001} (set (keys (found "search")))))))))
 
 (deftest elasticsearch-is-too-busy-test
   (testing "that is no fault of the documents, so they aren't left out"
