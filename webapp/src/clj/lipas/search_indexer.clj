@@ -1,8 +1,5 @@
 (ns lipas.search-indexer
   (:require [lipas.backend.analysis.diversity :as diversity]
-            [lipas.backend.api.v1.locations :as legacy-locations]
-            [lipas.backend.api.v1.sports-place :as legacy-sports-place]
-            [lipas.backend.api.v1.transform :as legacy-transform]
             [lipas.backend.config :as config]
             [lipas.backend.core :as core]
             [lipas.backend.db.db :as db]
@@ -27,20 +24,20 @@
   [coll]
   (log/info "Total indexing results:" (apply merge-with + coll)))
 
-(defn- enrich-lois
-  "Enriches LOIs for the search index. A LOI that can't be enriched is
-  logged and left out (`:skipped`), as a site is (`enrich-type`), rather
-  than stopping the reindex before its alias swap."
-  [lois]
-  (reduce (fn [acc loi]
+(defn- build-docs
+  "Builds the index document of each of `coll` with `->doc`. One that can't be
+  built is logged as `label` and its id, and left out (`:skipped`): one bad
+  site used to abort the whole reindex, which then never swapped the alias."
+  [label id-fn ->doc coll]
+  (reduce (fn [acc x]
             (try
-              (update acc :docs conj (core/enrich-loi loi))
+              (update acc :docs conj (->doc x))
               (catch Exception e
-                (log/error "Left out LOI" (:id loi) "-"
+                (log/error "Left out" label (id-fn x) "-"
                            (.getName (class e)) (ex-message e))
-                (update acc :skipped conj (:id loi)))))
+                (update acc :skipped conj (id-fn x)))))
           {:docs [] :skipped []}
-          lois))
+          coll))
 
 (defn index-search-lois!
   "Indexes the current revision of every LOI into `idx-name`, by default the
@@ -54,7 +51,7 @@
    (let [{:keys [results skipped]}
          (reduce (fn [acc batch]
                    (log/info "Indexing batch of" (count batch))
-                   (let [{:keys [docs skipped]} (enrich-lois batch)]
+                   (let [{:keys [docs skipped]} (build-docs "LOI" :id core/enrich-loi batch)]
                      (-> acc
                          (update :results conj (->> docs
                                                     (search/->bulk idx-name :id)
@@ -96,58 +93,17 @@
       (log/info "All done!")
       {:idx-name idx-name :skipped skipped})))
 
-(defn index-legacy-search-sports-sites!
-  ([db client idx-name types]
-   (index-legacy-search-sports-sites! db client idx-name types []))
-  ([db client idx-name types results]
-   (let [type-code (first types)]
-     (log/info "Starting to re-index type" type-code)
-     (if type-code
-       (->> (core/get-sports-sites-by-type-code db type-code {:locale :all})
-            (filter (comp #{"active" "out-of-service-temporarily"} :status))
-            (map #(-> %
-                      (legacy-transform/->old-lipas-sports-site)
-                      (assoc :id (:lipas-id %))
-                      (legacy-sports-place/format-sports-place
-                        :all
-                        legacy-locations/format-location)))
-            (search/->bulk idx-name :sportsPlaceId)
-            (search/bulk-index! client)
-            (wait-one)
-            (conj results)
-            (recur db client idx-name (rest types)))
-       (print-results results)))))
-
-(defn- enrich-type
-  "Enriches the current sites of one type for the search index. A site
-  that can't be enriched is logged and left out (`:skipped`): one bad site
-  used to abort the whole reindex, which then never swapped the alias."
-  [db type-code]
-  ;; resolved once per type batch; denormalizes the owner org's name
-  ;; into :search-meta (F15)
-  (let [index-ctx (core/index-context db)]
-    (reduce (fn [acc site]
-              (try
-                (update acc :docs conj (core/enrich site index-ctx))
-                (catch Exception e
-                  (log/error "Left out lipas-id" (:lipas-id site) "-"
-                             (.getName (class e)) (ex-message e))
-                  (update acc :skipped conj (:lipas-id site)))))
-            {:docs [] :skipped []}
-            (core/get-sports-sites-by-type-code db type-code))))
-
-(defn index-search-sports-sites!
-  "Indexes the current revision of every site of `types` into `idx-name`.
-  Returns the lipas-ids of the sites left out because they can't be
-  enriched."
-  [db client idx-name types]
+(defn- index-types!
+  "Indexes the sites of `types` into `idx-name`, type by type. `type->docs`
+  gives a type's `build-docs`. Returns the lipas-ids of the sites left out."
+  [client idx-name id-fn types type->docs]
   (let [{:keys [results skipped]}
         (reduce (fn [acc type-code]
                   (log/info "Starting to re-index type" type-code)
-                  (let [{:keys [docs skipped]} (enrich-type db type-code)]
+                  (let [{:keys [docs skipped]} (type->docs type-code)]
                     (-> acc
                         (update :results conj (->> docs
-                                                   (search/->bulk idx-name :lipas-id)
+                                                   (search/->bulk idx-name id-fn)
                                                    (search/bulk-index! client)
                                                    (wait-one)))
                         (update :skipped into skipped))))
@@ -155,6 +111,34 @@
                 types)]
     (print-results results)
     skipped))
+
+(defn index-legacy-search-sports-sites!
+  "Indexes the sites of `types` that the V1 API carries into `idx-name`, as a
+  save does. Returns the lipas-ids of the sites left out because their
+  document can't be built."
+  [db client idx-name types]
+  (index-types!
+    client idx-name :sportsPlaceId types
+    (fn [type-code]
+      ;; Straight from the DB, not through `core`: V1 has no use for what that
+      ;; adds, and a site it fails on would stop the rebuild.
+      (->> (db/get-sports-sites-by-type-code db type-code {})
+           (filter core/in-legacy-index?)
+           (build-docs "lipas-id" :lipas-id core/->legacy-sports-place)))))
+
+(defn index-search-sports-sites!
+  "Indexes the current revision of every site of `types` into `idx-name`.
+  Returns the lipas-ids of the sites left out because they can't be
+  enriched."
+  [db client idx-name types]
+  (index-types!
+    client idx-name :lipas-id types
+    (fn [type-code]
+      ;; resolved once per type batch; denormalizes the owner org's name
+      ;; into :search-meta (F15)
+      (let [index-ctx (core/index-context db)]
+        (->> (core/get-sports-sites-by-type-code db type-code)
+             (build-docs "lipas-id" :lipas-id #(core/enrich % index-ctx)))))))
 
 (defn enrich-for-analytics
   [users {:keys [id document author_id status created_at]}]
@@ -166,7 +150,7 @@
                :author (users author_id)
                :created-at created_at))
     (catch Exception e
-      ;; Like the search index (`enrich-type`): one revision that can't be
+      ;; Like the search index (`build-docs`): one revision that can't be
       ;; enriched mustn't abort the whole reindex.
       (log/warn "Skipping broken revision" id
                 "lipas-id" (:lipas-id document)
@@ -267,8 +251,7 @@
                      "analytics" (let [users (get-users db)]
                                    (index-analytics2! db client idx-name types users)
                                    [])
-                     "legacy" (do (index-legacy-search-sports-sites! db client idx-name types)
-                                  []))]
+                     "legacy" (index-legacy-search-sports-sites! db client idx-name types))]
 
        (log/info "Indexing data done!")
        (log/info "Swapping alias" alias "to point to index" idx-name)

@@ -223,8 +223,10 @@
             {:keys [status body]} (query-legacy-api "/v1/sports-places/300002")]
 
         (is (= 200 status))
-        (is (= 1650 (-> body :type :typeCode)))
-        (is (= "Polygon"
+        ;; V1 is older than type 1650: its readers know golf courses as
+        ;; points of type 1620.
+        (is (= 1620 (-> body :type :typeCode)))
+        (is (= "Point"
                (-> body :location :geometries :features first :geometry :type)))))
 
     (testing "Outdoor recreation area (type 103)"
