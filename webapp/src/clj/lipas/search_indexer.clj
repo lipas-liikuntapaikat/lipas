@@ -203,9 +203,13 @@
         live (try
                (search/count-documents client alias)
                (catch Exception e
-                 ;; There is none yet, or it is broken, and the new one mends it.
-                 (log/warn "Can't count the documents of" alias "-" (ex-message e))
-                 0))]
+                 ;; There is none yet, or it is closed or broken, and the new
+                 ;; one mends it. Anything else is no reason to skip the check.
+                 (let [status (:status (ex-data e))]
+                   (when-not (#{404 400 503} status)
+                     (throw e))
+                   (log/warn "Can't compare the size with the live index:" alias "answers" status)
+                   0)))]
     (when (< (* 2 n) live)
       (throw (ex-info (str "The new index would hold " n " documents and the live one holds " live
                            ", keeping the old index. If fewer is right, run again with "
@@ -213,8 +217,6 @@
                       {:documents n :live live})))))
 
 (def writers-timeout-ms (* 10 60 1000))
-
-(def retry-pause-ms (* 10 1000))
 
 (defn- wait-for-writers!
   "Waits until the transactions that have written to `table` and are open now
@@ -227,7 +229,7 @@
       (when (seq open)
         (when (< deadline (System/currentTimeMillis))
           (throw (ex-info "A save that began before the switch hasn't ended"
-                          {:table table :open (count open) :retry? false})))
+                          {:table table :open (count open)})))
         (Thread/sleep 200)
         (recur (set/intersection open (db/get-open-writers db table)))))))
 
@@ -248,24 +250,6 @@
         (do (log/info "Caught up with" (count changed) "saved during the switch")
             (recur state changed))
         state))))
-
-(defn- settle-with-retries!
-  "The new index is live already, so a hiccup of the database or Elasticsearch
-  shouldn't leave it without what was saved meanwhile. Each try compares with
-  `state`, from before the switch, and so repeats all of it."
-  [db client idx-name source state]
-  (loop [tries 3]
-    (let [result (try
-                   (settle! db client idx-name source state)
-                   (catch Exception e
-                     (when (or (= 1 tries) (false? (:retry? (ex-data e))))
-                       (throw e))
-                     (log/warn "Couldn't catch up after the switch, trying again:" (ex-message e))
-                     ::again))]
-      (if (= ::again result)
-        (do (Thread/sleep retry-pause-ms)
-            (recur (dec tries)))
-        result))))
 
 ;;; Rebuilding ;;;
 
@@ -348,7 +332,7 @@
         (swap-alias! client alias idx-name)
         (let [state (if source
                       (try
-                        (settle-with-retries! db client idx-name source state)
+                        (settle! db client idx-name source state)
                         (catch Throwable t
                           (log/error "The new index" idx-name "is live, but may miss what was"
                                      "saved during the rebuild. Reindex again.")

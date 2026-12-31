@@ -409,7 +409,15 @@
       (rebuild! "search")
       (es/request (client) {:method :post :url (str "/" (first (live "search")) "/_close")})
       (rebuild! "search")
-      (is (= #{8450001} (set (keys (found "search"))))))))
+      (is (= #{8450001} (set (keys (found "search")))))
+
+      (testing "but not if counting them fails for another reason"
+        (let [count-documents search/count-documents]
+          (with-redefs [search/count-documents (fn [client idx]
+                                                 (if (= idx (aliases "search"))
+                                                   (throw (ex-info "made up" {:status 429}))
+                                                   (count-documents client idx)))]
+            (keeps-the-old-index "search" #"made up")))))))
 
 (deftest elasticsearch-is-too-busy-test
   (testing "that is no fault of the documents, so they aren't left out"
@@ -559,24 +567,10 @@
     (let [user (tu/gen-admin-user :db-component (test-db))
           lipas-id (create! user "a site")]
       (is (thrown-with-msg? Exception #"made up"
-                            (with-redefs [sut/retry-pause-ms 1
-                                          db/get-open-writers
+                            (with-redefs [db/get-open-writers
                                           (fn [& _] (throw (ex-info "made up" {})))]
                               (rebuild! "search"))))
       (is (= {lipas-id ["a site" "active"]} (found "search"))))))
-
-(deftest a-hiccup-after-the-switch-test
-  (let [user (tu/gen-admin-user :db-component (test-db))
-        lipas-id (create! user "a site")
-        get-open-writers db/get-open-writers
-        failures (atom 2)]
-    (with-redefs [sut/retry-pause-ms 1
-                  db/get-open-writers (fn [& args]
-                                        (when (<= 0 (swap! failures dec))
-                                          (throw (ex-info "made up" {})))
-                                        (apply get-open-writers args))]
-      (rebuild-with! "search" :before #(edit! user lipas-id {:name "edited"})))
-    (is (= {lipas-id ["edited" "active"]} (found "search")))))
 
 (deftest two-rebuilds-at-once-test
   (let [user (tu/gen-admin-user :db-component (test-db))

@@ -316,9 +316,12 @@ other failure before the swap. If the index should be that much smaller, for
 example because the database was replaced with a smaller one, add
 `--accept-fewer` to the command.
 
-Catching up after the swap is tried three times. If it fails, or if the swap got
-no answer, the command also exits with 1, but the new index may be live and miss
-what was saved during the rebuild. The log says so. Reindex again.
+A live index that is missing, closed or broken can't be compared with, so then the
+size isn't checked.
+
+If catching up after the swap fails, or if the swap got no answer, the command
+also exits with 1, but the new index may be live and miss what was saved during
+the rebuild. The log says so. Reindex again.
 
 One rebuild of each kind runs at a time (an advisory lock in the database). A
 second one fails at once.
