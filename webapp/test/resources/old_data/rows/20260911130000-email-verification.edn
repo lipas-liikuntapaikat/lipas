@@ -1,0 +1,20 @@
+;; Accounts made after addresses began to be verified.
+[["account"
+  {:id "00000000-0000-4000-8000-000000a00008"
+   :created_at "2026-09-12T10:00:00Z"
+   :email "uusi@example.fi"
+   :username "uusi@example.fi"
+   :password "made-up-hash"
+   :permissions {:roles []}
+   :user_data {}
+   :history {:events []}
+   :status "active"
+   :email_verified_at "2026-09-12T10:05:00Z"
+   :email_verified_via "registration"}
+  ;; Invited, never logged in. The name is another account's address.
+  {:id "00000000-0000-4000-8000-000000a00009"
+   :created_at "2026-09-13T10:00:00Z"
+   :email "kutsuttu@example.fi"
+   :username "UUSI@example.fi"
+   :password "made-up-hash"
+   :status "active"}]]

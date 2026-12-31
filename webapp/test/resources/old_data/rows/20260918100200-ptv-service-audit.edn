@@ -1,0 +1,35 @@
+;; Audits of services in their own table.
+[["ptv_service_audit"
+  {:id "00000000-0000-4000-8000-000000920001"
+   :created_at "2026-09-18T12:00:00Z"
+   :event_date "2026-09-18T12:00:00Z"
+   :org_id "00000000-0000-4000-8000-000000b00001"
+   :source_id "lipas-9901-1100"
+   :service_id "00000000-0000-4000-8000-000000c00010"
+   :service_revision_id "00000000-0000-4000-8000-000000c00102"
+   :status "active"
+   :auditor_id "00000000-0000-4000-8000-000000a00007"
+   :document {:timestamp "2026-09-18T12:00:00.000Z"
+              :summary {:status "approved" :audited-content {:fi "Kentät"}}}}
+  {:id "00000000-0000-4000-8000-000000920002"
+   :created_at "2026-09-18T12:00:00Z"
+   :event_date "2026-09-18T12:00:00Z"
+   :org_id "00000000-0000-4000-8000-000000b00002"
+   :source_id "lipas-9902-3100"
+   :service_id nil
+   :service_revision_id nil
+   :status "active"
+   :auditor_id nil
+   :document {}}
+  {:id "00000000-0000-4000-8000-000000920003"
+   :created_at "2026-09-18T12:30:00Z"
+   :event_date "2026-09-18T12:30:00Z"
+   :org_id "00000000-0000-4000-8000-000000b00001"
+   :source_id "lipas-9901-1100"
+   :service_id "00000000-0000-4000-8000-000000c00010"
+   :service_revision_id "00000000-0000-4000-8000-000000c00102"
+   :status "active"
+   :auditor_id "00000000-0000-4000-8000-000000a00007"
+   :document {:timestamp "2026-09-18T12:30:00.000Z"
+              :summary {:status "changes-requested" :feedback "Tarkenna."
+                        :audited-content {:fi "Kentät"}}}}]]

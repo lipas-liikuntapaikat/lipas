@@ -1,0 +1,44 @@
+{:why
+ "Audits move to a table of their own."
+
+ :why-history-is-rewritten
+ "Saving an audit used to give the site a new date although nothing in the site changed. The version gets back the date of what it says."
+
+ :changes
+ [{:changed "sports_site",
+   :row {"id" "00000000-0000-4000-8000-000000100702", "lipas_id" 1007},
+   :version :current,
+   :values
+   {"document.event-date" ["2026-03-01T12:00:00.000Z" "2026-02-01T10:00:00.000Z"],
+    "event_date" ["2026-03-01T12:00:00+00:00" "2026-02-01T10:00:00+00:00"]}}
+  {:added "ptv_site_audit",
+   :row {"id" "<new id 1>", "lipas_id" 1007},
+   :compared-to {"id" "00000000-0000-4000-8000-000000910001", "lipas_id" 1007},
+   :values
+   {"created_at" ["2026-09-18T11:00:00+00:00" "<time of migration>"],
+    "document.description"
+    [:absent {"status" "changes-requested", "feedback" "Kerro aukioloista."}],
+    "document.summary.feedback" ["Lyhennä." ""],
+    "document.summary.status" ["changes-requested" "approved"],
+    "document.timestamp" ["2026-09-18T11:00:00.000Z" "2026-03-01T12:00:00.000Z"],
+    "event_date" ["2026-09-18T11:00:00+00:00" "2026-03-01T12:00:00+00:00"],
+    "site_revision_id"
+    ["00000000-0000-4000-8000-000000100702" "00000000-0000-4000-8000-000000100701"]}}
+  {:added "ptv_site_audit",
+   :values
+   {"auditor_id" nil,
+    "created_at" "<time of migration>",
+    "document"
+    {"summary" {"status" "changes-requested", "feedback" nil},
+     "timestamp" "2026-03-02T12:00:00.000Z",
+     "auditor-id" "someone-who-does-not-exist"},
+    "event_date" "2026-03-02T12:00:00+00:00",
+    "id" "<new id 2>",
+    "lipas_id" 1008,
+    "site_revision_id" nil,
+    "status" "active"}}
+  {:view "ptv_site_audit_current", :new [{"id" "<new id 2>", "lipas_id" 1008}]}
+  {:view "sports_site_by_year",
+   :changed [{"id" "00000000-0000-4000-8000-000000100702", "lipas_id" 1007}]}
+  {:view "sports_site_current",
+   :changed [{"id" "00000000-0000-4000-8000-000000100702", "lipas_id" 1007}]}]}

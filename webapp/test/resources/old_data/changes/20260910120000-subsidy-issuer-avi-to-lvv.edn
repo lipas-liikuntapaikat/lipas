@@ -1,0 +1,5 @@
+{:why
+ "AVI became LVV in 2026, and the statistics show one issuer over the years."
+
+ :changes
+ [{:changed "subsidy", :row {"id" 1}, :values {"data.issuer" ["AVI" "LVV"]}}]}

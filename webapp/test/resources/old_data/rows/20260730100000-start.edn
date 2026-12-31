@@ -1,0 +1,854 @@
+;; The made-up database as it was in the oldest tagged production release,
+;; prod-20260801-1516. Everything here is invented: people, places, codes.
+;; Don't copy rows from a real database. See ../README.md.
+;;
+;; Ids end in what they belong to: ...a00001 is account 1, ...100102 is
+;; version 2 of site 1001.
+[["account"
+  ;; The account that migrations write as.
+  {:id "00000000-0000-4000-8000-000000a00001"
+   :created_at "2018-05-21T14:36:03.123456Z"
+   :email "robot@lipas.fi"
+   :username "robot"
+   :password "made-up-hash"
+   :permissions {:roles [{:role "admin"}]}
+   :user_data {}
+   :history {:events []}
+   :status "active"}
+  ;; Two people whose names and addresses differ only by case. The one that
+  ;; logged in last keeps the address.
+  {:id "00000000-0000-4000-8000-000000a00002"
+   :created_at "2019-02-01T08:00:00Z"
+   :email "maija@example.fi"
+   :username "maija"
+   :password "made-up-hash"
+   :permissions {:roles [{:role "city-manager" :city-code [9901]}
+                         {:role "site-manager" :lipas-id [1001 1014]}]}
+   :user_data {:firstname "Maija" :lastname "Esimerkki" :permissions-request nil}
+   :history {:events [{:event "login" :event-date "2026-07-01T09:00:00.000Z"}
+                      {:event "impersonated"
+                       :event-date "2026-07-02T09:00:00.000Z"
+                       :impersonator-id "00000000-0000-4000-8000-000000a00007"
+                       :impersonator-email "paakayttaja@example.fi"}
+                      {:event "permissions-updated"
+                       :event-date "2026-07-03T09:00:00.000Z"
+                       :from {:roles []}}]}
+   :status "active"
+   :reset_token "made-up-token"
+   :reset_valid_until "2020-01-01T10:00:00"}
+  {:id "00000000-0000-4000-8000-000000a00003"
+   :created_at "2021-02-01T08:00:00Z"
+   :email "Maija@Example.fi"
+   :username "Maija"
+   :password "made-up-hash"
+   :permissions {:roles [{:role "type-manager" :type-code [2240]}]}
+   :user_data {:firstname "Maija" :lastname "ESIMERKKI"}
+   :history {:events [{:event "login" :event-date "2022-03-01T09:00:00.000Z"}]}
+   :status "active"
+   :reset_token "made-up-token"
+   :tokens_valid_from "2026-07-31T10:00:00Z"}
+  ;; NULL wherever it is allowed.
+  {:id "00000000-0000-4000-8000-000000a00004"
+   :created_at nil
+   :email "tyhja@example.fi"
+   :username "tyhja"
+   :password ""}
+  ;; Removed on request. No events, but something else in the history.
+  {:id "00000000-0000-4000-8000-000000a00005"
+   :created_at "2018-09-01T00:00:00Z"
+   :email "gdpr_removed_00000000-0000-4000-8000-000000a00005@lipas.fi"
+   :username "gdpr_removed_00000000-0000-4000-8000-000000a00005"
+   :password "gdpr_removed"
+   :permissions {}
+   :user_data {}
+   :history {:events nil :note "ei tapahtumia"}
+   :status "archived"}
+  ;; Letters and spaces that a tidy database wouldn't have, permissions with
+  ;; the old spelling of the keys, and values of the wrong kind.
+  {:id "00000000-0000-4000-8000-000000a00006"
+   :created_at "2018-09-01T00:00:00.000001Z"
+   :email " Åke.Öljymäki+lipas@example.fi"
+   :username "Åke  Öljymäki "
+   :password "made-up-hash"
+   :permissions {:roles [{:role "city-manager" :city_code ["9901" 9902]}] :admin? false :draft? nil}
+   :user_data {:firstname "" :lastname nil :phone 401234567 :favorites ["😀" "a\nb"]}
+   :history {:events {}}
+   :status "active"}
+  ;; An administrator, with the other half of the impersonation.
+  {:id "00000000-0000-4000-8000-000000a00007"
+   :created_at "2018-06-01T00:00:00Z"
+   :email "paakayttaja@example.fi"
+   :username "paakayttaja"
+   :password "made-up-hash"
+   :permissions {:roles [{:role "admin"}]}
+   :user_data {:firstname "Pää" :lastname "Käyttäjä"}
+   :history {:events [{:event "impersonation-started"
+                       :event-date "2026-07-02T09:00:00.000Z"
+                       :target-id "00000000-0000-4000-8000-000000a00002"
+                       :target-email "maija@example.fi"
+                       :reason "tuki"}]}
+   :status "active"}]
+
+ ["city"
+  {:city_code 9901
+   :stats {:2018 {:population 2100
+                  :services {:sports-services {:net-costs 222.0 :subsidies nil :operating-incomes 43.50}}}
+           :2019 {:population nil :services {}}}}
+  {:city_code 9902 :stats nil}]
+
+ ["sports_site"
+  ;; 1001: a long history. The first version is older than most properties and
+  ;; than LIPAS, two versions have the same date (the one saved last counts),
+  ;; and the newest one is only a draft.
+  {:id "00000000-0000-4000-8000-000000100101"
+   :created_at "2018-10-01T10:00:00.123456Z"
+   :event_date "1998-01-01T00:00:00Z"
+   :lipas_id 1001
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00001"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1001
+              :event-date "1998-01-01T00:00:00.000Z"
+              :status "active"
+              :name "Testilän kenttä"
+              :type {:type-code 1340}
+              :admin "city-sports"
+              :owner "city"
+              :location {:city {:city-code 9901}
+                         :address "Testitie 1"
+                         :postal-code "99010 Testilä"
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature"
+                                                  :geometry {:type "Point" :coordinates [25.1 65.1]}}]}}
+              :properties {:area-m2 1200 :light? true :old-property-nobody-has-now "säilytä"}}}
+  {:id "00000000-0000-4000-8000-000000100102"
+   :created_at "2019-05-03T08:15:30.5Z"
+   :event_date "2019-05-03T08:15:30.123456Z"
+   :lipas_id 1001
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1001
+              :event-date "2019-05-03T08:15:30.123Z"
+              :status "active"
+              :name "Testilän kenttä"
+              :name-localized {:se "Testilä plan" :en nil}
+              :marketing-name ""
+              :type {:type-code 1340}
+              :admin "city-sports"
+              :owner "city"
+              :construction-year 1975
+              :renovation-years [1990 2005]
+              :comment "Rivi 1\nRivi 2 \"lainaus\" \\ ja 😀"
+              :www "https://example.fi/kentta?a=1&b=2"
+              :email nil
+              :phone-number "+358 40 1234567"
+              :location {:city {:city-code 9901 :neighborhood "Keskusta"}
+                         :address "Testitie 1"
+                         :postal-code "99010"
+                         :postal-office "Testilä"
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature"
+                                                  :id "00000000-0000-4000-8000-000000f00101"
+                                                  :properties {}
+                                                  :geometry {:type "Point"
+                                                             :coordinates [25.12345678901234 65.1 12.50]}}]}}
+              :properties {:area-m2 1200.50
+                           :field-length-m 40.0
+                           :field-width-m 30
+                           :light? false
+                           :surface-material ["gravel" "sand"]
+                           :surface-material-info nil
+                           :school-use? true}}}
+  ;; Same event_date as the next one.
+  {:id "00000000-0000-4000-8000-000000100103"
+   :created_at "2024-02-01T10:00:00Z"
+   :event_date "2024-02-01T09:59:59.999Z"
+   :lipas_id 1001
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1340
+   :city_code "9901"
+   :acting_org_id "00000000-0000-4000-8000-000000b00001"
+   :document {:lipas-id 1001
+              :event-date "2024-02-01T09:59:59.999Z"
+              :status "active"
+              :name "Testilän kentta"
+              :type {:type-code 1340}
+              :admin "city-sports"
+              :owner "city"
+              :location {:city {:city-code 9901} :address "Testitie 1" :postal-code "99010"
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature"
+                                                  :id "00000000-0000-4000-8000-000000f00101"
+                                                  :geometry {:type "Point" :coordinates [25.1 65.1]}}]}}
+              :properties {:area-m2 1200.50 :light? false}}}
+  {:id "00000000-0000-4000-8000-000000100104"
+   :created_at "2024-02-01T10:05:00Z"
+   :event_date "2024-02-01T09:59:59.999Z"
+   :lipas_id 1001
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1340
+   :city_code "9901"
+   :acting_org_id "00000000-0000-4000-8000-000000b00001"
+   :document {:lipas-id 1001
+              :event-date "2024-02-01T09:59:59.999Z"
+              :status "active"
+              :name "Testilän kenttä"
+              :type {:type-code 1340}
+              :admin "city-sports"
+              :owner "city"
+              :owner-org-id "00000000-0000-4000-8000-000000b00001"
+              :location {:city {:city-code 9901} :address "Testitie 1 B" :postal-code "99010"
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature"
+                                                  :id "00000000-0000-4000-8000-000000f00101"
+                                                  :geometry {:type "Point" :coordinates [25.1 65.1]}}]}}
+              :properties {:area-m2 1200.50 :light? false}}}
+  {:id "00000000-0000-4000-8000-000000100105"
+   :created_at "2025-06-01T10:00:00Z"
+   :event_date "2025-06-01T10:00:00Z"
+   :lipas_id 1001
+   :status "draft"
+   :author_id "00000000-0000-4000-8000-000000a00006"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1001 :event-date "2025-06-01T10:00:00.000Z" :status "active"
+              :name "Luonnos" :type {:type-code 1340} :admin "unknown" :owner "unknown"
+              :location {:city {:city-code 9901}}}}
+
+  ;; 1002: a floorball hall whose properties the interface once emptied.
+  {:id "00000000-0000-4000-8000-000000100201"
+   :created_at "2020-01-10T10:00:00Z"
+   :event_date "2020-01-10T10:00:00Z"
+   :lipas_id 1002
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00003"
+   :type_code 2240
+   :city_code "9902"
+   :document {:lipas-id 1002 :event-date "2020-01-10T10:00:00.000Z" :status "active"
+              :name "Mallilan salibandyhalli" :type {:type-code 2240}
+              :admin "private-company" :owner "company-ltd"
+              :location {:city {:city-code 9902} :address "Mailatie 2" :postal-code "99020"}
+              :properties {:area-m2 1100 :height-m 7.5 :field-length-m 40 :field-width-m 20
+                           :surface-material ["synthetic"] :surface-material-info "Matto X"
+                           :stand-capacity-person 150 :floorball-fields-count 1}}}
+  {:id "00000000-0000-4000-8000-000000100202"
+   :created_at "2026-05-10T10:00:00Z"
+   :event_date "2026-05-10T10:00:00Z"
+   :lipas_id 1002
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00003"
+   :type_code 2240
+   :city_code "9902"
+   :document {:lipas-id 1002 :event-date "2026-05-10T10:00:00.000Z" :status "active"
+              :name "Mallilan salibandyhalli" :type {:type-code 2240}
+              :admin "private-company" :owner "company-ltd"
+              :location {:city {:city-code 9902} :address "Mailatie 2" :postal-code "99020"}
+              :fields [{:field-id "00000000-0000-4000-8000-000000f00201"
+                        :name "Kenttä 1" :length-m 40 :width-m 20 :surface-area-m2 800
+                        :minimum-height-m 7.25}]
+              :properties {:area-m2 nil :height-m 0 :field-length-m nil :field-width-m 20
+                           :surface-material [] :surface-material-info ""
+                           :stand-capacity-person 0 :changing-rooms-m2 45.5}}}
+  ;; 1003: one that was never emptied.
+  {:id "00000000-0000-4000-8000-000000100301"
+   :created_at "2026-05-11T10:00:00Z"
+   :event_date "2026-05-11T10:00:00Z"
+   :lipas_id 1003
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00003"
+   :type_code 2240
+   :city_code "9902"
+   :document {:lipas-id 1003 :event-date "2026-05-11T10:00:00.000Z" :status "active"
+              :name "Toinen salibandyhalli" :type {:type-code 2240}
+              :admin "private-company" :owner "company-ltd"
+              :location {:city {:city-code 9902}}
+              :properties {:area-m2 990 :height-m 6 :surface-material ["synthetic"]}}}
+
+  ;; 1004, 1005: surface materials that are no longer used.
+  {:id "00000000-0000-4000-8000-000000100401"
+   :created_at "2024-03-01T10:00:00Z"
+   :event_date "2024-03-01T10:00:00Z"
+   :lipas_id 1004
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1310
+   :city_code "9901"
+   :document {:lipas-id 1004 :event-date "2024-03-01T10:00:00.000Z" :status "active"
+              :name "Hartsikenttä" :type {:type-code 1310} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :properties {:surface-material ["resin" "synthetic" "natural-surface"]
+                           :surface-material-info "kaksi kerrosta"}}}
+  {:id "00000000-0000-4000-8000-000000100501"
+   :created_at "2024-03-02T10:00:00Z"
+   :event_date "2024-03-02T10:00:00Z"
+   :lipas_id 1005
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 2150
+   :city_code "9901"
+   :document {:lipas-id 1005 :event-date "2024-03-02T10:00:00.000Z" :status "active"
+              :name "Mattosali" :type {:type-code 2150} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :properties {:surface-material ["carpet"] :height-m 5}}}
+  ;; 1006: had one before, but not any more. Nothing here may change.
+  {:id "00000000-0000-4000-8000-000000100601"
+   :created_at "2023-12-10T10:00:00Z"
+   :event_date "2023-12-10T10:00:00Z"
+   :lipas_id 1006
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1310
+   :city_code "9901"
+   :document {:lipas-id 1006 :event-date "2023-12-10T10:00:00.000Z" :status "active"
+              :name "Asfalttikenttä" :type {:type-code 1310} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :properties {:surface-material ["resin"]}}}
+  {:id "00000000-0000-4000-8000-000000100602"
+   :created_at "2024-06-10T10:00:00Z"
+   :event_date "2024-06-10T10:00:00Z"
+   :lipas_id 1006
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1310
+   :city_code "9901"
+   :document {:lipas-id 1006 :event-date "2024-06-10T10:00:00.000Z" :status "active"
+              :name "Asfalttikenttä" :type {:type-code 1310} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :properties {:surface-material ["asphalt"]}}}
+
+  ;; 1007: audits of the PTV texts, from when they were saved in the site. The
+  ;; second version only adds an audit, and its date is the audit's.
+  {:id "00000000-0000-4000-8000-000000100701"
+   :created_at "2026-02-01T10:00:00Z"
+   :event_date "2026-02-01T10:00:00Z"
+   :lipas_id 1007
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 3110
+   :city_code "9901"
+   :document {:lipas-id 1007 :event-date "2026-02-01T10:00:00.000Z" :status "active"
+              :name "Testilän uimahalli" :type {:type-code 3110} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :properties {:pool-water-area-m2 312.5}
+              :ptv {:org-id "00000000-0000-4000-8000-000000b00001"
+                    :sync-enabled true :publishing-status "Published"
+                    :last-sync "2026-02-01T10:00:00.000Z"
+                    :service-channel-ids ["00000000-0000-4000-8000-000000c00701"]
+                    :summary {:fi "Uimahalli" :se "Simhall" :en ""}
+                    :description {:fi "Uimahalli keskustassa."}}}}
+  {:id "00000000-0000-4000-8000-000000100702"
+   :created_at "2026-03-01T12:00:01Z"
+   :event_date "2026-03-01T12:00:00Z"
+   :lipas_id 1007
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00007"
+   :type_code 3110
+   :city_code "9901"
+   :document {:lipas-id 1007 :event-date "2026-03-01T12:00:00.000Z" :status "active"
+              :name "Testilän uimahalli" :type {:type-code 3110} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :properties {:pool-water-area-m2 312.5}
+              :ptv {:org-id "00000000-0000-4000-8000-000000b00001"
+                    :sync-enabled true :publishing-status "Published"
+                    :last-sync "2026-02-01T10:00:00.000Z"
+                    :service-channel-ids ["00000000-0000-4000-8000-000000c00701"]
+                    :summary {:fi "Uimahalli" :se "Simhall" :en ""}
+                    :description {:fi "Uimahalli keskustassa."}
+                    :audit {:timestamp "2026-03-01T12:00:00.000Z"
+                            :auditor-id "00000000-0000-4000-8000-000000a00007"
+                            :summary {:status "approved" :feedback ""}
+                            :description {:status "changes-requested" :feedback "Kerro aukioloista."}}}}}
+  ;; 1008: an audit without anything before it.
+  {:id "00000000-0000-4000-8000-000000100801"
+   :created_at "2026-03-02T12:00:01Z"
+   :event_date "2026-03-02T12:00:00Z"
+   :lipas_id 1008
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00007"
+   :type_code 3110
+   :city_code "9902"
+   :document {:lipas-id 1008 :event-date "2026-03-02T12:00:00.000Z" :status "active"
+              :name "Mallilan uimahalli" :type {:type-code 3110} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9902}}
+              :ptv {:summary {:fi "Uimahalli"}
+                    :audit {:timestamp "2026-03-02T12:00:00.000Z"
+                            :auditor-id "someone-who-does-not-exist"
+                            :summary {:status "changes-requested" :feedback nil}}}}}
+
+  ;; 1009: "no-information", which the interface offered for a while.
+  {:id "00000000-0000-4000-8000-000000100901"
+   :created_at "2025-12-30T10:00:00Z"
+   :event_date "2025-12-30T10:00:00Z"
+   :lipas_id 1009
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 201
+   :city_code "9901"
+   :document {:lipas-id 1009 :event-date "2025-12-30T10:00:00.000Z" :status "active"
+              :name "Tuntematon ranta" :type {:type-code 201}
+              :admin "no-information" :owner "no-information"
+              :location {:city {:city-code 9901}}}}
+  {:id "00000000-0000-4000-8000-000000100902"
+   :created_at "2026-01-15T10:00:00Z"
+   :event_date "2026-01-15T10:00:00Z"
+   :lipas_id 1009
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 201
+   :city_code "9901"
+   :document {:lipas-id 1009 :event-date "2026-01-15T10:00:00.000Z" :status "active"
+              :name "Tuntematon ranta" :type {:type-code 201} :admin "unknown" :owner "city"
+              :comment "no-information"
+              :location {:city {:city-code 9901}}}}
+
+  ;; 1010: closed, but a version from a clock that ran ahead came on top.
+  {:id "00000000-0000-4000-8000-000000101001"
+   :created_at "2026-04-01T10:00:02Z"
+   :event_date "2026-04-01T10:00:00Z"
+   :lipas_id 1010
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1520
+   :city_code "9901"
+   :document {:lipas-id 1010 :event-date "2026-04-01T10:00:00.000Z"
+              :status "out-of-service-permanently"
+              :name "Suljettu jääkenttä" :type {:type-code 1520} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :ptv {:publishing-status "Deleted" :last-sync "2026-04-01T10:00:01.000Z"}}}
+  {:id "00000000-0000-4000-8000-000000101002"
+   :created_at "2026-04-01T10:00:01Z"
+   :event_date "2026-04-01T10:00:05Z"
+   :lipas_id 1010
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1520
+   :city_code "9901"
+   :document {:lipas-id 1010 :event-date "2026-04-01T10:00:05.000Z" :status "incorrect-data"
+              :name "Suljettu jääkenttä" :type {:type-code 1520} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :ptv {:publishing-status "Published" :last-sync "2026-01-01T10:00:00.000Z"}}}
+  ;; 1011: looks the same, but two minutes apart, so it was a person's choice.
+  {:id "00000000-0000-4000-8000-000000101101"
+   :created_at "2026-04-02T10:00:00Z"
+   :event_date "2026-04-02T10:00:00Z"
+   :lipas_id 1011
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1520
+   :city_code "9901"
+   :document {:lipas-id 1011 :event-date "2026-04-02T10:00:00.000Z"
+              :status "out-of-service-permanently"
+              :name "Väärä jääkenttä" :type {:type-code 1520} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :ptv {:publishing-status "Deleted"}}}
+  {:id "00000000-0000-4000-8000-000000101102"
+   :created_at "2026-04-02T10:02:00Z"
+   :event_date "2026-04-02T10:02:00Z"
+   :lipas_id 1011
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1520
+   :city_code "9901"
+   :document {:lipas-id 1011 :event-date "2026-04-02T10:02:00.000Z" :status "incorrect-data"
+              :name "Väärä jääkenttä" :type {:type-code 1520} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}
+              :ptv {:publishing-status "Published"}}}
+
+  ;; 1012: closed afterwards as of 2018, which didn't take, since the version
+  ;; from 2020 is newer.
+  {:id "00000000-0000-4000-8000-000000101201"
+   :created_at "2018-11-01T10:00:00Z"
+   :event_date "2015-03-01T10:00:00Z"
+   :lipas_id 1012
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1012 :event-date "2015-03-01T10:00:00.000Z" :status "active"
+              :name "Vanha kenttä" :type {:type-code 1340} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}}}
+  {:id "00000000-0000-4000-8000-000000101202"
+   :created_at "2020-08-12T10:00:00Z"
+   :event_date "2020-08-12T10:00:00Z"
+   :lipas_id 1012
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1012 :event-date "2020-08-12T10:00:00.000Z" :status "incorrect-data"
+              :name "Vanha kenttä 2020" :type {:type-code 1340} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}}}
+  {:id "00000000-0000-4000-8000-000000101203"
+   :created_at "2025-02-01T10:00:00Z"
+   :event_date "2018-12-31T23:59:59.999Z"
+   :lipas_id 1012
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1012 :event-date "2018-12-31T23:59:59.999Z"
+              :status "out-of-service-permanently"
+              :name "Vanha kenttä 2020" :type {:type-code 1340} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}}}}
+
+  ;; 1013: closed in 2019 and edited after that.
+  {:id "00000000-0000-4000-8000-000000101301"
+   :created_at "2019-05-01T10:00:00Z"
+   :event_date "2019-05-01T10:00:00Z"
+   :lipas_id 1013
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1110
+   :city_code "9902"
+   :document {:lipas-id 1013 :event-date "2019-05-01T10:00:00.000Z"
+              :status "out-of-service-permanently"
+              :name "Purettu leikkipaikka" :type {:type-code 1110} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9902}}}}
+  {:id "00000000-0000-4000-8000-000000101302"
+   :created_at "2021-05-01T10:00:00Z"
+   :event_date "2021-05-01T10:00:00Z"
+   :lipas_id 1013
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1110
+   :city_code "9902"
+   :document {:lipas-id 1013 :event-date "2021-05-01T10:00:00.000Z"
+              :status "out-of-service-permanently"
+              :name "Purettu leikkipaikka" :type {:type-code 1110} :admin "city-sports" :owner "city"
+              :comment "purettu"
+              :location {:city {:city-code 9902}}}}
+
+  ;; 1014: a route from before the ids of its parts were UUIDs. One part of the
+  ;; route is missing, and one has no id.
+  {:id "00000000-0000-4000-8000-000000101401"
+   :created_at "2022-05-01T10:00:00Z"
+   :event_date "2022-05-01T10:00:00Z"
+   :lipas_id 1014
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 4402
+   :city_code "9901"
+   :document {:lipas-id 1014 :event-date "2022-05-01T10:00:00.000Z" :status "active"
+              :name "Testilän latu" :type {:type-code 4402} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature" :id "1014-0"
+                                                  :properties {:travel-direction "start-to-end"}
+                                                  :geometry {:type "LineString"
+                                                             :coordinates [[25.0 65.0 100.0] [25.1 65.0 101.25]]}}
+                                                 {:type "Feature" :id "temp1"
+                                                  :geometry {:type "LineString"
+                                                             :coordinates [[25.1 65.0] [25.2 65.0]]}}
+                                                 {:type "Feature"
+                                                  :geometry {:type "LineString"
+                                                             :coordinates [[25.2 65.0] [25.3 65.0]]}}]}}
+              :properties {:route-length-km 3.10 :lit-route-length-km nil}
+              :activities {:outdoor-recreation-routes
+                           {:status "active"
+                            :routes [{:id "00000000-0000-4000-8000-000000f01401"
+                                      :route-name {:fi "Pitkä lenkki" :se nil}
+                                      :fids ["1014-0" "temp1" "gone"]
+                                      :geometries {:type "FeatureCollection"
+                                                   :features [{:type "Feature" :id "1014-0"
+                                                               :geometry {:type "LineString"
+                                                                          :coordinates [[25.0 65.0] [25.1 65.0]]}}]}}]}
+                           :cycling {:routes []}
+                           :fishing nil}}}
+
+  ;; 1015: planned, dated in the future, an area with a hole.
+  {:id "00000000-0000-4000-8000-000000101501"
+   :created_at "2026-06-01T10:00:00Z"
+   :event_date "2099-12-31T23:59:59.999999Z"
+   :lipas_id 1015
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00007"
+   :type_code 101
+   :city_code "9902"
+   :document {:lipas-id 1015 :event-date "2099-12-31T23:59:59.999Z" :status "planned"
+              :name "Tuleva puisto" :type {:type-code 101} :admin "other" :owner "state"
+              :location {:city {:city-code 9902}
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature"
+                                                  :id "00000000-0000-4000-8000-000000f01501"
+                                                  :geometry {:type "Polygon"
+                                                             :coordinates [[[25.0 65.0] [26.0 65.0] [26.0 66.0] [25.0 65.0]]
+                                                                           [[25.5 65.1] [25.6 65.1] [25.6 65.2] [25.5 65.1]]]}}]}}}}
+  ;; 1016: almost nothing in the document.
+  {:id "00000000-0000-4000-8000-000000101601"
+   :created_at "2018-05-21T14:36:03Z"
+   :event_date "1970-01-01T00:00:00Z"
+   :lipas_id 1016
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00001"
+   :type_code 204
+   :city_code ""
+   :document {:lipas-id 1016 :status "active"}}
+  ;; 1017: null wherever something else could be.
+  {:id "00000000-0000-4000-8000-000000101701"
+   :created_at "2018-05-21T14:36:03Z"
+   :event_date "2001-01-01T00:00:00Z"
+   :lipas_id 1017
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00001"
+   :type_code 204
+   :city_code "9902"
+   :document {:lipas-id 1017 :event-date nil :status "out-of-service-temporarily" :name nil
+              :name-localized nil :marketing-name nil :type nil :admin nil :owner nil
+              :construction-year nil :renovation-years nil :comment nil :www nil :email nil
+              :phone-number nil :reservations-link nil :location nil :properties nil
+              :activities nil :fields nil :circumstances nil :ptv nil :owner-org-id nil}}
+  ;; 1018: empty and of the wrong kind.
+  {:id "00000000-0000-4000-8000-000000101801"
+   :created_at "2018-05-21T14:36:03Z"
+   :event_date "2010-03-28T01:30:00Z"
+   :lipas_id 1018
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00006"
+   :type_code 204
+   :city_code "09902"
+   :document {:lipas-id "1018" :event-date "2010-03-28" :status "active" :name " " :name-localized {}
+              :type {:type-code "204"} :admin "" :owner "" :construction-year "1980-luku"
+              :renovation-years [] :comment [] :location {:city {:city-code "9902"}
+                                                          :address {} :postal-code 99020
+                                                          :geometries {}}
+              :properties {:area-m2 "1 200" :surface-material "gravel" :light? "kyllä"
+                           :height-m -1 :stand-capacity-person 12345678901234567890}
+              :activities {} :fields {} :ptv {}}}]
+
+ ["loi"
+  {:id "00000000-0000-4000-8000-000000d00001"
+   :created_at "2023-10-01T10:00:00Z"
+   :event_date "2023-10-01T10:00:00Z"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :status "published"
+   :loi_type "fishing-pier"
+   :document {:id "00000000-0000-4000-8000-000000d00001" :event-date "2023-10-01T10:00:00.000Z"
+              :status "active" :loi-type "fishing-pier" :loi-category "outdoor-recreation-facilities"
+              :name {:fi "Laituri" :se nil}
+              :geometries {:type "FeatureCollection"
+                           :features [{:type "Feature" :geometry {:type "Point" :coordinates [25.1 65.1]}}]}}}
+  {:id "00000000-0000-4000-8000-000000d00001"
+   :created_at "2024-10-01T10:00:00Z"
+   :event_date "2024-10-01T10:00:00Z"
+   :author_id "00000000-0000-4000-8000-000000a00007"
+   :status "published"
+   :loi_type "fishing-pier"
+   :document {:id "00000000-0000-4000-8000-000000d00001" :event-date "2024-10-01T10:00:00.000Z"
+              :status "active" :loi-type "fishing-pier" :loi-category "outdoor-recreation-facilities"
+              :name {:fi "Kalastuslaituri" :se "Fiskebrygga"} :accessible? true
+              :geometries {:type "FeatureCollection"
+                           :features [{:type "Feature" :geometry {:type "Point" :coordinates [25.1 65.1]}}]}}}
+  ;; Closed twice; the year is that of the first.
+  {:id "00000000-0000-4000-8000-000000d00002"
+   :created_at "2024-01-15T10:00:00Z"
+   :event_date "2023-12-31T23:59:59.999Z"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :status "published"
+   :loi_type "campfire-place"
+   :document {:id "00000000-0000-4000-8000-000000d00002" :event-date "2023-12-31T23:59:59.999Z"
+              :status "out-of-service-permanently" :loi-type "campfire-place"}}
+  {:id "00000000-0000-4000-8000-000000d00002"
+   :created_at "2025-01-15T10:00:00Z"
+   :event_date "2025-01-15T10:00:00Z"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :status "published"
+   :loi_type "campfire-place"
+   :document {:id "00000000-0000-4000-8000-000000d00002" :event-date "2025-01-15T10:00:00.000Z"
+              :status "out-of-service-permanently" :loi-type "campfire-place" :name {:fi "Tulipaikka"}}}]
+
+ ["org_legacy"
+  {:id "00000000-0000-4000-8000-000000b00001" :name "Testilä"
+   :data {:primary-contact {:email "testila@example.fi"}} :ptv_data {:city-codes [9901] :owners ["city"]}}
+  {:id "00000000-0000-4000-8000-000000b00002" :name "testilä " :data nil :ptv_data nil}]
+
+ ["org"
+  {:id "00000000-0000-4000-8000-000000b00101"
+   :org_id "00000000-0000-4000-8000-000000b00001"
+   :event_date "2026-06-10T10:00:00Z"
+   :created_at "2026-06-10T10:00:00Z"
+   :author_id nil
+   :status "active"
+   :document {:name "Testilä" :type "city" :primary-contact {:email "testila@example.fi"}
+              :ptv-data {:org-id "00000000-0000-4000-8000-000000c00001" :city-codes [9901]}
+              :role-templates {} :ownership {:city-codes [9901] :owners ["city"]} :members []}}
+  {:id "00000000-0000-4000-8000-000000b00102"
+   :org_id "00000000-0000-4000-8000-000000b00001"
+   :event_date "2026-07-10T10:00:00Z"
+   :created_at "2026-07-10T10:00:00Z"
+   :author_id "00000000-0000-4000-8000-000000a00007"
+   :status "active"
+   :document {:name "Testilän kaupunki" :type "city" :primary-contact nil
+              :ptv-data nil
+              :role-templates {:editor {:name "Muokkaaja" :roles [{:role "city-manager" :city-code [9901]}]}}
+              :ownership {:city-codes [9901] :owners ["city"]}
+              :members [{:user-id "00000000-0000-4000-8000-000000a00002" :roles ["admin" "editor"]}
+                        {:user-id "00000000-0000-4000-8000-000000a00005" :roles []}]}}
+  {:id "00000000-0000-4000-8000-000000b00201"
+   :org_id "00000000-0000-4000-8000-000000b00002"
+   :event_date "2026-07-11T10:00:00Z"
+   :created_at "2026-07-11T10:00:00Z"
+   :author_id "00000000-0000-4000-8000-000000a00007"
+   :status "archived"
+   :document {:name "Mallilan seura" :type "association"}}]
+
+ ["org_takeover_request"
+  {:id "00000000-0000-4000-8000-000000b10001"
+   :org_id "00000000-0000-4000-8000-000000b00001"
+   :status "approved"
+   :ownership_rule {:city-codes [9901] :owners ["city"]}
+   :lipas_ids [1001 1004]
+   :requested_by "00000000-0000-4000-8000-000000a00002"
+   :requested_at "2026-07-12T10:00:00Z"
+   :decided_by "00000000-0000-4000-8000-000000a00007"
+   :decided_at "2026-07-13T10:00:00Z"}
+  {:id "00000000-0000-4000-8000-000000b10002"
+   :org_id "00000000-0000-4000-8000-000000b00001"
+   :status "approved"
+   :ownership_rule nil
+   :lipas_ids []
+   :requested_by "00000000-0000-4000-8000-000000a00002"
+   :requested_at "2026-07-14T10:00:00Z"
+   :decided_by "00000000-0000-4000-8000-000000a00007"
+   :decided_at "2026-07-14T11:00:00Z"}
+  {:id "00000000-0000-4000-8000-000000b10003"
+   :org_id "00000000-0000-4000-8000-000000b00002"
+   :status "requested"
+   :requested_at "2026-07-15T10:00:00Z"}]
+
+ ["versioned_data"
+  {:id "00000000-0000-4000-8000-000000e00001"
+   :event_date "2025-04-01T10:00:00Z"
+   :status "active"
+   :type "help"
+   :body [{:slug "alku" :title {:fi "Alku" :se "" :en "Start"}
+           :pages [{:slug "new-page-1" :title {:fi "Ohje"}
+                    :blocks [{:type "text" :block-id "b1" :content {:fi "**Tekstiä**" :se nil}}]}]}]}
+  {:id "00000000-0000-4000-8000-000000e00002"
+   :event_date "2026-07-24T10:00:00Z"
+   :status "active"
+   :type "help-v2-fi"
+   :body [{:id "00000000-0000-4000-8000-000000e10001" :slug "alku" :title "Alku" :aliases [] :pages []}]}
+  {:id "00000000-0000-4000-8000-000000e00003"
+   :event_date "2026-07-25T10:00:00Z"
+   :status "draft"
+   :type "help-v2-fi"
+   :body []}]
+
+ ["reminder"
+  {:id "00000000-0000-4000-8000-000000e20001"
+   :created_at "2025-05-01T10:00:00Z"
+   :event_date "2026-05-01T10:00:00Z"
+   :account_id "00000000-0000-4000-8000-000000a00002"
+   :body {:message "Tarkista kenttä"}
+   :status "processed"}
+  {:id "00000000-0000-4000-8000-000000e20002"
+   :created_at "2026-05-01T10:00:00Z"
+   :event_date "2098-05-01T10:00:00Z"
+   :account_id "00000000-0000-4000-8000-000000a00002"
+   :body {:message ""}
+   :status "pending"}
+  {:id "00000000-0000-4000-8000-000000e20003"
+   :created_at "2026-05-02T10:00:00Z"
+   :event_date "2098-05-02T10:00:00Z"
+   :account_id "00000000-0000-4000-8000-000000a00006"
+   :body {}
+   :status "pending"}]
+
+ ["subsidy"
+  {:id 1 :year 2025
+   :data {:issuer "AVI" :year 2025 :city-code 9901 :amount 15000.00 :target "Kenttä"}}
+  {:id 2 :year 2025
+   :data {:issuer "OKM" :year 2025 :city-code 9902 :amount 700000 :target "AVI"}}
+  {:id 3 :year 2026
+   :data {:issuer "LVV" :year 2026 :city-code 9902 :amount 0}}
+  {:id 4 :year 1999 :data nil}]
+
+ ["jobs"
+  {:id 1 :type "email" :status "completed" :priority 90 :attempts 1 :max_attempts 3
+   :payload {:to "maija@example.fi" :subject "Hei"}
+   :run_at "2026-07-20T10:00:00Z" :started_at "2026-07-20T10:00:01Z"
+   :completed_at "2026-07-20T10:00:02Z" :created_at "2026-07-20T10:00:00Z"
+   :updated_at "2026-07-20T10:00:02Z" :created_by "robot" :dedup_key "k1"}
+  {:id 2 :type "elevation" :status "pending" :priority 70 :attempts 2 :max_attempts 3
+   :payload {:lipas-id 1014}
+   :run_at "2026-07-21T10:00:00Z" :started_at "2026-07-21T09:00:00Z"
+   :created_at "2026-07-21T09:00:00Z" :updated_at "2026-07-21T09:00:03Z"
+   :error_message "timeout" :last_error "timeout" :last_error_at "2026-07-21T09:00:03Z"
+   :created_by "robot" :dedup_key "1014"}
+  {:id 3 :type "elevation" :status "processing" :priority 70 :attempts 1 :max_attempts 3
+   :payload {}
+   :run_at "2026-07-21T11:00:00Z"
+   :created_at "2026-07-21T11:00:00Z" :updated_at "2026-07-21T11:00:03Z"
+   :error_message "timeout" :last_error "timeout"}]
+
+ ["dead_letter_jobs"
+  {:id 1 :original_job {:id 99 :type "webhook"} :error_message "HTTP 500"
+   :died_at "2026-07-01T10:00:00Z" :acknowledged true
+   :acknowledged_by "paakayttaja@example.fi" :acknowledged_at "2026-07-02T10:00:00Z"}
+  {:id 2 :original_job {:id 100 :type "webhook"} :error_message "HTTP 500"
+   :died_at "2026-07-01T10:00:00Z" :acknowledged true
+   :acknowledged_by "paakayttaja@example.fi" :acknowledged_at "2026-07-02T10:00:00Z"}
+  {:id 3 :original_job {} :error_message "" :died_at "2026-07-03T10:00:00Z" :acknowledged nil}]
+
+ ["ptv_service"
+  ;; The second version only adds an audit.
+  {:id "00000000-0000-4000-8000-000000c00101"
+   :created_at "2026-07-15T10:00:00Z"
+   :event_date "2026-07-15T10:00:00Z"
+   :org_id "00000000-0000-4000-8000-000000b00001"
+   :source_id "lipas-9901-1100"
+   :service_id "00000000-0000-4000-8000-000000c00010"
+   :status "active"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :document {:summary {:fi "Kentät"} :description {:fi "Kaupungin kentät."}}}
+  {:id "00000000-0000-4000-8000-000000c00102"
+   :created_at "2026-07-16T10:00:01Z"
+   :event_date "2026-07-16T10:00:00Z"
+   :org_id "00000000-0000-4000-8000-000000b00001"
+   :source_id "lipas-9901-1100"
+   :service_id "00000000-0000-4000-8000-000000c00010"
+   :status "active"
+   :author_id "00000000-0000-4000-8000-000000a00007"
+   :document {:summary {:fi "Kentät"} :description {:fi "Kaupungin kentät."}
+              :audit {:timestamp "2026-07-16T10:00:00.000Z"
+                      :auditor-id "00000000-0000-4000-8000-000000a00007"
+                      :summary {:status "approved"}}}}
+  {:id "00000000-0000-4000-8000-000000c00201"
+   :created_at "2026-07-17T10:00:00Z"
+   :event_date "2026-07-17T10:00:00Z"
+   :org_id "00000000-0000-4000-8000-000000b00002"
+   :source_id "lipas-9902-3100"
+   :service_id nil
+   :status "active"
+   :author_id nil
+   :document {}}
+  {:id "00000000-0000-4000-8000-000000c00202"
+   :created_at "2026-07-18T10:00:00Z"
+   :event_date "2026-07-18T10:00:00Z"
+   :org_id "00000000-0000-4000-8000-000000b00002"
+   :source_id "lipas-9902-3100"
+   :service_id nil
+   :status "archived"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :document {:summary nil :languages ["fi" "se"]}}]
+
+ ["wfs.master"
+  {:id "00000000-0000-4000-8000-000000e30001" :lipas_id 1001 :type_code 1340 :geom_type "Point"
+   :doc {:id 1001 :nimi_fi "Testilän kenttä"} :the_geom "SRID=3067;POINT(410000.123456 7220000.5)"
+   :status "active"}
+  {:id "00000000-0000-4000-8000-000000e30002" :lipas_id 1001 :type_code 1340 :geom_type "Point"
+   :doc {} :the_geom "SRID=3067;POINT(410000 7220000)" :status "active"}
+  {:id "00000000-0000-4000-8000-000000e30003" :lipas_id 1014 :type_code 4402 :geom_type "LineString"
+   :doc {} :the_geom "SRID=3067;LINESTRING(410000 7220000,411000 7220000)" :status nil}]
+
+ ["wfs.gt_pk_metadata"
+  {:table_schema "wfs" :table_name "lipas_1340_kentta" :pk_column "id" :pk_column_idx 1
+   :pk_policy "assigned" :pk_sequence "none"}
+  {:table_schema "wfs" :table_name "lipas_4402_latu" :pk_column "id" :pk_column_idx 1
+   :pk_policy "assigned" :pk_sequence "none"}
+  {:table_schema "wfs" :table_name "lipas_101_puisto" :pk_column "id"}]]

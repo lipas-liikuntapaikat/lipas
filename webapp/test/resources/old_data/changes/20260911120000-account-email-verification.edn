@@ -1,0 +1,25 @@
+{:why
+ "Accounts from before address verification are marked as such."
+
+ :changes
+ [{:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00001"},
+   :values {"email_verified_via" [:absent "legacy"]}}
+  {:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00002"},
+   :values {"email_verified_via" [:absent "legacy"]}}
+  {:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00003"},
+   :values {"email_verified_via" [:absent "legacy"]}}
+  {:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00004"},
+   :values {"email_verified_via" [:absent "legacy"]}}
+  {:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00005"},
+   :values {"email_verified_via" [:absent "legacy"]}}
+  {:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00006"},
+   :values {"email_verified_via" [:absent "legacy"]}}
+  {:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00007"},
+   :values {"email_verified_via" [:absent "legacy"]}}]}

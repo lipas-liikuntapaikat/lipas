@@ -320,6 +320,10 @@
                                  (shell "clojure -M:migrate reset")
                                  (println "Database reset cancelled."))))}
 
+         record-migration-changes {:doc "Run the migrations on the made-up old database and record what they change in test/resources/old_data/changes/"
+                                   :task (shell {:extra-env {"RECORD_MIGRATION_CHANGES" "true"}}
+                                                "clojure -M:dev:test --focus lipas.migrations.old-data-test")}
+
          db-create {:doc "Create a new migration file with given name"
                     :task (let [migration-name (first *command-line-args*)]
                             (if migration-name

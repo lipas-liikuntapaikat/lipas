@@ -1,0 +1,21 @@
+{:why
+ "A version from a clock that ran ahead hid the closing of a site in PTV. A new version puts the closing back."
+
+ :changes
+ [{:added "sports_site",
+   :row {"id" "<new id 1>", "lipas_id" 1010},
+   :compared-to {"id" "00000000-0000-4000-8000-000000101002", "lipas_id" 1010},
+   :values
+   {"author_id" ["00000000-0000-4000-8000-000000a00002" "00000000-0000-4000-8000-000000a00001"],
+    "created_at" ["2026-04-01T10:00:01+00:00" "<time of migration>"],
+    "document.event-date" ["2026-04-01T10:00:05.000Z" "2026-04-01T10:00:05.001Z"],
+    "document.ptv.last-sync" ["2026-01-01T10:00:00.000Z" "2026-04-01T10:00:01.000Z"],
+    "document.ptv.publishing-status" ["Published" "Deleted"],
+    "document.status" ["incorrect-data" "out-of-service-permanently"],
+    "event_date" ["2026-04-01T10:00:05+00:00" "2026-04-01T10:00:05.001+00:00"]}}
+  {:view "sports_site_by_year",
+   :gone [{"id" "00000000-0000-4000-8000-000000101002", "lipas_id" 1010}],
+   :new [{"id" "<new id 1>", "lipas_id" 1010}]}
+  {:view "sports_site_current",
+   :gone [{"id" "00000000-0000-4000-8000-000000101002", "lipas_id" 1010}],
+   :new [{"id" "<new id 1>", "lipas_id" 1010}]}]}
