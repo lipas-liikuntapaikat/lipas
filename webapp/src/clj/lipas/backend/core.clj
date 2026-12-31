@@ -1306,28 +1306,31 @@
          data (enrich sports-site ctx)]
      (search/index! client idx-name :lipas-id data sync?))))
 
-(defn index-legacy-sports-place!
-  "Indexes sports-site to legacy Elasticsearch index with legacy data transformation.
-  This is used by the legacy API to find sports places."
-  ([search sports-site]
-   (index-legacy-sports-place! search sports-site false))
-  ([{:keys [indices client]} sports-site sync?]
-   (let [legacy-data (-> sports-site
-                         compute-renovation-years
-                         (dissoc :renovations)
-                         legacy-transform/->old-lipas-sports-site*
-                         (assoc :id (:lipas-id sports-site))
-                         (legacy-sports-place/format-sports-place
-                           :all
-                           legacy-locations/format-location))
+(def ^:private legacy-index-statuses
+  "The V1 API carries only the sites that are open, or closed for a while."
+  #{"active" "out-of-service-temporarily"})
 
-         idx-name (get-in indices [:legacy-sports-site :search])]
-     ;; Use :sportsPlaceId as the id-fn since the data is in legacy camelCase format
-     (search/index! client idx-name :sportsPlaceId legacy-data sync?))))
+(defn in-legacy-index?
+  "True if the V1 API carries the site, by its status."
+  [sports-site]
+  (contains? legacy-index-statuses (:status sports-site)))
+
+(defn ->legacy-sports-place
+  "The site's document in the V1 API's index. A save and the nightly rebuild
+  (`lipas.search-indexer`) must both build it here: V1's readers would
+  otherwise get a site one way after a save and another the next morning."
+  [sports-site]
+  (-> sports-site
+      compute-renovation-years
+      legacy-transform/->old-lipas-sports-site
+      (assoc :id (:lipas-id sports-site))
+      (legacy-sports-place/format-sports-place
+        :all
+        legacy-locations/format-location)))
 
 (defn delete-from-legacy-index!
   "Deletes a sports-site from the legacy Elasticsearch index.
-   Used when a site becomes inactive (out-of-service-permanently or incorrect-data)."
+   Used when the V1 API doesn't carry the site's status, or its document can't be built."
   [{:keys [indices client]} lipas-id]
   (let [idx-name (get-in indices [:legacy-sports-site :search])]
     (try
@@ -1336,15 +1339,26 @@
         ;; Log but don't fail - document might not exist
         (log/debug "Could not delete from legacy index" {:lipas-id lipas-id :error (.getMessage e)})))))
 
-(def ^:private legacy-index-statuses
-  "Status values that should be in the legacy index.
-   Matches the filter used in search_indexer.clj for full re-indexing."
-  #{"active" "out-of-service-temporarily"})
+(defn index-legacy-sports-place!
+  "Indexes sports-site to the legacy Elasticsearch index, which the V1 API
+  reads. See `->legacy-sports-place`.
 
-(defn- should-be-in-legacy-index?
-  "Returns true if the sports site should be in the legacy index based on its status."
-  [sports-site]
-  (contains? legacy-index-statuses (:status sports-site)))
+  A site whose document can't be built is logged and taken out of the index,
+  as the nightly rebuild leaves it out. It doesn't fail the save, which has
+  already stored the site."
+  ([search sports-site]
+   (index-legacy-sports-place! search sports-site false))
+  ([{:keys [indices client] :as search} sports-site sync?]
+   (let [idx-name (get-in indices [:legacy-sports-site :search])
+         legacy-data (try
+                       (->legacy-sports-place sports-site)
+                       (catch Exception e
+                         (log/error e "Left out of the V1 API: lipas-id" (:lipas-id sports-site))
+                         nil))]
+     (if legacy-data
+       ;; Use :sportsPlaceId as the id-fn since the data is in legacy camelCase format
+       (search/index! client idx-name :sportsPlaceId legacy-data sync?)
+       (delete-from-legacy-index! search (:lipas-id sports-site))))))
 
 (defn search
   [{:keys [indices client]} params]
@@ -1867,7 +1881,7 @@
      ;; Phase 3: ES indexing after transaction has committed.
      (when-not draft?
        (index! search resp :sync (index-context db))
-       (if (should-be-in-legacy-index? resp)
+       (if (in-legacy-index? resp)
          (index-legacy-sports-place! search resp :sync)
          (delete-from-legacy-index! search (:lipas-id resp))))
 

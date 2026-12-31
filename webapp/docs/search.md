@@ -295,6 +295,10 @@ its alias's name).
 3. **Swap alias**: Atomically point alias to new index
 4. **Delete stale indexes**: Clean up previous and orphaned failed-run indexes
 
+A site or LOI whose document can't be built is logged and left out. The V1 index
+has a limit: if more than 10 sites can't be built, the reindex fails before the
+swap and the old index stays.
+
 ### Bulk Indexing
 
 ```clojure
