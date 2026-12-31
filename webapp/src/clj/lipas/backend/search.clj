@@ -567,7 +567,8 @@
   them) in one request and waits for the answer. Returns the set of ids that
   Elasticsearch refused, after logging why: it judges documents one by one (an
   invalid geo_shape, say) and still answers 200. Throws if the whole request
-  fails."
+  fails, or if a document was turned away for a reason that isn't the
+  document's: Elasticsearch is too busy, or something is wrong with it."
   [client operations]
   (if (empty? operations)
     #{}
@@ -579,7 +580,11 @@
           ids (keep #(some-> (or (:index %) (:delete %)) :_id) operations)]
       (into #{}
             (keep (fn [[id item]]
-                    (let [{:keys [_index error]} (second (first item))]
+                    (let [{:keys [_index error status]} (second (first item))]
+                      (when (and error (or (= 429 status) (<= 500 status)))
+                        (throw (ex-info (str "Elasticsearch couldn't take document " id ": "
+                                             (:type error) " " (:reason error))
+                                        {:id id :item-status status})))
                       (when error
                         (log/error "Elasticsearch rejected document" id "in" _index "-"
                                    (:type error) (:reason error) (:reason (:caused_by error)))

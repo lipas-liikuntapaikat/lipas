@@ -189,6 +189,7 @@
   (let [user (tu/gen-admin-user :db-component (test-db))
         good ((makers 2510) nil)
         lipas-id (save! user good)
+        ;; a rebuild fails if it can't index a single site
         _ (save! user good)
         broken (assoc good :lipas-id lipas-id :name "New name"
                       :rinks [{:name "A" :length-m "sixty" :width-m "30"}])]

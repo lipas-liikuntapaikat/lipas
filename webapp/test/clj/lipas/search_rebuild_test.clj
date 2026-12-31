@@ -6,6 +6,8 @@
             [clojure.test :refer [deftest is testing use-fixtures]]
             [lipas.backend.core :as core]
             [lipas.backend.db.db :as db]
+            [lipas.backend.org :as org]
+            [lipas.backend.org-takeover :as org-takeover]
             [lipas.backend.search :as search]
             [lipas.search-indexer :as sut]
             [lipas.test-utils :as tu]
@@ -179,67 +181,132 @@
     (testing (str "saved " moment " the switch")
       (let [user (tu/gen-admin-user :db-component (test-db))
             [closes created] (repeatedly uuid)
-            save! #(core/upsert-loi! (test-db) (test-search) user %)]
-        (save! (->loi closes "active"))
+            save! #(core/upsert-loi! (test-db) (test-search) user %)
+            ;; closed as of the same moment, as a closure in the past may be
+            {:keys [event-date] :as open} (->loi closes "active")]
+        (save! open)
         (rebuild-with! "lois" moment
                        (fn []
                          (save! (->loi created "active"))
-                         (save! (->loi closes "out-of-service-permanently"))))
+                         (save! (assoc (->loi closes "out-of-service-permanently")
+                                       :event-date event-date))))
         (is (= {created "active" closes "out-of-service-permanently"}
                (select-keys (found "lois") [created closes])))
         (is (= (in-database "lois") (found "lois")))))))
 
+;; Saving a LOI, taking over sites and syncing to PTV index inside their
+;; transaction: what they save is in the index before the database shows it.
+
+(defn- save-uncommitted!
+  "Calls `save!` with a transaction, in another thread, and returns when it has
+  ended. The transaction is committed `ms` after the promise `commit` is
+  delivered. Returns the future."
+  [commit ms save!]
+  (let [saved (promise)
+        saving (future
+                 (java-jdbc/with-db-transaction [tx (test-db)]
+                   (save! tx)
+                   (deliver saved true)
+                   (deref commit 20000 nil)
+                   (Thread/sleep ms)))]
+    (is (true? (deref saved 20000 nil)))
+    saving))
+
+(defn- take-over!
+  "Saves a new version of the site as a takeover does, in transaction `tx`."
+  [tx user lipas-id name]
+  (org-takeover/append-revisions! tx (test-db) (test-search) user
+                                  [(assoc (core/get-sports-site (test-db) lipas-id) :name name)]))
+
 (deftest a-save-that-is-indexed-before-it-is-committed-test
-  ;; Saving a LOI, taking over sites and syncing to PTV index inside their
-  ;; transaction. One that is under way at the switch has written to the old
-  ;; index, and the database doesn't show it yet.
   (let [user (tu/gen-admin-user :db-component (test-db))
-        id (uuid)
-        [indexed switched] (repeatedly promise)
+        loi-id (uuid)
+        lipas-id (create! user "a site")]
+    (doseq [[mode save!] {"lois" (fn [tx]
+                                   (db/upsert-loi! tx user (->loi loi-id "active"))
+                                   (core/index-loi! (test-search) (->loi loi-id "active") :sync))
+                          "search" #(take-over! % user lipas-id "taken over")}]
+      (testing (str mode ", under way at the switch")
+        (let [switched (promise)
+              saving (atom nil)
+              switch! search/swap-alias!]
+          (with-redefs [search/swap-alias!
+                        (fn [& args]
+                          (reset! saving (save-uncommitted! switched 1000 save!))
+                          (let [res (apply switch! args)]
+                            (deliver switched true)
+                            res))]
+            (rebuild! mode))
+          @@saving
+          (is (= (in-database mode) (found mode))))))
+    (is (= {loi-id "active"} (found "lois")))
+    (is (= {lipas-id ["taken over" "active"]} (found "search")))))
+
+(defn- rebuild-over-a-newer-save!
+  "Rebuilds so that the rebuild writes the site's second version over its
+  third: the second is under way at the switch, so it is the last thing the
+  rebuild catches up with, and `save-third!` is called when the rebuild has
+  read it. Returns when the second has been committed."
+  [mode user lipas-id save-third!]
+  (let [switched (promise)
         saving (atom nil)
-        switch! search/swap-alias!]
-    (with-redefs [search/swap-alias!
-                  (fn [& args]
-                    (reset! saving
-                            (future
-                              (java-jdbc/with-db-transaction [tx (test-db)]
-                                (db/upsert-loi! tx user (->loi id "active"))
-                                (core/index-loi! (test-search) (->loi id "active") :sync)
-                                (deliver indexed true)
-                                (deref switched 20000 nil)
-                                (Thread/sleep 1000))))
-                    (is (true? (deref indexed 20000 nil)))
-                    (let [res (apply switch! args)]
-                      (deliver switched true)
-                      res))]
-      (rebuild! "lois"))
-    @@saving
-    (is (= {id "active"} (in-database "lois") (found "lois")))))
+        switch! search/swap-alias!
+        builder (builders mode)
+        build @builder
+        rebuilding (Thread/currentThread)
+        save-third! (once save-third!)]
+    (with-redefs-fn
+      {#'search/swap-alias! (fn [& args]
+                              (reset! saving (save-uncommitted!
+                                               switched 1000 #(take-over! % user lipas-id "second")))
+                              (let [res (apply switch! args)]
+                                (deliver switched true)
+                                res))
+       builder (fn [& args]
+                 (when (and (= rebuilding (Thread/currentThread))
+                            (= "second" (:name (first args))))
+                   (save-third!))
+                 (apply build args))}
+      #(rebuild! mode))
+    @@saving))
 
 (deftest a-save-while-the-rebuild-catches-up-test
-  (testing "the rebuild has read the site, and writes it over a newer save"
-    (doseq [mode ["search" "legacy"]]
+  (doseq [mode ["search" "legacy"]]
+    (testing mode
       (let [user (tu/gen-admin-user :db-component (test-db))
-            lipas-id (create! user "first")
-            switched? (atom false)
-            switch! search/swap-alias!
-            builder (builders mode)
-            build @builder
-            save-again (once #(edit! user lipas-id {:name "third"}))]
-        (with-redefs-fn
-          {#'search/swap-alias! (fn [& args]
-                                  (edit! user lipas-id {:name "second"})
-                                  (let [res (apply switch! args)]
-                                    (reset! switched? true)
-                                    res))
-           builder (fn [& args]
-                     (let [doc (apply build args)]
-                       (when (and @switched? (= "second" (:name (first args))))
-                         (save-again))
-                       doc))}
-          #(rebuild! mode))
+            lipas-id (create! user "first")]
+        (rebuild-over-a-newer-save! mode user lipas-id #(edit! user lipas-id {:name "third"}))
         (is (= "third" (:name (core/get-sports-site (test-db) lipas-id))))
         (is (= (in-database mode) (found mode)))))))
+
+(deftest an-uncommitted-save-while-the-rebuild-catches-up-test
+  (testing "the third version is in the index, but not committed yet"
+    (let [user (tu/gen-admin-user :db-component (test-db))
+          lipas-id (create! user "first")
+          saving (atom nil)]
+      (rebuild-over-a-newer-save!
+        "search" user lipas-id
+        #(reset! saving (save-uncommitted! (doto (promise) (deliver true)) 1000
+                                           (fn [tx] (take-over! tx user lipas-id "third")))))
+      @@saving
+      (is (= {lipas-id ["third" "active"]} (in-database "search") (found "search"))))))
+
+(deftest a-save-that-does-not-end-test
+  (testing "the run fails and says why, but everyone else's saves are found"
+    (let [user (tu/gen-admin-user :db-component (test-db))
+          [slow other] (mapv #(create! user %) ["slow" "other"])
+          commit (promise)
+          saving (atom nil)]
+      (with-redefs [sut/writers-timeout-ms 500]
+        (is (thrown-with-msg? Exception #"hasn't ended"
+                              (rebuild-with! "search" :before
+                                             (fn []
+                                               (edit! user other {:name "edited"})
+                                               (reset! saving (save-uncommitted!
+                                                                commit 0 #(take-over! % user slow "taken over"))))))))
+      (is (= ["edited" "active"] (get (found "search") other)))
+      (deliver commit true)
+      @@saving)))
 
 (deftest a-site-removed-from-the-database-meanwhile-test
   (let [user (tu/gen-admin-user :db-component (test-db))
@@ -292,6 +359,68 @@
         (testing mode
           (keeps-the-old-index mode #"Too many"))))))
 
+(deftest many-batches-test
+  (let [user (tu/gen-admin-user :db-component (test-db))]
+    (with-redefs [sut/batch-size 3]
+      (store! user (map tu/make-point-site (range 8300001 8300021)))
+      (rebuild! "search")
+      (testing "every batch is indexed"
+        (is (= (set (range 8300001 8300021)) (set (keys (found "search"))))))
+      (testing "what is left out adds up"
+        (store! user (map rejected-site (range 8300101 8300112)))
+        (keeps-the-old-index "search" #"Too many")))))
+
+(deftest most-of-the-database-is-gone-test
+  (testing "reading the wrong database, or one that is being restored, refuses
+           nothing: there is just little to index"
+    (let [user (tu/gen-admin-user :db-component (test-db))]
+      (store! user (map tu/make-point-site (range 8400001 8400011)))
+      (db/upsert-loi! (test-db) user (->loi (uuid) "active"))
+      (dorun (pmap rebuild! (keys aliases)))
+
+      (java-jdbc/delete! (test-db) :sports_site ["lipas_id > 8400005"])
+      (testing "half is left: fine"
+        (is (= 5 (do (rebuild! "search") (count (found "search"))))))
+
+      (testing "less than half is left"
+        (java-jdbc/delete! (test-db) :sports_site ["lipas_id > 8400002"])
+        (keeps-the-old-index "search" #"would hold 2 documents"))
+
+      (testing "nothing is left"
+        (java-jdbc/delete! (test-db) :sports_site ["true"])
+        (java-jdbc/delete! (test-db) :loi ["true"])
+        (doseq [mode (keys aliases)]
+          (testing mode
+            (keeps-the-old-index mode #"would hold 0 documents")))))))
+
+(deftest elasticsearch-is-too-busy-test
+  (testing "that is no fault of the documents, so they aren't left out"
+    (let [user (tu/gen-admin-user :db-component (test-db))
+          request es/request]
+      (store! user (map tu/make-point-site [8500001 8500002]))
+      (rebuild! "search")
+      (doseq [status [429 503]]
+        (with-redefs [es/request (fn [client {:keys [url] :as req}]
+                                   (cond-> (request client req)
+                                     (= "/_bulk" url)
+                                     (update-in [:body :items 0 :index] assoc
+                                                :status status :error {:type "made-up"})))]
+          (keeps-the-old-index "search" #"couldn't take document 8500001"))))))
+
+(deftest bulk-test
+  (testing "says which documents were refused, also among deletions"
+    (let [idx (first (live "search"))
+          add (fn [id doc] [{:index {:_index idx :_id id}} doc])
+          delete (fn [id] {:delete {:_index idx :_id id}})]
+      (is (= #{2 5}
+             (search/bulk! (client) (concat [(delete 1)]
+                                            (add 2 {:not-in-the-mapping 1})
+                                            (add 3 {:lipas-id 3})
+                                            [(delete 4)]
+                                            (add 5 {:not-in-the-mapping 1})
+                                            [(delete 6)]))))
+      (is (= #{} (search/bulk! (client) []))))))
+
 (deftest nothing-could-be-indexed-test
   (testing "a few of a few is too many as well"
     (let [user (tu/gen-admin-user :db-component (test-db))
@@ -333,6 +462,33 @@
         (is (thrown-with-msg? Exception #"holds" (rebuild! "search"))))
       (is (= old (live "search") (indices "search"))))))
 
+(deftest a-site-that-can-be-indexed-again-test
+  (let [user (tu/gen-admin-user :db-component (test-db))]
+    (store! user [(tu/make-point-site 8250001) (rejected-site 8250002)])
+    (is (= [] (:skipped (rebuild-with! "search" :before
+                                       #(store! user [(tu/make-point-site 8250002)])))))
+    (is (= #{8250001 8250002} (set (keys (found "search")))))))
+
+(deftest the-same-document-as-after-a-save-test
+  (testing "with the owner's name, and the geometries of the routes"
+    (let [user (tu/gen-admin-user :db-component (test-db))
+          org (org/create-org (test-db) {:name "Made-up owner" :data {} :ptv-data {}})
+          fid (uuid)
+          site (-> (tu/make-route-site nil :type-code 4405)
+                   (dissoc :lipas-id)
+                   (assoc-in [:location :geometries :features 0 :id] fid)
+                   (assoc :owner-org-id (str (:id org))
+                          :activities {:outdoor-recreation-routes
+                                       {:routes [{:id (uuid) :fids [fid]}]}}))
+          lipas-id (:lipas-id (save! user site))
+          stored #(-> (search/fetch-document (client) (aliases "search") lipas-id) :body :_source)
+          saved (stored)]
+      (rebuild! "search")
+      ;; a save leaves the geometries out of the routes
+      (is (= (dissoc saved :activities) (dissoc (stored) :activities)))
+      (is (= "Made-up owner" (-> (stored) :search-meta :owner-org-name)))
+      (is (seq (-> (stored) :activities :outdoor-recreation-routes :routes first :geometries :features))))))
+
 (deftest a-site-that-can-not-be-indexed-any-more-test
   (testing "a version saved during the rebuild that can't be indexed isn't
            replaced by the version before it"
@@ -369,11 +525,13 @@
     (let [user (tu/gen-admin-user :db-component (test-db))
           lipas-id (create! user "a site")
           switch! search/swap-alias!]
-      (with-redefs [search/swap-alias! (fn [& args]
-                                         (apply switch! args)
-                                         (throw (java.net.SocketTimeoutException. "made up")))]
-        (is (thrown? java.net.SocketTimeoutException (rebuild! "search"))))
-      (is (= {lipas-id ["a site" "active"]} (found "search")))
+      (doseq [failure [(java.net.SocketTimeoutException. "made up")
+                       (ex-info "made up" {:status 503})]]
+        (with-redefs [search/swap-alias! (fn [& args]
+                                           (apply switch! args)
+                                           (throw failure))]
+          (is (thrown-with-msg? Exception #"made up" (rebuild! "search"))))
+        (is (= {lipas-id ["a site" "active"]} (found "search"))))
       (testing "and the next rebuild deletes what is left over"
         (let [{:keys [idx-name]} (rebuild! "search")]
           (is (= #{idx-name} (live "search") (indices "search"))))))))

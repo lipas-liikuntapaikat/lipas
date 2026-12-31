@@ -299,9 +299,9 @@ its alias's name).
    people have saved meanwhile.
 3. **Check it**: it must hold as many documents as were put in it
 4. **Swap the alias**: atomically point it to the new index
-5. **Compare once more**, after waiting for the transactions that had written to
-   the table before the swap. Some saves index before they commit (LOIs,
-   takeovers, syncs to PTV).
+5. **Compare again**, at once, and once more after waiting for the transactions
+   that had written to the table before the swap. Some saves index before they
+   commit (LOIs, takeovers, syncs to PTV).
 6. **Delete stale indexes**: the previous one, and leftovers of killed runs
 
 Saves know nothing of this. They write through the alias, to whichever index is
@@ -309,9 +309,13 @@ live. A save is either in the database by step 5, or writes to the new index
 itself.
 
 A site or LOI that can't be built, or that Elasticsearch refuses, is logged and
-left out. **More than 10 left out, or none indexed at all, fails the rebuild**
-before the swap: the old index stays, the new one is deleted and the command
-exits with 1. So does any other failure before the swap.
+left out. **The rebuild fails if more than 10 are left out, if all are, or if the
+new index would hold less than half of what the live one does.** Then the old
+index stays, the new one is deleted and the command exits with 1. So does any
+other failure before the swap.
+
+A failure after the swap also exits with 1, but the new index is live and may miss
+what was saved during the rebuild. The log says so. Reindex again.
 
 One rebuild of each kind runs at a time (an advisory lock in the database). A
 second one fails at once.

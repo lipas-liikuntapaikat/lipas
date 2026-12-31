@@ -215,10 +215,10 @@ echo "Deploy complete."
 cat "$LIPAS_DIR/DEPLOYED"
 
 if [[ "$REINDEX_RESULT" == failed ]]; then
-  echo "ERROR: the reindex failed, so the search index still serves the old data. See the indexer log above." >&2
+  echo "ERROR: the reindex failed. The search still serves the old index, or a new one that may miss saves made during the reindex: the indexer log above says which. Reindex again." >&2
 fi
 if [[ "$REINDEX_LOIS_RESULT" == failed ]]; then
-  echo "ERROR: the LOI reindex failed, so the LOI index still serves the old data. See the indexer log above." >&2
+  echo "ERROR: the LOI reindex failed. LOI search still serves the old index, or a new one that may miss saves made during the reindex: the indexer log above says which. Reindex again." >&2
 fi
 if [[ "$REINDEX_RESULT" == failed || "$REINDEX_LOIS_RESULT" == failed ]]; then
   exit 1

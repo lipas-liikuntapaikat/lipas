@@ -183,7 +183,9 @@ scp + the same installer; the server's `/var/lipas` checkout stays untouched.
 4. Verifies `https://localhost/api/health` end-to-end; stamps `/var/lipas/DEPLOYED`
 5. Optionally reindexes Elasticsearch: `--reindex` sports sites,
    `--reindex-lois` LOIs (Muut kohteet). Each builds a new index and swaps
-   its alias; a failed one leaves the old index serving and fails the deploy
+   its alias. A failed one fails the deploy. It leaves the old index serving,
+   unless it failed after the swap: then the new one is live but may miss saves
+   made during the reindex. The log says which. Reindex again in both cases
 
 ### Self-hosted runners
 

@@ -192,7 +192,23 @@
                         {:documents n :expected (count indexed)}))))
     state))
 
-(def ^:private writers-timeout-ms (* 10 60 1000))
+(defn- check-size!
+  "Throws if the index holds less than half of what the live one does. Few
+  sites go away, so then we have read the wrong database, or one that is being
+  restored, or a bug of ours takes the sites for ones that don't belong here."
+  [client alias {:keys [indexed]}]
+  (let [n (count indexed)
+        live (try
+               (search/count-documents client alias)
+               (catch Exception e
+                 ;; the first index of its kind
+                 (if (= 404 (:status (ex-data e))) 0 (throw e))))]
+    (when (< (* 2 n) live)
+      (throw (ex-info (str "The new index would hold " n " documents and the live one holds " live
+                           ", keeping the old index. If that is right, delete the old index first.")
+                      {:documents n :live live})))))
+
+(def writers-timeout-ms (* 10 60 1000))
 
 (defn- wait-for-writers!
   "Waits until the transactions that have written to `table` and are open now
@@ -204,21 +220,22 @@
     (loop [open (db/get-open-writers db table)]
       (when (seq open)
         (when (< deadline (System/currentTimeMillis))
-          (throw (ex-info (str "The new index is live, but a save that began before the switch"
-                               " hasn't ended and may be missing from it. Reindex again.")
+          (throw (ex-info "A save that began before the switch hasn't ended"
                           {:table table :open (count open)})))
         (Thread/sleep 200)
         (recur (set/intersection open (db/get-open-writers db table)))))))
 
 (defn- settle!
-  "Catches up, right after the switch, with what was saved to the old index only.
+  "Catches up, right after the switch, with what was saved to the old index only:
+  first with what the database has, then, once the saves that were under way
+  have ended, with those.
 
   Saves write to the same index now, and one of them may do so between our
   reading a site and writing it, so that ours, the older, is what stays. So
   the sites written here are checked again until none has changed. Those not
   written here are left to the saves."
   [db client idx-name {:keys [table] :as source} state]
-  (loop [state state only nil]
+  (loop [state (catch-up! client idx-name source state {}) only nil]
     (wait-for-writers! db table)
     (let [state (catch-up! client idx-name source state {:only only})]
       (if-let [changed (not-empty (:changed state))]
@@ -279,7 +296,9 @@
 (defn rebuild!
   "Builds a new index from the database and makes `alias` point to it once it is
   complete. Search keeps the old index until then, and also if the rebuild
-  fails: then the new index is deleted.
+  fails before the switch: then the new index is deleted. If it fails after the
+  switch, the new index is live but may miss what was saved meanwhile, and
+  needs another rebuild. Throws in both cases.
 
   `target` says what to build, see the function of that name. Returns the new
   index's name and the ids of what was left out."
@@ -291,14 +310,20 @@
                     (search/create-index! client idx-name mappings)
                     (log/info "Created index" idx-name)
                     (if source
-                      (fill-index! client idx-name source)
+                      (doto (fill-index! client idx-name source)
+                        (->> (check-size! client alias)))
                       (fill! idx-name))
                     (catch Throwable t
                       (delete-own-index! client idx-name)
                       (throw t)))]
         (swap-alias! client alias idx-name)
         (let [state (if source
-                      (settle! db client idx-name source state)
+                      (try
+                        (settle! db client idx-name source state)
+                        (catch Throwable t
+                          (log/error "The new index" idx-name "is live, but may miss what was"
+                                     "saved during the rebuild. Reindex again.")
+                          (throw t)))
                       state)
               skipped (vec (sort (:left-out state)))]
           (delete-old-indices! client prefix idx-name)
@@ -321,7 +346,7 @@
                :author (users author_id)
                :created-at created_at))
     (catch Exception e
-      ;; Like the search index (`build-docs`): one revision that can't be
+      ;; Like the search index (`index-batch!`): one revision that can't be
       ;; enriched mustn't abort the whole reindex.
       (log/warn "Skipping broken revision" id
                 "lipas-id" (:lipas-id document)
