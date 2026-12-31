@@ -93,6 +93,47 @@
     (is (= (own table)
            (own (sut/switch (assoc-in closed [:map :drawer-open?] true)))))))
 
+(deftest tabs-test
+  (let [admin {:login {:permissions {:roles [{:role :admin}]}}}
+        open-tab (fn [db tab] (sut/switch (assoc-in db [:search :tab] tab)))
+        sites (assoc table :user admin)
+        lois (open-tab sites :loi)]
+    (testing "LOIs are beside the map, with plenty of sites on it, also when sites are in a table"
+      (is (= :loi (sut/active-tab lois)))
+      (is (not (sut/table-chosen? lois)))
+      (is (= :map (sut/shown lois)))
+      (is (= {:page 0 :page-size 250 :page-sizes page-sizes} (-> lois :search :pagination))))
+    (testing "the table comes back with the sites, as it was"
+      (is (= :table (sut/shown (open-tab lois :sports-site))))
+      (is (= (own table) (own (open-tab lois :sports-site)))))
+    (testing "users who may not see LOIs have only the sites"
+      (let [db (open-tab table :loi)]
+        (is (= :sports-site (sut/active-tab db)))
+        (is (= :table (sut/shown db)))))))
+
+(deftest fit-test
+  (let [db (-> db
+               (assoc :user {:login {:permissions {:roles [{:role :admin}]}}})
+               (sut/ask-fit :sports-site)
+               (sut/ask-fit :loi))
+        open-tab (fn [db tab] (assoc-in db [:search :tab] tab))]
+    (testing "to the results of the open tab, once"
+      (is (sut/fit-now? db :sports-site))
+      (is (not (sut/fit-now? db :loi)))
+      (is (not (sut/fit-now? (sut/forget-fit db :sports-site) :sports-site))))
+    (testing "to the other tab's when it's opened"
+      (is (sut/fit-now? (-> db (sut/forget-fit :sports-site) (open-tab :loi)) :loi)))
+    (testing "a search that lets the map stay"
+      (let [db (sut/forget-other-tabs-fit db)]
+        (is (sut/fit-now? db :sports-site)
+            "doesn't cancel a fit whose results haven't arrived")
+        (is (not (sut/fit-now? (open-tab db :loi) :loi))
+            "leaves nothing waiting for the other tab")))
+    (testing "nothing asked for"
+      (is (not (sut/fit-now? (update db :search dissoc :pending-fit) :sports-site)))
+      (is (= #{} (-> (update db :search dissoc :pending-fit)
+                     sut/forget-other-tabs-fit :search :pending-fit))))))
+
 (defspec last-page-has-results 200
   (prop/for-all [total gen/nat
                  size (gen/elements page-sizes)]

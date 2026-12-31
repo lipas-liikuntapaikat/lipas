@@ -91,13 +91,18 @@
                (assoc-in [:map :top-left-wgs84] (top-left extent))
                (assoc-in [:map :bottom-right-wgs84] (bottom-right extent))
                (assoc-in [:map :width] width)
-               (assoc-in [:map :height] height))
+               (assoc-in [:map :height] height)
+               ;; Searching the map area, the view decides the hits: page 2
+               ;; of the old area's hits may not exist in the new one.
+               (cond-> (-> db :search :filters :bounding-box?)
+                 (-> (assoc-in [:search :pagination :page] 0)
+                     (assoc-in [:search :lois :pagination :page] 0))))
        ;; NOTE: This is also dispatched after new search results (from filter change)
        ;; are shown on the map and the map is focused on the items. This
        ;; causes an extra unncesssary search call.
        :dispatch-n
        [(when (and extent width) [:lipas.ui.search.events/submit-search])
-        (when (and extent width) [:lipas.ui.loi.events/search])
+        (when (and extent width) [:lipas.ui.search.events/search-lois])
         (when (and extent width (hooks/installed?))
                         ;; handler lives in the lazy :analysis module
           [:lipas.ui.analysis.heatmap.events/map-view-changed])]})))
@@ -106,7 +111,15 @@
 
 (rf/reg-event-db ::fit-to-current-vectors
   (fn [db _]
-    (assoc-in db [:map :mode :fit-nonce] (str (gensym)))))
+    (-> db
+        (assoc-in [:map :mode :fit-nonce] (str (gensym)))
+        (assoc-in [:map :mode :fit-layer] :vectors))))
+
+(rf/reg-event-db ::fit-to-current-lois
+  (fn [db _]
+    (-> db
+        (assoc-in [:map :mode :fit-nonce] (str (gensym)))
+        (assoc-in [:map :mode :fit-layer] :lois))))
 
 (rf/reg-event-fx ::zoom-to-site
   (fn [{:keys [db]} [_ lipas-id width]]
@@ -301,14 +314,15 @@
       (when (and view (not (contains? (get-in db [:map :opened-links]) link)))
         (let [{:keys [center zoom string filters results-view basemap]} view
               search (-> (default-search db)
-                         (merge (select-keys (:search db) [:request-id :results-fast
+                         (merge (select-keys (:search db) [:request-id :results-fast :lois
                                                            :selected-results-table-columns]))
+                         (assoc-in [:lois :pagination :page] 0)
                          (assoc :string string)
                          (update :filters merge filters)
                          (cond->
                            results-view (assoc :results-view results-view)
                            ;; Without a place, to where the results are
-                           (and (not center) (or string filters)) (assoc :fit-view? true)))]
+                           (and (not center) (or string filters)) (assoc :pending-fit #{:sports-site :loi})))]
           {:db (-> db
                    (assoc :search search)
                    (update :map merge (select-keys map-db/default-db [:basemap :selected-overlays]))
@@ -320,8 +334,9 @@
                      (= :table results-view) (assoc-in [:map :drawer-open?] true))
                    search-views/switch)
            ;; A map not shown yet searches when it knows its area
-           :fx [(when (get-in db [:map :extent])
-                  [:dispatch [:lipas.ui.search.events/submit-search]])]})))))
+           :fx (when (get-in db [:map :extent])
+                 [[:dispatch [:lipas.ui.search.events/submit-search]]
+                  [:dispatch [:lipas.ui.search.events/search-lois]]])})))))
 
 ;; Geom editing events ;;
 
