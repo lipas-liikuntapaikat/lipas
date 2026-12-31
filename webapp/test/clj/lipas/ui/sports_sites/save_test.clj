@@ -2,7 +2,8 @@
   "A save from the interface changes what the user changed, and nothing
   else. The rule for properties: the ones the site's type declares are kept,
   all others go (they stay in the site's earlier revisions)."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [cheshire.core :as json]
+            [clojure.test :refer [deftest is testing]]
             [lipas.backend.core :as core]
             [lipas.data.types :as types]
             [lipas.test-utils :as tu]
@@ -29,8 +30,9 @@
 (defn- comparable
   "Without what a save is meant to add or leave out: ids of features and
   routes that had none, the activities' default status, route geometries
-  (they are in :location), and empty values, also as list items. Without the
-  order of lists, which the JVM loses beyond 8 items."
+  (they are in :location), the parts of an activity's only route (see
+  only-route-has-every-part-test), and empty values, also as list items.
+  Without the order of lists, which the JVM loses beyond 8 items."
   [site]
   (-> (reduce (fn [s k] (update s k #(frequencies (remove empty? (map sut/clean %))))) site list-keys)
       (dissoc :event-date :based-on :renovation-years)
@@ -39,7 +41,10 @@
               (fn [activity]
                 (cond-> (update activity :status #(or % "active"))
                   (:routes activity)
-                  (update :routes (partial mapv #(dissoc % :id :geometries))))))
+                  (update :routes (partial mapv #(dissoc % :id :geometries)))
+
+                  (= 1 (count (:routes activity)))
+                  (update-in [:routes 0] dissoc :fids))))
       sut/clean))
 
 (defn- site-of-type
@@ -69,10 +74,17 @@
     (is (= {:area-m2 700 :ligthing? false} (:properties (edit-and-save site)))
         "declared ones stay, a false one too")))
 
+(defn- with-parts
+  "`site`, a route, made of parts that have the given ids."
+  [site ids]
+  (update-in site [:location :geometries :features]
+             (fn [[feature]] (mapv #(assoc feature :id %) ids))))
+
 (deftest activities-keep-their-fields-test
-  (let [route {:id "6f1c1c7e-3c1b-4c55-9a43-5d1f7b3e2c01" :route-name {:fi "Reitti"}}
+  (let [route {:id "6f1c1c7e-3c1b-4c55-9a43-5d1f7b3e2c01" :route-name {:fi "Reitti"}
+               :fids ["part-1"]}
         activities (fn [activity-k activity]
-                     (-> (tu/make-hiking-route-site 1)
+                     (-> (with-parts (tu/make-hiking-route-site 1) ["part-1"])
                          (assoc :activities {activity-k activity})
                          edit-and-save
                          :activities
@@ -92,6 +104,32 @@
       (let [{:keys [status routes]} (activities :cycling {:routes [(dissoc route :id)]})]
         (is (= "active" status))
         (is (= [36] (map (comp count :id) routes)))))))
+
+(deftest only-route-has-every-part-test
+  (let [fids (fn [routes]
+               (-> (with-parts (tu/make-hiking-route-site 1) ["part-1" "part-2"])
+                   (assoc :activities {:cycling {:status "draft" :routes routes}})
+                   edit-and-save
+                   (get-in [:activities :cycling :routes])
+                   (->> (map (comp set :fids)))))]
+    (testing "an activity's only route is the whole site, whatever it had"
+      (doseq [had [nil [] ["part-1"] ["gone"]]]
+        (is (= [#{"part-1" "part-2"}] (fids [{:id "a" :fids had}])) (pr-str had))))
+    (testing "of several routes each keeps its own"
+      (is (= [#{"part-1"} #{"part-2"}]
+             (fids [{:id "a" :fids ["part-1"]} {:id "b" :fids ["part-2"]}]))))))
+
+(deftest backup-test
+  (testing "an edit saved as JSON and read back can be edited as it was"
+    (doseq [k list-keys
+            :let [edit (-> (tu/make-swimming-pool-site 1)
+                           (assoc k (mapv #(hash-map :name (str "Item " %)) (range 8)))
+                           (assoc :activities {:cycling {:status "draft"}})
+                           sut/make-editable)
+                  backup (-> edit json/encode (json/decode true))]]
+      (is (every? keyword? (keys (k backup))))
+      (is (= edit (update-in (sut/backup->editable backup) [:location :geometries :features] seq))
+          (str k)))))
 
 (deftest type-change-keeps-what-the-new-type-declares-test
   (let [declared #(-> % types/all :props keys set)

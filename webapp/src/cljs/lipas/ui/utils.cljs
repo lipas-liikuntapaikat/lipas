@@ -22,6 +22,7 @@
 (def clean save/clean)
 (def make-revision save/make-revision)
 (def make-editable save/make-editable)
+(def backup->editable save/backup->editable)
 (def make-saveable save/make-saveable)
 
 (defn next-id [_db _path]

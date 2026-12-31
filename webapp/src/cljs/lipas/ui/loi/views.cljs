@@ -326,7 +326,11 @@
            [:> Icon "add_location"]
            (tr :map/add-to-map)]]))
 
-     (when (and editing? (not geoms) (#{"Polygon"} geom-type))
+     ;; Import button. When editing, the dialog asks whether to replace the
+     ;; old geometry.
+     (when (and editing?
+                (or (not geoms) (= :editing view-mode))
+                (#{"Polygon"} geom-type))
        [:> Grid {:item true}
         [:> Button
          {:color    "secondary"

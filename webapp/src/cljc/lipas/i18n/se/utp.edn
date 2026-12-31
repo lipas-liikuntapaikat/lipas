@@ -13,6 +13,7 @@
  :highlight "Höjdpunkt",
  :length-km "Längd km",
  :link "Länk",
+ :no-route-parts "inga ruttdelar",
  :photo "Foto",
  :route-is-made-of-subroutes
  "Rutten består av flera separata sektioner",

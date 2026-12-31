@@ -1,0 +1,4 @@
+{:help
+ "Klikkaa kartalta kohdat, joiden välin haluat mitata. Kaksoisklikkaus lopettaa mittauksen, ja seuraava klikkaus aloittaa uuden. Esc sulkee mittatyökalun.",
+ :tooltip "Mittaa etäisyys kartalta",
+ :total "Yhteensä"}

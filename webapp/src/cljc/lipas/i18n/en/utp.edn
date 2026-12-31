@@ -12,6 +12,7 @@
  :highlight "Highlight",
  :length-km "Length km",
  :link "Link",
+ :no-route-parts "no route parts",
  :photo "Photograph",
  :route-is-made-of-subroutes
  "The route consists of multiple separate sections",

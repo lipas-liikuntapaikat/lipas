@@ -4,6 +4,7 @@
             [lipas.data.ptv :as ptv-data]
             [lipas.data.ptv-review :as ptv-sync]
             [lipas.polygon-checks :as polygon-checks]
+            [lipas.route-join :as route-join]
             [lipas.ui.map.db :as db]
             [lipas.ui.ptv.review-data :as ptv-review]
             [lipas.ui.ptv.review-fetch :as review-fetch]
@@ -289,6 +290,20 @@
     (when (#{:editing :drawing} (-> m :mode :name))
       (-> m :mode :lipas-id))))
 
+(rf/reg-sub ::ruler-on?
+  :<- [::map]
+  (fn [m _]
+    (boolean (:ruler-on? m))))
+
+(rf/reg-sub ::ruler
+  ;; What the ruler on the map writes its lengths with, when it is on
+  :<- [::ruler-on?]
+  :<- [:lipas.ui.subs/translator]
+  (fn [[on? tr] _]
+    (when on?
+      {:locale (tr)
+       :total-label (tr :map.ruler/total)})))
+
 (rf/reg-sub ::zoomed-for-drawing?
   :<- [::zoom]
   (fn [zoom _]
@@ -322,6 +337,25 @@
       (polygon-checks/new-problems (-> latest :location :geometries)
                                    (-> edit-data :location :geometries))
       [])))
+
+(rf/reg-sub ::activities-being-edited
+  (fn [db _]
+    (let [{:keys [name lipas-id]} (-> db :map :mode)]
+      (case name
+        :adding (-> db :new-sports-site :data :activities)
+        :editing (get-in db [:sports-sites lipas-id :editing :activities])
+        nil))))
+
+(rf/reg-sub ::join-tool
+  ;; The state of the tool that joins route parts, or nil when it isn't on
+  :<- [::mode*]
+  :<- [::activities-being-edited]
+  (fn [[{:keys [name sub-mode geoms join]} activities] _]
+    (when (and (#{:adding :editing} name) (= :joining sub-mode))
+      (let [{first-id :first second-id :second} join]
+        (assoc join
+               :preview (route-join/preview geoms first-id second-id)
+               :partial-routes (route-join/partial-routes activities first-id second-id))))))
 
 (rf/reg-sub ::undo
   :<- [::map]

@@ -26,6 +26,7 @@
             [lipas.ui.map.events :as events]
             [lipas.ui.map.hooks :as hooks]
             [lipas.ui.map.projection :as proj]
+            [lipas.ui.map.ruler :as ruler]
             [lipas.ui.map.styles :as styles]
             [lipas.ui.map.subs :as subs]
             [lipas.ui.map.utils :as map-utils]
@@ -215,6 +216,13 @@
         view (init-view center zoom)
         popup-overlay (init-overlay popup-ref)
 
+        ;; Also used by the ruler, which hides the events from the others
+        navigation [(MouseWheelZoom.)
+                    (KeyboardZoom.)
+                    (KeyboardPan.)
+                    (PinchZoom.)
+                    (DragPan.)]
+
         opts #js {:target "map"
                   :layers #js [(-> layers :basemaps :taustakartta)
                                (-> layers :basemaps :maastokartta)
@@ -235,12 +243,7 @@
                                (-> layers :overlays :mml-kiinteistotunnukset)
                                (-> layers :overlays :mml-kuntarajat)
                                (-> layers :overlays :heatmap)]
-                  :interactions #js [(MouseWheelZoom.)
-                                     (KeyboardZoom.)
-                                     (KeyboardPan.)
-                                     (PinchZoom.)
-                                     (DragPan.)
-                                     (DoubleClickZoom.)]
+                  :interactions (into-array (conj navigation (DoubleClickZoom.)))
                   ;; Positioned in screen.css, above the bottom-right controls
                   :controls (.extend (control-defaults/defaults)
                                      #js [(ScaleLine. #js {:units "metric"})])
@@ -489,6 +492,7 @@
      :center center
      :zoom zoom
      :layers layers
+     :navigation navigation
      ;; We don't re-create :hover and :select each time when we toggle
      ;; them because it causes buggy behavior. We keep refs to
      ;; singleton instances under special :interactions* key in
@@ -820,11 +824,14 @@
              (not= (:focus @map-ctx*) focus) (map-utils/focus! focus)
              (and (= :default (:name mode))
                   lipas-id) (map-utils/refresh-select! lipas-id)
+             true (ruler/update-ruler! (:ruler opts))
              true (as-> $ (reset! map-ctx* $)))))
 
        :component-will-unmount
        (fn [_comp]
+         (==> [::events/set-ruler false])
          (when-let [map-ctx @map-ctx*]
+           (ruler/update-ruler! map-ctx nil)
           ;; Dispose of the OpenLayers map instance
            (when-let [ol-map (:lmap map-ctx)]
              (.dispose ol-map)
@@ -848,7 +855,8 @@
         center (rf/subscribe [::subs/center])
         zoom (rf/subscribe [::subs/zoom])
         focus (rf/subscribe [::subs/focus])
-        mode (rf/subscribe [::subs/mode])]
+        mode (rf/subscribe [::subs/mode])
+        ruler (rf/subscribe [::subs/ruler])]
     (fn []
       [map-inner
        {:geoms @geoms-fast
@@ -860,4 +868,5 @@
         :zoom @zoom
         :focus @focus
         :mode @mode
+        :ruler @ruler
         :popup-ref popup-ref}])))

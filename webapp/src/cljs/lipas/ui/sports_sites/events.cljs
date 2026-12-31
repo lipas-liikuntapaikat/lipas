@@ -18,7 +18,7 @@
       {:db (-> db
                (assoc-in [:sports-sites lipas-id :editing] rev)
                (assoc-in [:sports-sites :name-check] {}))
-       :fx [[:dispatch [:lipas.ui.sports-sites.activities.events/init-edit-view lipas-id rev]]]})))
+       :fx [[:dispatch [:lipas.ui.sports-sites.activities.events/clear]]]})))
 
 (defmulti calc-derived-fields-for-type (comp :type-code :type))
 
@@ -124,6 +124,9 @@
                                    {:message  (tr :notifications/save-success)
                                     :success? true}]]
                                  dispatch-extras)
+                         ;; not when some other site is saved meanwhile
+                         (get-in db [:sports-sites lipas-id :editing])
+                         (conj [:lipas.ui.sports-sites.activities.events/clear])
                          ;; the handler lives in the lazy :ptv module
                          not-reviewed? (conj [:lipas.ui.lazy/load-then :ptv
                                               [:lipas.ui.ptv.events/notify-if-sync-failed result]]))
