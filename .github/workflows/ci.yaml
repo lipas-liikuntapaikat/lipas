@@ -136,3 +136,51 @@ jobs:
         uses: ./.github/actions/build-artifacts
         with:
           upload: 'false'
+
+  # Creates and edits sites in a real browser and compares what gets stored
+  # (webapp/test/browser). Data is made up: lipas.e2e.server fills an empty
+  # database. Runs the same release build as the deploy workflows ship.
+  browser-tests:
+    runs-on: ubuntu-latest
+    env:
+      # The app runs on the runner, not in the compose network.
+      DB_HOST: localhost
+      DB_PORT: 5432
+      SEARCH_HOST: http://localhost:9200
+      # Nothing here should reach other services.
+      ACCESSIBILITY_REGISTER_BASE_URL: http://localhost:9
+      MAILCHIMP_API_URL: http://localhost:9
+      MML_COVERAGE_URL: http://localhost:9
+      PTV_API_URL: http://localhost:9
+      PTV_TOKEN_URL: http://localhost:9
+      UTP_CMS_API_URL: http://localhost:9
+      UTP_WEBHOOK_URL: http://localhost:9
+      UTP_WEBHOOK_TOKEN_URL: http://localhost:9
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Start database and search
+        run: docker compose up --detach --wait postgres elasticsearch
+
+      - name: Build release artifacts
+        uses: ./.github/actions/build-artifacts
+        with:
+          upload: 'false'
+
+      - name: Install browser
+        working-directory: webapp
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser tests
+        working-directory: webapp
+        run: |
+          clojure -M:dev -m lipas.e2e.server > e2e-server.log 2>&1 &
+          timeout 180 bash -c 'until curl -sf http://127.0.0.1:3450/e2e/sites; do sleep 2; done'
+          npm run test:browser
+
+      - name: Logs
+        if: ${{ failure() }}
+        run: |
+          tail -n 200 webapp/e2e-server.log
+          docker compose logs --tail 100

@@ -261,6 +261,25 @@ bb test-var lipas.backend.core-test/some-test
 ```
 
 
+### Browser tests
+
+`webapp/test/browser` creates and edits sites in a real browser, on a desktop
+and a phone-sized screen, and compares the stored data before and after. It
+runs against `lipas.e2e.server`: the release build and the real backend on the
+backend tests' own database and search indices, which it **empties** and fills
+with made-up sites. So don't run it at the same time as the backend tests.
+
+```bash
+cd webapp
+npm ci && npx playwright install chromium                          # first time only
+clojure -M:frontend:dev -m shadow.cljs.devtools.cli release app    # after interface changes
+clojure -M:dev -m lipas.e2e.server                                 # in its own terminal
+npm run test:browser
+```
+
+What a save keeps and changes is decided in `lipas.ui.sports-sites.save`, which
+is shared code so that the backend tests can cover it too.
+
 ## Linting and Formatting
 
 Formatting is defined by `webapp/.cljfmt.edn`, linting by

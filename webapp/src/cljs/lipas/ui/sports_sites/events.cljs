@@ -4,6 +4,7 @@
             [lipas.data.owners :as owners-data]
             [lipas.roles :as roles]
             [lipas.ui.interceptors :as interceptors]
+            [lipas.ui.sports-sites.save :as save]
             [lipas.ui.utils :as utils]
             [lipas.utils :as cutils]
             [re-frame.core :as rf]))
@@ -86,16 +87,9 @@
 ;; Save by lipas-id. Sets :event-date to current-timestamp.
 (rf/reg-event-fx ::save-edits
   (fn [{:keys [db]} [_ lipas-id on-success on-failure]]
-    (let [edit   (get-in db [:sports-sites lipas-id :editing])
-          type   (get-in db [:sports-sites :types (-> edit :type :type-code)])
-          rev    (cond-> (-> edit
-                             utils/make-saveable
-                             (update :properties #(select-keys % (-> type :props keys)))
-                             (assoc :event-date (utils/timestamp)))
-                   ;; as reviewed: make-saveable's clean would drop the
-                   ;; :service-ids [] of a location without connections,
-                   ;; and the backend then skips comparing them
-                   (:reviewed edit) (assoc :reviewed (:reviewed edit)))
+    (let [rev    (save/edit->revision (get-in db [:sports-sites :types])
+                                      (get-in db [:sports-sites lipas-id :editing])
+                                      (utils/timestamp))
           draft? false]
       {:dispatch [::commit-rev rev draft? on-success on-failure]})))
 
