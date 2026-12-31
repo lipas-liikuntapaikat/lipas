@@ -23,6 +23,7 @@
             ["@mui/material/Stack$default" :as Stack]
             ["@mui/material/Typography$default" :as Typography]
             [lipas.roles :as roles]
+            [lipas.ui.components.email-change :as email-change]
             [lipas.ui.components.selects :as selects]
             [lipas.ui.components.text-fields :as text-fields]
             [lipas.ui.org.subs :as org-subs]
@@ -143,10 +144,12 @@
             :sx #js {:alignItems "center"
                      :p 1}}
            [:> Icon "lock_open"]
+           ;; The role is the row's name; its context (body1) follows.
            [:> Typography
             {:variant "body2"
              :sx #js {:ml 1
-                      :mr 2}}
+                      :mr 2
+                      :fontWeight 600}}
             (tr (keyword :lipas.user.permissions.roles.role-names role))]
            (for [[k vs] (dissoc x :role)]
              [:<>
@@ -159,7 +162,7 @@
                   :tr tr}])])]])])))
 
 (r/defc explain-orgs []
-  (let [orgs @(rf/subscribe [::org-subs/user-orgs])]
+  (let [orgs @(rf/subscribe [::org-subs/org-management-orgs])]
     [:<>
      (for [{:keys [id name]} orgs]
        [:<>
@@ -192,7 +195,16 @@
         [:> Card card-props
          [:> CardHeader {:title (tr :user/greeting firstname lastname)}]
          [:> CardContent
-          [user-form tr user]]
+          [user-form tr user]
+          [email-change/email-change-dialog
+           {:tr tr
+            :current-email (:email user)
+            :state (<== [::subs/email-change])
+            :help-text (tr :lipas.user/change-email-help)
+            :on-change #(==> [::events/set-new-email %])
+            :on-password-change #(==> [::events/set-email-change-password %])
+            :on-submit #(==> [::events/request-email-change %])
+            :on-close #(==> [::events/close-email-change-dialog])}]]
          [:> CardActions
           [:> Button {:href  "/etusivu"
                       :color :secondary}
@@ -200,6 +212,9 @@
           [:> Button {:href  "/passu-hukassa"
                       :color :primary}
            (str "> " (tr :reset-password/change-password))]
+          [:> Button {:color    :primary
+                      :on-click #(==> [::events/open-email-change-dialog])}
+           (str "> " (tr :lipas.user/change-email))]
           (when @(rf/subscribe [::subs/check-privilege nil :users/manage])
             [:> Button {:href  "/admin"
                         :color :primary}

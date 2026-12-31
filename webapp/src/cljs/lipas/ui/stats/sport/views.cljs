@@ -67,14 +67,14 @@
 
        ;; Region selector
        [:> Grid {:item true :xs 12}
-        [:> Typography {:variant "body2"} (tr :stats/filter-cities)]
+        [:> Typography {:variant "body2" :sx {:font-weight 600}} (tr :stats/filter-cities)]
         [selects/region-selector
          {:value     cities
           :on-change #(==> [::events/select-cities %])}]]
 
        ;; Type selector
        [:> Grid {:item true :xs 12}
-        [:> Typography {:variant "body2"} (tr :stats/filter-types)]
+        [:> Typography {:variant "body2" :sx {:font-weight 600}} (tr :stats/filter-types)]
         [selects/type-category-selector
          {:tr        tr
           :value     types
@@ -124,9 +124,8 @@
 
      ;; Chart
      (when (= view "chart")
-       (let [on-click (fn [evt]
-                        (when-let [m (charts/->payload evt)]
-                          (==> [::events/select-filters m grouping])))]
+       (let [on-click (fn [m]
+                        (==> [::events/select-filters m grouping]))]
          [:> Grid {:item true
                    :xs 12
                     ;; Needed to make the flex item shrink when the content (chart) was larger

@@ -12,6 +12,7 @@
  :highlight "Kohokohta",
  :length-km "Pituus km",
  :link "Linkki",
+ :no-route-parts "ei reittiosia",
  :photo "Valokuva",
  :route-is-made-of-subroutes
  "Reitti koostuu monesta erillisestä osuudesta",

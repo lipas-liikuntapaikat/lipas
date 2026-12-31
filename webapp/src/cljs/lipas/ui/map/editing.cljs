@@ -1,11 +1,18 @@
 (ns lipas.ui.map.editing
   (:require ["ol-ext/interaction/DrawHole$default" :as DrawHole]
+            ["ol/Feature$default" :as Feature]
             ["ol/events/condition" :as events-condition]
+            ["ol/extent" :as extent]
+            ["ol/geom/Polygon$default" :as Polygon]
             ["ol/interaction/Draw$default" :as Draw]
+            ["ol/interaction/Interaction$default" :as Interaction]
             ["ol/interaction/Modify$default" :as Modify]
             ["ol/interaction/Select$default" :as Select]
             ["ol/interaction/Snap$default" :as Snap]
             ["ol/proj" :as proj]
+            [lipas.distance :as distance]
+            [lipas.polygon-checks :as polygon-checks]
+            [lipas.route-join :as route-join]
             [lipas.ui.map.events :as events]
             [lipas.ui.map.styles :as styles]
             [lipas.ui.map.utils :as map-utils]
@@ -30,63 +37,98 @@
     (.addInteraction lmap snap)
     (assoc-in map-ctx [:interactions :snap] snap)))
 
+(defn- hole-at
+  "The hole of `features` at `coord`, as {:feature :ring-idx :geom}, or nil.
+  The smallest one, when an area inside a hole has a hole of its own."
+  [features coord]
+  (->> (for [^js f features
+             :let [^js geom (.getGeometry f)]
+             :when (= "Polygon" (.getType geom))
+             ;; ring 0 is the area's outer edge
+             ring-idx (range 1 (.getLinearRingCount geom))
+             :let [hole (Polygon. #js [(.getCoordinates (.getLinearRing geom ring-idx))])]
+             :when (.intersectsCoordinate hole coord)]
+         {:feature f :ring-idx ring-idx :geom hole})
+       (sort-by (fn [{:keys [^js geom]}] (.getArea geom)))
+       first))
+
+(defn- delete-target
+  "What a click at the map event `e` would delete: a hole, as `hole-at`
+  gives it, or a whole feature, as {:feature :geom}. An area inside a hole
+  goes before the hole, and the hole before the edge of the area it is in."
+  [^js layer ^js e]
+  (let [coord (.-coordinate e)
+        ;; topmost first
+        hits (.getFeaturesAtPixel (.-map e) (.-pixel e)
+                                  #js {:layerFilter #(identical? layer %)})
+        ->target (fn [^js f] {:feature f :geom (.getGeometry f)})]
+    (or (some (fn [^js f]
+                (let [^js geom (.getGeometry f)]
+                  (when (and (= "Polygon" (.getType geom))
+                             (.intersectsCoordinate geom coord))
+                    (->target f))))
+              hits)
+        (hole-at (.getFeatures (.getSource layer)) coord)
+        (some-> (first hits) ->target))))
+
 (defn enable-delete!
+  "A click deletes a whole feature, or fills the hole it is in, after a
+  confirmation. What it would delete is shown in red."
   [{:keys [^js lmap layers] :as map-ctx} on-delete]
   (let [^js layer (-> layers :overlays :edits)
-        delete (Select. #js {:layers #js [layer]
-                             :style styles/hover-style})
-        source (.getSource layer)]
-    (.addInteraction lmap delete)
-    (.on delete "select"
-         (fn [^js e]
-           (let [selected (.-selected e)]
-             (when (not-empty selected)
-               (==> [:lipas.ui.map.events/confirm-remove-segment
-                     (fn []
-                       (doseq [f selected]
-                         (.removeFeature source f))
-                       (doto (.getFeatures delete)
-                         (.clear))
-                       (on-delete (map-utils/->geoJSON-clj (.getFeatures source))))])))))
-    (-> map-ctx
-        map-utils/enable-edits-hover!
-        (assoc-in [:interactions :delete] delete))))
+        source (.getSource layer)
+        interaction
+        (map-utils/->overlay-interaction
+          {:style styles/delete-target-style
+           :on-event
+           (fn [^js e ^js overlay-source]
+             (when (#{"pointermove" "singleclick"} (.-type e))
+               (let [{:keys [^js feature ^js geom ring-idx] :as target} (delete-target layer e)]
+                 (.clear overlay-source)
+                 (when target
+                   (.addFeature overlay-source (Feature. (.clone geom))))
+                 (when (and target (= "singleclick" (.-type e)))
+                   (==> [(if ring-idx
+                           ::events/confirm-remove-hole
+                           ::events/confirm-remove-segment)
+                         (fn []
+                           (.clear overlay-source)
+                           (if ring-idx
+                             (let [^js area (.getGeometry feature)]
+                               (.setCoordinates area (.filter (.getCoordinates area)
+                                                              (fn [_ring i] (not= i ring-idx)))))
+                             (.removeFeature source feature))
+                           (on-delete (map-utils/->geoJSON-clj (.getFeatures source))))]))))
+             true)})]
+    (.addInteraction lmap interaction)
+    (assoc-in map-ctx [:interactions :delete] interaction)))
 
 (defn enable-splitting!
-  [{:keys [^js lmap layers] :as map-ctx} geoms on-modify]
+  "A click cuts a line in two. `on-split` is called with the geometries and
+  with which part became which (see `lipas.route-parts`)."
+  [{:keys [^js lmap layers] :as map-ctx} geoms on-split]
   (let [^js layer (-> layers :overlays :edits)
         source (.getSource layer)
         _ (.clear source)
         features (-> geoms clj->js map-utils/->ol-features)
         _ (.addFeatures source features)
         split (Select. #js {:layers #js [layer]
-                            :style styles/hover-style})
-        source (.getSource layer)]
+                            :style styles/hover-style})]
     (.addInteraction lmap split)
     (.on split "select"
          (fn [^js e]
-           (let [selected (.-selected e)
+           (let [^js f (first (.-selected e))
                  euref (.. e -mapBrowserEvent -coordinate)
-                 wgs (proj/toLonLat euref "EPSG:3067")]
-             (when (not-empty selected)
-               (doseq [f selected]
-                 (when-let [splitted (map-utils/split-at-coords f wgs)]
-                   ;; Attempting to preserve natural order with splitted geoms
-                   (let [fs #js[]]
-                     (doseq [f1 (.getFeatures source)]
-                       (if (= f1 f)
-                         (do
-                           (when-let [pt1 (first splitted)]
-                             (.push fs pt1))
-                           (when-let [pt2 (second splitted)]
-                             (.push fs pt2)))
-                         (.push fs f1)))
-                     (.clear source)
-                     (.addFeatures source fs))))
-
-               (doto (.getFeatures split)
-                 (.clear))
-               (on-modify (map-utils/->geoJSON-clj (.getFeatures source)))))))
+                 wgs (proj/toLonLat euref "EPSG:3067")
+                 halves (some-> f (map-utils/split-at-coords wgs))]
+             (.clear (.getFeatures split))
+             (when halves
+               ;; in the place of the one that was split
+               (let [fs (into-array (mapcat #(if (identical? f %) halves [%]) (.getFeatures source)))]
+                 (.clear source)
+                 (.addFeatures source fs)
+                 (on-split (map-utils/->geoJSON-clj (.getFeatures source))
+                           {(.getId f) (mapv (fn [^js half] (.getId half)) halves)}))))))
     (-> map-ctx
         map-utils/enable-edits-hover!
         (assoc-in [:interactions :split] split))))
@@ -110,10 +152,16 @@
     (-> map-ctx
         #_(map-utils/enable-edits-hover!))))
 
+(def ^:private same-spot-px
+  "Clicks this close to each other, in pixels, are on the same spot."
+  5)
+
 (defn start-drawing-hole!
   [{:keys [^js lmap layers] :as map-ctx} on-modifyend]
   (let [^js layer (-> layers :overlays :edits)
-        draw-hole (DrawHole. #js {:layers #js [layer]})
+        draw-hole (DrawHole. #js {:layers #js [layer]
+                                   ;; as in start-drawing!
+                                  :snapTolerance same-spot-px})
         source (.getSource layer)]
     (.addInteraction lmap draw-hole)
     (.on draw-hole "drawend"
@@ -175,34 +223,136 @@
                 (.removeFeature source f)))
     (start-editing! map-ctx geoms on-modifyend)))
 
+(defn- sketch-clicks
+  "The positions clicked so far for the feature Draw is drawing. Its
+  geometry also has the pointer position, and a polygon's the closing one."
+  [^js sketch]
+  (let [geom (.getGeometry sketch)
+        coords (js->clj (.getCoordinates geom))]
+    (case (.getType geom)
+      "Polygon" (drop-last 2 (first coords))
+      "LineString" (drop-last 1 coords)
+      [])))
+
+(def ^:private finishable-points
+  "Distinct points a feature needs before a double-click may finish it."
+  {"Polygon" 3 "LineString" 2})
+
+(defn- on-spot? [^js lmap ^js px coord]
+  (let [^js p (.getPixelFromCoordinate lmap (clj->js coord))]
+    (<= (Math/hypot (- (aget p 0) (aget px 0)) (- (aget p 1) (aget px 1)))
+        same-spot-px)))
+
+(defn- double-click-zoom
+  "An interaction that makes a double-click on one spot zoom in while
+  drawing, as it does elsewhere on the map, when the feature drawn so far
+  would have too few distinct points to be finished. Otherwise Draw takes the
+  double-click and finishes the feature, as before. Draw swallows
+  double-clicks, so people trying to zoom kept adding points on the same
+  spot, until the fourth one finished a polygon without area (2026-11,
+  lipas-ids 621743-621746).
+
+  OpenLayers calls any two clicks within 250 ms a double-click, wherever
+  they are: two quick clicks on different spots place two points, as before.
+
+  Must be added after `draw`, so that it sees the event first."
+  [^js draw sketch geom-type]
+  (Interaction.
+    #js {:handleEvent
+         (fn [^js e]
+           (let [^js s @sketch]
+             (if-not (and s (= "dblclick" (.-type e)))
+               true
+               (let [^js lmap (.-map e)
+                     clicks (vec (sketch-clicks s))
+                     ;; the double-click's own clicks: the last ones, on its spot
+                     own (count (take-while #(on-spot? lmap (.-pixel e) %) (reverse clicks)))
+                     before (subvec clicks 0 (- (count clicks) own))]
+                 (if (and (>= own 2)
+                          (< (inc (count (distinct before)))
+                             (finishable-points geom-type 2)))
+                   (let [^js view (.getView lmap)]
+                     ;; Drop the points the double-click added; Draw aborts
+                     ;; the sketch when no point is left.
+                     (dotimes [_ own]
+                       (.removeLastPoint draw))
+                     ;; At the maximum zoom, animating would only pan.
+                     (when (< (.getZoom view) (.getMaxZoom view))
+                       (.animate view #js {:zoom (inc (.getZoom view))
+                                           :anchor (.-coordinate e)
+                                           :duration 250}))
+                     false)
+                   true)))))}))
+
+(defn- drawing-keys
+  "Backspace removes the last point of the feature being drawn, Esc drops
+  the feature."
+  [^js draw]
+  (fn [^js e]
+    (when-not (map-utils/editable-target? e)
+      (case (.-key e)
+        "Backspace" (do (.preventDefault e)
+                        (.removeLastPoint draw))
+        "Escape" (.abortDrawing draw)
+        nil))))
+
+(defn- polygon-problem
+  "Why the polygon `f` just drawn is broken, or nil (see lipas.polygon-checks)."
+  [^js f]
+  (-> (map-utils/->geoJSON-clj #js [f])
+      (get-in [:features 0 :geometry :coordinates])
+      polygon-checks/problem))
+
 (defn start-drawing!
   [{:keys [^js lmap layers]
     :as map-ctx} geom-type on-draw-end]
   (let [^js layer (-> layers :overlays :edits)
         source (.getSource layer)
-        draw (Draw. #js {:snapTolerance 0
-                         :source source
-                         :type geom-type})]
+        ;; No :source, so that Draw doesn't add what it draws: drawend
+        ;; decides, and leaves out broken polygons.
+        ;; A click this close to the last point (or a polygon's first one)
+        ;; finishes the feature. 0 would mean OpenLayers' default, 12 px,
+        ;; which ended drawings when points were placed close to each other.
+        draw (Draw. #js {:snapTolerance same-spot-px
+                         :type geom-type})
+        sketch (atom nil)
+        on-key (drawing-keys draw)
+        sketch-done! (fn [_]
+                       (reset! sketch nil)
+                       (.removeEventListener js/document "keydown" on-key))
+        double-click (double-click-zoom draw sketch geom-type)]
 
     (.addInteraction lmap draw)
+    (.addInteraction lmap double-click)
+    (.on draw "drawstart"
+         (fn [^js e]
+           (reset! sketch (.-feature e))
+           (.addEventListener js/document "keydown" on-key)))
+    ;; Also fires when the interaction is removed mid-sketch.
+    (.on draw "drawabort" sketch-done!)
     (.on draw "drawend"
          (fn [^js e]
-           (let [f (.-feature e)
-                 _ (.setId f (str (random-uuid)))
-                 fs (.getFeatures source)
-                 _ (.push fs f)
-                 fixed (map-utils/fix-features fs)]
+           (sketch-done! e)
+           (let [f (.-feature e)]
+             (if-let [problem (when (= "Polygon" geom-type) (polygon-problem f))]
+               ;; Clicks, not an area: say so, and keep drawing.
+               (==> [::events/polygon-not-added problem])
+               (let [_ (.setId f (str (random-uuid)))
+                     fs (.getFeatures source)
+                     _ (.push fs f)
+                     fixed (map-utils/fix-features fs)]
 
-             (.clear source)
-             (.addFeatures source fixed)
+                 (.clear source)
+                 (.addFeatures source fixed)
 
-             (-> source
-                 .getFeatures
-                 map-utils/->geoJSON-clj
-                 on-draw-end))))
+                 (-> source
+                     .getFeatures
+                     map-utils/->geoJSON-clj
+                     on-draw-end))))))
 
     (-> map-ctx
         (assoc-in [:interactions :draw] draw)
+        (assoc-in [:interactions :draw-double-click] double-click)
         map-utils/clear-markers!
         enable-snapping!)))
 
@@ -241,6 +391,117 @@
 
     map-ctx))
 
+(defn set-view-only-edit-mode!
+  [{:keys [layers] :as map-ctx} {:keys [geoms]}]
+  (let [^js layer (-> layers :overlays :edits)
+        source (.getSource layer)
+        _ (.clear source)
+        features (-> geoms clj->js map-utils/->ol-features)]
+
+    (.addFeatures source features)
+
+    map-ctx))
+
+;; Joining two parts of a route ;;
+
+(defn- join-overlay-features
+  "What joining the selected parts would make: the parts in their own
+  colours, and the straight line needed between them."
+  [geoms {first-id :first :keys [choices locale]}
+   {:keys [first-coords second-coords first-to-second? details joint gap-m] :as preview}]
+  (let [props #(:properties (route-join/feature geoms %))
+        direction (some #(when (= :travel-direction (:key %)) %) details)
+        ->line (fn [coords travel-direction style]
+                 (doto (map-utils/->ol-feature
+                         (clj->js {:type "Feature"
+                                   :geometry {:type "LineString" :coordinates coords}
+                                   :properties {:travel-direction travel-direction}}))
+                   (.setStyle style)))
+        ->part (fn [part number coords joined-end]
+                 (->line coords
+                         (if direction
+                           (get direction (get choices :travel-direction part))
+                           (:travel-direction (props first-id)))
+                         (styles/join-part-style-fn part number joined-end)))]
+    (if preview
+      (cond-> [(->part :first 1 first-coords (if first-to-second? :end :start))
+               (->part :second 2 second-coords (if first-to-second? :start :end))]
+        (pos? gap-m)
+        (conj (->line joint nil (.concat (styles/measured-line-styles #js [8 6])
+                                         #js [(styles/length-label-style
+                                                (distance/length-label gap-m locale) true)]))))
+      (when-let [f (route-join/feature geoms first-id)]
+        [(->line (-> f :geometry :coordinates)
+                 (-> f :properties :travel-direction)
+                 (styles/join-part-style-fn :first 1 nil))]))))
+
+(def join-panel-id "join-panel")
+(def drawer-id "map-drawer")
+
+(def min-map-width-beside-join-panel
+  "On narrower screens the map is seen below the panel."
+  280)
+
+(defn- covered-until
+  "How far from its left edge the map is covered by the element `id`."
+  [^js lmap id]
+  (let [^js area (.getBoundingClientRect (.getTargetElement lmap))
+        ^js element (some-> (.getElementById js/document id) .getBoundingClientRect)]
+    (if (and element
+             ;; the drawer is above the map when it's closed
+             (< (.-top area) (.-bottom element)))
+      (max 0 (- (.-right element) (.-left area)))
+      0)))
+
+(defn- show-joint!
+  "Moves the map to the place where two parts would be joined, unless it is
+  already in view beside the panel (join-views/panel), or below it on a
+  narrow screen."
+  [{:keys [^js lmap] :as map-ctx} {:keys [joint]}]
+  (let [[width height] (.getSize lmap)
+        panel-right (covered-until lmap join-panel-id)
+        [top right bottom left :as padding]
+        (if (<= min-map-width-beside-join-panel (- width panel-right))
+          [80 60 100 (+ 40 panel-right)]
+          [(* 0.65 height) 40 100 (+ 40 (covered-until lmap drawer-id))])
+        coords (map #(map-utils/wgs84->epsg3067 (clj->js (take 2 %))) joint)
+        in-view? (fn [coord]
+                   (let [[x y] (.getPixelFromCoordinate lmap coord)]
+                     (and (< left x (- width right))
+                          (< top y (- height bottom)))))]
+    (if (every? in-view? coords)
+      map-ctx
+      (map-utils/fit-to-extent! map-ctx
+                                (extent/boundingExtent (into-array coords))
+                                {:padding padding :maxZoom 14}))))
+
+(defn set-joining-mode!
+  "Clicks select the parts to join; the rest is up to join-views/panel."
+  [{:keys [^js lmap layers] :as map-ctx} {:keys [geoms join] :as mode}]
+  (let [^js layer (-> layers :overlays :edits)
+        preview (route-join/preview geoms (:first join) (:second join))
+        parts (juxt :first :second)
+        interaction
+        (map-utils/->overlay-interaction
+          {:features (join-overlay-features geoms join preview)
+           :on-event
+           (fn [^js e _]
+             (when (= "singleclick" (.-type e))
+               (when-let [^js f (first (.getFeaturesAtPixel
+                                         (.-map e) (.-pixel e)
+                                         #js {:hitTolerance 5
+                                              :layerFilter #(identical? layer %)}))]
+                 (==> [::events/select-join-part (.getId f)])))
+             true)})]
+    (.addInteraction lmap interaction)
+    (-> map-ctx
+        (set-view-only-edit-mode! mode)
+        map-utils/enable-edits-hover!
+        (assoc-in [:interactions :join] interaction)
+        (cond->
+          (and preview (not= (parts join) (parts (-> map-ctx :mode :join))))
+          (show-joint! preview)))))
+
 ;; Adding new feature collection ;;
 
 (defn set-adding-mode!
@@ -259,10 +520,21 @@
                    (cond->
                      (nil? old-sm) (map-utils/fit-to-fcoll! geoms))
                    (start-editing! geoms on-modify))
-      :deleting (enable-delete! map-ctx on-modify)
-      :splitting (enable-splitting! map-ctx geoms on-modify)
+      ;; Undoing comes back to these modes: draw the geoms anew
+      :deleting (-> map-ctx
+                    (set-view-only-edit-mode! mode)
+                    (enable-delete! on-modify))
+      :drawing-hole (-> map-ctx
+                        (set-view-only-edit-mode! mode)
+                        (start-drawing-hole! on-modify))
+      :splitting (enable-splitting! map-ctx geoms (fn [f became]
+                                                    (==> [::events/update-new-geom f became])))
+      :joining (set-joining-mode! map-ctx mode)
       :simplifying (simplify-edits! map-ctx mode)
       :undo (or (==> [::events/undo-done "new" undo-geoms]) map-ctx)
+      ;; back to :editing, which draws the geoms anew
+      :importing (do (==> [::events/imported-geoms-shown])
+                     (map-utils/fit-to-fcoll! map-ctx geoms))
       :finished (map-utils/show-feature! map-ctx geoms))))
 
 (defn update-adding-mode!
@@ -273,7 +545,8 @@
                     (map-utils/show-problems! problems))]
 
     (cond-> map-ctx
-      (not= (:sub-mode mode) (:sub-mode old-mode))
+      (or (not= (:sub-mode mode) (:sub-mode old-mode))
+          (= :joining (:sub-mode mode)))
       (set-adding-mode! mode)
 
       (= :simplifying (:sub-mode mode))
@@ -301,17 +574,6 @@
 
     (.addFeatures source features)
     (==> [::events/undo-done lipas-id undo-geoms])
-    map-ctx))
-
-(defn set-view-only-edit-mode!
-  [{:keys [layers] :as map-ctx} {:keys [geoms]}]
-  (let [^js layer (-> layers :overlays :edits)
-        source (.getSource layer)
-        _ (.clear source)
-        features (-> geoms clj->js map-utils/->ol-features)]
-
-    (.addFeatures source features)
-
     map-ctx))
 
 (defn set-travel-direction-edit-mode!
@@ -476,7 +738,9 @@
                          ;;(continue-editing! on-modifyend)
                      (enable-delete! on-modifyend))
        :splitting (-> map-ctx
-                      (enable-splitting! geoms on-modifyend))
+                      (enable-splitting! geoms (fn [f became]
+                                                 (==> [::events/update-geometries lipas-id f became]))))
+       :joining (set-joining-mode! map-ctx mode)
        :undo (undo-edits! map-ctx mode)
        :importing (refresh-edits! map-ctx mode)
        :simplifying (simplify-edits! map-ctx mode)
@@ -515,7 +779,7 @@
           (refresh-edits! mode)
           (set-editing-mode! mode :continue))
 
-      (= :travel-direction (:sub-mode mode))
+      (#{:travel-direction :joining} (:sub-mode mode))
       (set-editing-mode! map-ctx mode)
 
       (= :route-part-difficulty (:sub-mode mode))

@@ -74,6 +74,25 @@ These fields appear alongside the existing "Haastavuus" field - you can use ITRS
 7. The segment label updates on the map: "ITRS: T3 / E2"
 8. Save the route when done
 
+### Joining Route Parts: ITRS Without the ITRS Right
+
+Editing ITRS values takes the `:itrs/edit` privilege: without it, the ITRS map
+tool is hidden and the ITRS fields of the form are locked. Joining two route
+parts ("Yhdistä reittiosat", `lipas.route-join`) is a deliberate exception.
+Anyone who may edit the route's geometry may join its parts, and when the
+parts' ITRS values differ, they choose which one the joined part gets:
+
+| Part 1 | Part 2 | What the user can choose |
+|--------|--------|--------------------------|
+| T3 | T3 | Nothing is asked, the joined part is T3 |
+| T3 | T2 | T3 or T2 |
+| T3 | none | T3 or none ("Ei määritelty") |
+
+So joining may change or remove an ITRS value, but never enter one that
+neither part had. The backend doesn't check changes of ITRS values
+separately. This was accepted as a corner case in December 2026: the
+alternative is that only people with the ITRS right could join such parts.
+
 ## Relationship with Existing Difficulty Fields
 
 ITRS works **alongside** the existing difficulty classification system:

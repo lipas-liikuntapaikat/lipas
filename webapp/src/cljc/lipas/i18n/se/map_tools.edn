@@ -1,13 +1,17 @@
-{:deleting-tooltip "Raderingsverktyg valt",
+{:deleting-polygon-tooltip "Raderingsverktyg valt. Klicka på ett område för att ta bort det eller på ett hål för att fylla det.",
+ :deleting-tooltip "Raderingsverktyg valt",
  :download-backup-tooltip "Ladda ner säkerhetskopia",
  :drawing-hole-tooltip "Hålteckningsverktyg valt",
- :drawing-tooltip "Ritverktyg valt",
+ :drawing-tooltip "Ritverktyg valt. Avsluta genom att dubbelklicka på den sista punkten, Backspace tar bort föregående punkt och Esc avbryter.",
  :edit-tool "Redigeringsverktyg",
+ :enter-coordinates "Ange koordinater"
  :importing-tooltip "Importverktyg valt",
+ :restore-backup-error "Fel"
  :restore-backup-tooltip "Återställ säkerhetskopia",
  :route-part-difficulty-tooltip
  "Verktyg för val av svårighetsgrad för ruttsektion valt",
  :itrs-segment-tooltip "ITRS-klassificeringsverktyg valt",
+ :joining-tooltip "Verktyget för att slå ihop valt. Klicka på två ruttdelar på kartan som du vill slå ihop.",
  :selecting "Valverktyg valt",
  :simplify "Förenkla",
  :simplifying "Förenklingsverktyg valt",

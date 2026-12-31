@@ -1,6 +1,11 @@
 {:delete-confirm "Vill du verkligen ta bort raden?",
  :discard-changes? "Vill du förkasta ändringar?",
  :headline "Bekräftelse",
+ :keep-editing "Fortsätt redigera",
+ :leave-unsaved-message
+ "Om du lämnar nu går eventuella osparade ändringar förlorade.",
+ :leave-unsaved-title "Vill du lämna utan att spara?",
+ :leave-without-saving "Lämna utan att spara",
  :no "Nej",
  :resurrect? "Vill du spara grunddata?",
  :yes "Ja"}

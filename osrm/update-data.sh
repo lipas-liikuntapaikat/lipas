@@ -2,10 +2,8 @@
 
 set -e
 
-source ../.env.sh
-
 # Download latest dataset
-wget http://download.geofabrik.de/europe/finland-latest.osm.pbf
+wget https://download.geofabrik.de/europe/finland-latest.osm.pbf
 
 # Car
 

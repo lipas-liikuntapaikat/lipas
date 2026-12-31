@@ -170,9 +170,9 @@
         [charts/population-area-chart
          {:data data
           :labels (merge labels
-                         {:naiset "Naiset"
-                          :miehet "Miehet"
-                          :vaesto "Yhteensä"})}]])
+                         {:naiset (tr :general/women)
+                          :miehet (tr :general/men)
+                          :vaesto (tr :analysis/total)})}]])
 
      ;; Cumulative / non-cumulative selector
      [:> Grid {:item true :xs 12 :style {:padding-left "1em"}}
@@ -200,7 +200,7 @@
         "CC BY 4.0"]
        "."]
       [:> Typography {:variant "caption"}
-       "© Tilastokeskus väestörakenne 2022"]]]))
+       (str "© " (tr :analysis/statistics-center-notice))]]]))
 
 (defn schools-tab [{:keys [tr]}]
   (let [schools-list (<== [::subs/schools-list])
@@ -394,7 +394,7 @@
          [:> Paper
           {:style
            {:padding "1em" :background-color "#f5e642"}}
-          [:> Typography {:variant "body2" :paragraph true}
+          [:> Typography {:variant "body2" :sx {:font-weight 600} :paragraph true}
            "Info"]
           [:> Typography {:variant "body1" :paragraph true}
            (tr :analysis/description)]
@@ -413,11 +413,16 @@
          :container true
          :justify-content "space-between"
          :align-items "center"}
+        ;; :xs "auto", as a container is otherwise 100 % wide and pushes the
+        ;; report button to the next row
         [:> Grid {:item true
+                  :xs "auto"
                   :container true
+                  :wrap "nowrap"
                   :align-items "center"
-                  :spacing 1}
-         [:> Grid {:item true}
+                  :spacing 1
+                  :style {:max-width "100%"}}
+         [:> Grid {:item true :style {:min-width 0}}
           [selects/select
            {:items sites
             :value selected-site
@@ -431,7 +436,7 @@
             :on-change #(==> [::events/select-sports-site %])}]]
 
          [:> Grid {:item true}
-          [:> Tooltip {:title "Analysoi lisää kohteita klikkaamalla liikuntapaikkaa kartalla"}
+          [:> Tooltip {:title (tr :analysis/analyze-more-targets)}
            [:> IconButton
             {:on-click #()
              :color "secondary"

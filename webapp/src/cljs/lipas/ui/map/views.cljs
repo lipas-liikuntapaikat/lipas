@@ -1,5 +1,9 @@
 (ns lipas.ui.map.views
   (:require ["@mui/material/Alert$default" :as Alert]
+            ["@mui/material/Badge$default" :as Badge]
+            ;; clj-kondo takes `Box` for cljs.core/Box, as `List` below
+            #_{:clj-kondo/ignore [:unused-namespace]}
+            ["@mui/material/Box$default" :as Box]
             ["@mui/material/Button$default" :as Button]
             ["@mui/material/Checkbox$default" :as Checkbox]
             ["@mui/material/Drawer$default" :as Drawer]
@@ -38,6 +42,7 @@
             ["@mui/material/Toolbar$default" :as Toolbar]
             ["@mui/material/Tooltip$default" :as Tooltip]
             ["@mui/material/Typography$default" :as Typography]
+            ["mdi-material-ui/CallMerge$default" :as CallMerge]
             ["mdi-material-ui/ContentCut$default" :as ContentCut]
             ["mdi-material-ui/ContentDuplicate$default" :as ContentDuplicate]
             ["mdi-material-ui/Eraser$default" :as Eraser]
@@ -61,8 +66,10 @@
             [lipas.ui.components.text-fields :as text-fields]
             [lipas.ui.lazy :as lazy]
             [lipas.ui.loi.views :as loi]
+            [lipas.ui.map.editing :as editing]
             [lipas.ui.map.events :as events]
             [lipas.ui.map.import :as import]
+            [lipas.ui.map.join-views :as join-views]
             [lipas.ui.map.map :as ol-map]
             [lipas.ui.map.subs :as subs]
             [lipas.ui.mui :as mui]
@@ -70,6 +77,7 @@
             [lipas.ui.reminders.views :as reminders]
             [lipas.ui.reports.views :as reports]
             [lipas.ui.search.views :as search]
+            [lipas.ui.site-notes.views :as site-notes]
             [lipas.ui.sports-sites.activities.views :as activities]
             [lipas.ui.sports-sites.events :as sports-site-events]
             [lipas.ui.sports-sites.floorball.views :as floorball]
@@ -145,7 +153,7 @@
                             lipas-id])}]]]
       (when error
         [:> Grid {:item true :xs 12}
-         [:> Typography {:variant "h6"} "Error"]
+         [:> Typography {:variant "h6"} (tr :map.tools/restore-backup-error)]
          (pr-str error)])]]))
 
 (defn simplify-tool-container
@@ -223,6 +231,7 @@
         :value (:layer basemap)
         :label-fn second
         :value-fn first
+        :menu-sx {"& .MuiMenuItem-root" (mui/hover-sx nil)}
         :on-change #(==> [::events/select-basemap %])}]]
      [:> Grid {:item true}
       [:> Typography {:variant "caption"}
@@ -231,31 +240,41 @@
 (defn overlay-selector
   [{:keys [tr]}]
   (r/with-let [anchor-el (r/atom nil)]
-    (let [overlays {:light-traffic
+    (let [can-view-lois? (<== [:lipas.ui.user.subs/can-view-lois?])
+          ;; The search's own two kinds first: hiding one is how to see only
+          ;; the other on the map. The rest are background layers.
+          kinds (cond-> [[:vectors
+                          {:label (tr :map.overlay/sports-sites)
+                           :icon [:> Icon {:color "secondary"} "location_on"]}]]
+                  can-view-lois? (conj [:lois
+                                        {:label (tr :map.overlay/lois)
+                                         ;; as the LOI markers (map.styles/loi-style)
+                                         :icon [:> Icon {:style {:color mui/secondary2}} "circle"]}]))
+          overlays {:light-traffic
                     {:label (tr :map.overlay/light-traffic)
-                     :label2 "© Väylävirasto"
+                     :label2 (tr :map.overlay/copyright-vayla)
                      :icon [:> Icon "timeline"]}
                     :retkikartta-snowmobile-tracks
                     {:label (str (tr :map.overlay/retkikartta-snowmobile-tracks) " 2025")
-                     :label2 "© Metsähallitus"
+                     :label2 (tr :map.overlay/copyright-metsahallitus)
                      :icon [:> Icon
                             {:style {:color "#0000FF"}}
                             "timeline"]}
                     :mml-kiinteisto
                     {:label (tr :map.overlay/mml-kiinteisto)
-                     :label2 "© Maanmittauslaitos"
+                     :label2 (tr :map.basemap/copyright)
                      :icon [:> Icon
                             {:style {:color "red"}}
                             "timeline"]}
                     :mml-kiinteistotunnukset
                     {:label (tr :map.overlay/mml-property-identifiers)
-                     :label2 "© Maanmittauslaitos"
+                     :label2 (tr :map.basemap/copyright)
                      :icon [:> Icon
                             {:style {:color "black"}}
                             "text_format"]}
                     :mml-kuntarajat
                     {:label (tr :map.overlay/municipal-boundaries)
-                     :label2 "© Maanmittauslaitos"
+                     :label2 (tr :map.basemap/copyright)
                      :icon [:> Icon
                             {:style {:color "#6222BC"}}
                             "timeline"]}}
@@ -268,9 +287,10 @@
            :anchorEl @anchor-el
            :anchorOrigin {:vertical "top" :horizontal "left"}
            :transformOrigin {:vertical "bottom" :horizontal "left"}
+           :PaperProps {:sx {"& .MuiMenuItem-root" mui/item-hover-sx}}
            :on-close #(reset! anchor-el nil)}]
 
-         (for [[k {:keys [label label2 icon]}] overlays
+         (for [[k {:keys [label label2 icon]}] (concat kinds overlays)
                :let [v (contains? selected-overlays k)]]
            [:> MenuItem
             {:on-click #(==> [::events/toggle-overlay k])}
@@ -336,6 +356,26 @@
    [:> IconButton {:on-click #(==> [::events/zoom-to-users-position])}
     [:> Icon {:color "inherit" :font-size "medium"}
      "my_location"]]])
+
+(defn ruler-btn
+  [{:keys [tr]}]
+  (let [on? (<== [::subs/ruler-on?])]
+    [:> Paper {:style {:background-color "rgba(255,255,255,0.9)"}}
+     [:> Tooltip {:title (tr :map.ruler/tooltip)}
+      [:> IconButton {:on-click #(==> [::events/set-ruler (not on?)])
+                      :aria-pressed on?
+                      :color (if on? "secondary" "default")}
+       [:> Icon {:color "inherit" :font-size "medium"}
+        "straighten"]]]]))
+
+(defn ruler-help
+  [{:keys [tr]}]
+  (when (<== [::subs/ruler-on?])
+    [:> Paper {:elevation 3
+               :role "status"
+               :sx #js {:px 1.5 :py 1 :mb 1 :maxWidth "min(340px, calc(100vw - 1em))"}}
+     [:> Typography {:variant "body2"}
+      (tr :map.ruler/help)]]))
 
 (defn filter-by-term [term table-data]
   (let [lower-case-term (str/lower-case term)]
@@ -404,6 +444,9 @@
            :label (tr :type/name)
            :value-fn :type-code
            :label-fn (comp locale :name)
+           ;; "Stairs" finds the types whose description mentions them
+           :search-text-fn (fn [{:keys [description tags]}]
+                             (str/join " " (cons (locale description) (locale tags))))
            :on-change #(reset! selected-type %)}]]
 
         ;; Apu ankka button
@@ -436,7 +479,7 @@
      {:style
       {:padding "0.5em"
        :width (when (< 100 (count name')) "150px")}}
-     [:> Typography {:variant "body2"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600}}
       name']
      (when-not (#{"active"} status)
        [:> Typography {:variant "body2" :color "error"}
@@ -451,7 +494,7 @@
      {:style
       {:padding "0.5em"
        :width (when (< 100 (count loi-type)) "150px")}}
-     [:> Typography {:variant "body2"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600}}
       (:loi-type texts)]
      [:> Typography {:variant "caption"}
       (:loi-category texts)]]))
@@ -493,7 +536,7 @@
     [:> Paper
      {:style
       {:padding "0.5em"}}
-     [:> Typography {:variant "body2"}
+     [:> Typography {:variant "body2" :sx {:font-weight 600}}
       (:name data)]
      [:> Typography {:variant "caption"}
       (:type data)]]))
@@ -539,7 +582,7 @@
            [:> TableRow
             [:> TableCell
              [:> Typography {:variant "caption"}
-              "Alue"]]
+              (tr :analysis/area)]]
             [:> TableCell
              [:> Typography {:variant "caption" :no-wrap true}
               s]]])
@@ -549,7 +592,7 @@
            [:> TableRow
             [:> TableCell
              [:> Typography {:variant "caption"}
-              "Postinumero"]]
+              (tr :lipas.location/postal-code)]]
             [:> TableCell
              [:> Typography {:variant "caption" :no-wrap true}
               s]]])
@@ -601,9 +644,9 @@
         [:> Typography {:paragraph true}
          (str (:nimi data) " " (:posti_alue data))]
         [:> Typography {:paragraph true :variant "caption"}
-         "Analyysiä ei ole tehty"]
+         (tr :analysis/area-not-analyzed)]
         [:> Typography {:paragraph true :variant "caption"}
-         "Klikkaa aluetta hiirellä tai valitse alue taulukosta."]])]))
+         (tr :analysis/select-area-help)]])]))
 
 (r/defc route-part-difficulty [{:keys [data]}]
   (let [{:keys [lipas-id fid]} data
@@ -701,7 +744,9 @@
          :anchor-el anchor-el
          :container anchor-el
          :modifiers [{:name "offset"
-                      :options {:offset [0 10]}}]}
+                      :options {:offset [0 10]}}]
+         ;; Popups get the cards' turquoise top rule
+         :sx {"& > .MuiPaper-root" {:border-top (str "4px solid " mui/turquoise)}}}
         [popup-body (assoc popup' :tr tr)]])]))
 
 (defn set-field
@@ -761,7 +806,7 @@
                           :lat (second first-point)
                           :on-success [:lipas.ui.map.events/on-reverse-geocoding-success]}]))}]]))
 
-(defn get-map-tool-items [{:keys [tr lipas-id type-code sub-mode activity-value edit-activities? edit-itrs? editing? can-edit-map? geom-type]}]
+(defn get-map-tool-items [{:keys [tr lipas-id type-code sub-mode activity-value edit-activities? edit-itrs? editing? can-edit-map? geom-type part-count]}]
   (->> [;; Import geom
         (when (and editing? can-edit-map? (#{"LineString" "Polygon"} geom-type))
           [:> MenuItem {:on-click #(do
@@ -838,6 +883,19 @@
             [:> ContentCut
              {:color (if (= sub-mode :splitting) "secondary" "inherit")}]]
            [:> ListItemText (tr :map/split-linestring)]])
+
+        ;; Join linestrings
+        (when (and editing? can-edit-map? (#{"LineString"} geom-type))
+          [:> MenuItem
+           {:disabled (< part-count 2)
+            :on-click
+            #(do
+               (==> [::events/close-more-tools-menu])
+               (==> [::events/start-editing lipas-id :joining geom-type]))}
+           [:> ListItemIcon
+            [:> CallMerge
+             {:color (if (= sub-mode :joining) "secondary" "inherit")}]]
+           [:> ListItemText (tr :map.join/title)]])
 
         ;; Travel direction
         (when (and editing?
@@ -929,6 +987,32 @@
        (keep identity)))
 
 ;; Works as both display and edit views
+(r/defc ptv-review-fetcher
+  "Fetches the PTV sync review of a site being viewed, for the PTV tab's
+   dot and its read-only review. Editing fetches its own (::edit-site)."
+  [{:keys [lipas-id]}]
+  (hooks/use-effect (fn []
+                      (==> [::events/fetch-ptv-site-review lipas-id]))
+                    [lipas-id])
+  nil)
+
+(defn- geometry-problem-message
+  "What's wrong with a broken polygon (lipas.polygon-checks/problems)."
+  [tr {:keys [index problem]}]
+  (tr :map/polygon-invalid (inc index) (tr (events/polygon-problem-msg problem))))
+
+(defn- geometry-problems-alert [tr problems]
+  (when (seq problems)
+    [:> Alert {:severity "error"}
+     (for [p problems]
+       ^{:key (:index p)}
+       [:div (geometry-problem-message tr p)])]))
+
+(defn- self-crossing-alert
+  "Only a warning: such areas have been saved before."
+  [tr]
+  [:> Alert {:severity "warning"} (tr :map/polygon-kink)])
+
 (defn sports-site-view
   [{:keys [tr site-data width]}]
   (let [display-data (:display-data site-data)
@@ -957,20 +1041,58 @@
 
         hide-actions? (<== [::subs/hide-actions?])
 
+        ;; Org-management surfaces (editing rights) show only to LIPAS admins
+        ;; and members of the site's orgs that have org management enabled.
+        site-mgmt-orgs (<== [:lipas.ui.org.subs/site-org-management-orgs (:org-id role-site-ctx)])
+        view-org-rights? (and (:owner-org-id display-data) (seq site-mgmt-orgs))
+        ;; Notes belong to the owner org: shown when it is one of those orgs.
+        notes-org (some #(when (= (str (:id %)) (str (:owner-org-id display-data))) %)
+                        site-mgmt-orgs)
+
         ;; FIXME: Bad pattern to combine n subs into one
         {:keys [types admins owners editing? edits-valid?
-                problems? editing-allowed? delete-dialog-open?
+                problems? self-crossing? editing-allowed? delete-dialog-open?
                 can-publish? logged-in? size-categories sub-mode
                 geom-type save-in-progress? undo redo
                 more-tools-menu-anchor dead? selected-tab]}
         (<== [::subs/sports-site-view lipas-id type-code])
 
         ;; Show PTV tab in read-only mode only when sync is enabled.
-        ;; In edit mode show only when it's possible to sync.
+        ;; In edit mode show it when it's possible to sync, and when the
+        ;; save writes to PTV anyway (a synced site edited out of PTV's
+        ;; scope): its review is where the save dialog leads.
+        ;; PTV rights for THIS site's municipality — the backend gate
+        ;; (core/check-ptv-save!) rejects PTV edits without them.
         view-ptv? (and (if editing?
-                         (ptv-data/ptv-candidate? edit-data)
+                         (or (ptv-data/ptv-candidate? edit-data)
+                             (ptv-data/save-syncs? edit-data))
                          (:sync-enabled (:ptv display-data)))
-                       (<== [:lipas.ui.user.subs/check-privilege {:city-code ::roles/any} :ptv/manage]))
+                       (<== [:lipas.ui.user.subs/check-privilege role-site-ctx :ptv/manage]))
+
+        ;; Tabs come and go (e.g. PTV is edit-only for non-synced sites). When
+        ;; the selected one isn't shown — after Cancel, another site, … — fall
+        ;; back to basic data instead of rendering a tab-less body.
+        visible-tabs (cond-> #{0 1}
+                       (and (not (utils/prod?)) accessibility-type?) (conj 2)
+                       view-floorball? (conj 3)
+                       (#{"LineString"} geom-type) (conj 4)
+                       view-activities? (conj 5)
+                       view-ptv? (conj 6)
+                       view-images? (conj 7)
+                       view-org-rights? (conj 8))
+        selected-tab (if (contains? visible-tabs selected-tab) selected-tab 0)
+
+        ;; Same rule as the backend gate; non-empty blocks Save.
+        ptv-save-blockers (<== [::subs/ptv-save-blockers lipas-id])
+        ;; the edit's PTV review is on its way: Save waits for the question
+        ;; it may ask (::events/save-edits)
+        ptv-review-pending? (<== [::subs/ptv-review-pending? lipas-id])
+        ;; changes made in PTV that a save would overwrite unasked; viewing
+        ;; the site shows them too, to be decided in an edit
+        ptv-review-open (when view-ptv? (<== [::subs/ptv-review-open-rows lipas-id]))
+
+        ;; Polygons broken while editing; non-empty blocks Save.
+        geometry-problems (<== [::subs/geometry-problems lipas-id])
 
         can-edit-map? can-publish?
 
@@ -984,7 +1106,9 @@
                                               :edit-itrs? edit-itrs?
                                               :editing? editing?
                                               :can-edit-map? can-edit-map?
-                                              :geom-type geom-type}))
+                                              :geom-type geom-type
+                                              :part-count (-> edit-data :location :geometries
+                                                              :features count)}))
 
         cities @(rf/subscribe [::user-subs/permission-to-cities])
 
@@ -1028,6 +1152,12 @@
                                    (==> [::events/simplify lipas-id geoms tolerance])))
                     :tr tr}]))
 
+       ;; Org-private notes (toolbar button + drawer)
+       (when notes-org
+         [:> Grid {:item true}
+          ^{:key lipas-id}
+          [site-notes/notes-button {:tr tr :lipas-id lipas-id :org notes-org}]])
+
        [:> Grid {:item true}
         ;; Close button
         [:> Grid {:item true}
@@ -1036,6 +1166,15 @@
             {:style {:margin-left "-0.25em"}
              :on-click #(==> [::events/show-sports-site nil])}
             [:> Icon "close"]])]]]
+
+      (when (and view-ptv? (not editing?))
+        ^{:key lipas-id} [ptv-review-fetcher {:lipas-id lipas-id}])
+      (when (seq geometry-problems)
+        [:> Grid {:item true :xs 12}
+         [geometry-problems-alert tr geometry-problems]])
+      (when (and editing? self-crossing?)
+        [:> Grid {:item true :xs 12}
+         [self-crossing-alert tr]])
 
       ;; Tabs
       [:> Grid {:item true :xs 12}
@@ -1089,7 +1228,22 @@
           [:> Tab
            {:style {:min-width 0}
             :value 6
-            :label "PTV"}])
+            ;; Flag the tab so a blocked Save can be traced from other tabs.
+            ;; Missing texts are an unfinished step (warning); no org is a
+            ;; real problem (error).
+            :label (cond
+                     (seq ptv-save-blockers)
+                     (r/as-element [:> Badge {:color (if (= #{:ptv/missing-texts} ptv-save-blockers)
+                                                       "warning"
+                                                       "error")
+                                              :variant "dot"}
+                                    "PTV"])
+
+                     ;; changes made in PTV wait for the user's choice
+                     (seq ptv-review-open)
+                     (r/as-element [:> Badge {:color "warning" :variant "dot"} "PTV"])
+
+                     :else "PTV")}])
 
         (when view-images?
           [:> Tab
@@ -1098,7 +1252,7 @@
             :label (tr :lipas.sports-site.images/headline)}])
 
         ;; Org-management: editing rights — only for org-owned sites
-        (when (:owner-org-id display-data)
+        (when view-org-rights?
           [:> Tab
            {:style {:min-width 0}
             :value 8
@@ -1174,7 +1328,7 @@
              floorball-type?
              [:<>
               [:> Tabs {:value "floorball" :variant "standard"}
-               [:> Tab {:value "floorball" :label "Salibandy"}]]
+               [:> Tab {:value "floorball" :label (tr :lipas.floorball/floorball)}]]
               [floorball/form
                {:tr tr
                 :lipas-id lipas-id
@@ -1279,8 +1433,11 @@
                     :drawing-hole (tr :map.tools/drawing-hole-tooltip)
                     (:editing :undo) (tr :map/delete-vertices-hint)
                     :importing (tr :map.tools/importing-tooltip)
-                    :deleting (tr :map.tools/deleting-tooltip)
+                    :deleting (if (= "Polygon" geom-type)
+                                (tr :map.tools/deleting-polygon-tooltip)
+                                (tr :map.tools/deleting-tooltip))
                     :splitting (tr :map.tools/splitting-tooltip)
+                    :joining (tr :map.tools/joining-tooltip)
                     :simplifying (tr :map.tools/simplifying)
                     :selecting (tr :map.tools/selecting)
                     :travel-direction (tr :map.tools/travel-direction-tooltip)
@@ -1302,6 +1459,7 @@
                       :importing [:> FileUpload props]
                       :deleting [:> Eraser props]
                       :splitting [:> ContentCut props]
+                      :joining [:> CallMerge props]
                       :simplifying [:> Icon props "auto_fix_high"]
                       :selecting [:> Icon props "handshake"]
                       :travel-direction [:> Icon props "turn_slight_right"]
@@ -1464,7 +1622,10 @@
                   :edit-activities? edit-activities?
                   :edit-floorball? edit-floorball?
                   :save-in-progress? save-in-progress?
-                  :valid? edits-valid?
+                  :save-busy? ptv-review-pending?
+                  :valid? (and edits-valid?
+                               (empty? ptv-save-blockers)
+                               (empty? geometry-problems))
                   :logged-in? logged-in?
                   :user-can-publish? can-publish?
                   :on-discard #(==> [::events/discard-edits lipas-id])
@@ -1473,7 +1634,20 @@
                   :edit-tooltip (tr :actions/edit)
                   :on-publish #(==> [::events/save-edits lipas-id])
                   :publish-tooltip (tr :actions/save)
-                  :invalid-message (tr :error/invalid-form)
+                  :invalid-message (cond
+                                     (seq geometry-problems)
+                                     (geometry-problem-message tr (first geometry-problems))
+
+                                     ptv-review-pending?
+                                     (tr :ptv/save-waits-for-review)
+
+                                     (= #{:ptv/missing-texts} ptv-save-blockers)
+                                     (tr :ptv/save-needs-texts)
+
+                                     (seq ptv-save-blockers)
+                                     (tr :ptv/sync-blocked-title)
+
+                                     :else (tr :error/invalid-form))
                   :on-delete #(==> [::events/delete-site])
                   :delete-tooltip (tr :lipas.sports-site/delete-tooltip)}))
 
@@ -1496,9 +1670,9 @@
     (let [locale (tr)
 
           {:keys [type data is-planning? save-enabled? admins owners
-                  problems? size-categories zoomed? geom active-step
+                  problems? self-crossing? size-categories zoomed? geom active-step
                   sub-mode undo redo
-                  selected-tab]} (<== [::subs/add-sports-site-view])
+                  selected-tab geom-problems]} (<== [::subs/add-sports-site-view])
 
           geom-type (-> geom :features first :geometry :type)
           types (<== [::subs/new-site-types is-planning? geom-type])
@@ -1601,7 +1775,7 @@
                  (when (#{"LineString" "Polygon"} geom-type)
                    [:> Tab {:value "import" :label (tr :map.import/tab-header)}])
                  (when (#{"Point"} geom-type)
-                   [:> Tab {:value "coords" :label "Syötä koordinaatit"}])]]
+                   [:> Tab {:value "coords" :label (tr :map.tools/enter-coordinates)}])]]
 
                ;; Draw
                (when (= "draw" @geom-tab)
@@ -1625,7 +1799,14 @@
                      :variant "contained"
                      :on-click #(==> [::events/start-adding-geom geom-type])}
                     [:> Icon "add_location"]
-                    (tr :map/add-to-map)]]])
+                    (tr :map/add-to-map)]]
+
+                  ;; How to finish or undo while drawing
+                  (when (and (= :drawing sub-mode)
+                             (#{"LineString" "Polygon"} geom-type))
+                    [:> Grid {:item true :xs 12}
+                     [:> Typography {:variant "caption"}
+                      (tr :map/drawing-hint)]])])
 
                ;; Enter coordinates
                (when (= "coords" @geom-tab)
@@ -1742,6 +1923,22 @@
                       :color "gray1"}
                      [:> Eraser]]]]])
 
+               ;; Draw hole
+               (when (#{"Polygon"} geom-type)
+                 [:> Grid {:item true}
+                  [:> Tooltip {:title (tr :map/draw-hole)}
+                   [:span
+                    [:> Button
+                     {:on-click #(if (= sub-mode :drawing-hole)
+                                   (==> [::events/stop-drawing-hole geom-type])
+                                   (==> [::events/start-drawing-hole geom-type]))
+                      :disabled (-> geom :features empty?)
+                      :style (when (= sub-mode :drawing-hole)
+                               {:outline (str "2px solid " mui/secondary)})
+                      :variant "contained"
+                      :color "gray1"}
+                     [:> Icon "vignette"]]]]])
+
                ;; Split
                (when (#{"LineString"} geom-type)
                  [:> Grid {:item true}
@@ -1758,6 +1955,22 @@
                       :color "gray1"}
                      [:> ContentCut]]]]])
 
+               ;; Join
+               (when (#{"LineString"} geom-type)
+                 [:> Grid {:item true}
+                  [:> Tooltip {:title (tr :map.join/title)}
+                   [:span
+                    [:> Button
+                     {:on-click #(if (= sub-mode :joining)
+                                   (==> [::events/stop-joining-geom geom-type])
+                                   (==> [::events/start-joining-geom geom-type]))
+                      :disabled (< (-> geom :features count) 2)
+                      :style (when (= sub-mode :joining)
+                               {:outline (str "2px solid " mui/secondary)})
+                      :variant "contained"
+                      :color "gray1"}
+                     [:> CallMerge]]]]])
+
                ;; Simplify
                (when (#{"LineString" "Polygon"} geom-type)
                  [:> Grid {:item true}
@@ -1773,11 +1986,21 @@
                       :color "gray1"}
                      [:> Icon "auto_fix_high"]]]]])
 
-               ;; Delete vertices helper text
+               ;; Helper text: how to draw, or how to delete vertices
                (when (#{"LineString" "Polygon"} geom-type)
                  [:> Grid {:item true :xs 12}
                   [:> Typography {:variant "caption" :style {:margin-top "0.5em"}}
-                   (tr :map/delete-vertices-hint)]])
+                   (if (= :drawing sub-mode)
+                     (tr :map/drawing-hint)
+                     (tr :map/delete-vertices-hint))]])
+
+               ;; Broken polygons block Done; say which and why
+               (when (seq geom-problems)
+                 [:> Grid {:item true :xs 12}
+                  [geometry-problems-alert tr geom-problems]])
+               (when self-crossing?
+                 [:> Grid {:item true :xs 12}
+                  [self-crossing-alert tr]])
 
                ;; Done button and undo / redo
                [:> Grid {:item true :xs 12}
@@ -1792,7 +2015,8 @@
                   [:> Button
                    {:on-click #(==> [::events/finish-adding-geom geom type-code])
                     :variant "contained"
-                    :disabled (-> geom :features empty?)
+                    :disabled (or (-> geom :features empty?)
+                                  (seq geom-problems))
                     :color "secondary"}
                    (tr :general/done)]]
                  [:> Grid {:item true}
@@ -1803,7 +2027,7 @@
 
                     ;; Undo
                     [:> Grid {:item true}
-                     [:> Tooltip {:title "Undo"}
+                     [:> Tooltip {:title (tr :actions/undo)}
                       [:span
                        [:> IconButton
                         {:disabled (not undo)
@@ -1812,7 +2036,7 @@
 
                     ;; Redo
                     [:> Grid {:item true}
-                     [:> Tooltip {:title "Redo"}
+                     [:> Tooltip {:title (tr :actions/redo)}
                       [:span
                        [:> IconButton
                         {:disabled (not redo)
@@ -1851,7 +2075,7 @@
              ;; TODO: This could be view-floorball? but right not it is not useful to
              ;; show the tab in create-site if user can't edit the data
              (when edit-floorball?
-               [:> Tab {:label "Olosuhteet"}])]
+               [:> Tab {:label (tr :lipas.floorball/headline)}])]
 
             (case selected-tab
 
@@ -1906,7 +2130,7 @@
                      :variant "standard"
                      :indicator-color "secondary"
                      :text-color "inherit"}
-                    [:> Tab {:value "floorball" :label "Salibandy"}]]
+                    [:> Tab {:value "floorball" :label (tr :lipas.floorball/floorball)}]]
                    [floorball/form
                     {:tr tr
                      :lipas-id nil
@@ -1945,7 +2169,9 @@
              [:> Grid {:item true}
               [buttons/save-button
                {:tooltip (tr :actions/save)
-                :disabled-tooltip (tr :actions/fill-required-fields)
+                :disabled-tooltip (if (seq geom-problems)
+                                    (geometry-problem-message tr (first geom-problems))
+                                    (tr :actions/fill-required-fields))
                 :disabled (not save-enabled?)
                 :on-click #(==> [::events/save-new-site data])}]])
 
@@ -1966,7 +2192,7 @@
 
 (defn default-tools
   [{:keys [tr]}]
-  (let [result-view (<== [:lipas.ui.search.subs/search-results-view])
+  (let [result-view (<== [:lipas.ui.search.subs/shown-results-view])
         mode-name (<== [::subs/mode-name])
         show-create-button? (<== [::subs/show-create-button?])
         ptv-dialog-open? (<== [:lipas.ui.subs/ptv-dialog-open?])
@@ -1988,7 +2214,10 @@
        {:container true
         :align-items "center"
         :spacing 1
-        :style {:padding-bottom "0.5em"}}
+        :style {:padding-bottom "0.5em"}
+        ;; The round buttons over the map: tint on hover, ring on focus.
+        :sx {"& .MuiFab-default" {"&:hover, &.Mui-focusVisible" {:background-color mui/turquoise-tint}
+                                  "&.Mui-focusVisible" mui/focus-ring}}}
 
        ;; Create sports site btn
        (when show-create-button?
@@ -2087,7 +2316,8 @@
        :search [search/search-view
                 {:tr tr
                  :on-result-click (fn [{:keys [lipas-id]}]
-                                    (==> [::events/show-sports-site lipas-id]))}])
+                                    (==> [::events/show-sports-site lipas-id
+                                          {:from-results? true}]))}])
 
      ;; Floating bottom toolbar
      (when show-tools?
@@ -2100,6 +2330,7 @@
         logged-in? (<== [:lipas.ui.subs/logged-in?])
         drawer-open? (<== [::subs/drawer-open?])
         width (mui/use-width)
+        phone? (= "xs" width)
         drawer-width (<== [::subs/drawer-width width])
         popup-ref (hooks/use-ref nil)]
 
@@ -2118,39 +2349,67 @@
       ;; Simplify tool container hack for Safari
       [simplify-tool-container]
 
+      [join-views/panel {:drawer-width (when drawer-open? drawer-width)}]
+
       (when-not drawer-open?
-        ;; Open Drawer Button
-        [layouts/floating-container {:background-color "transparent"}
-         [:> Toolbar {:disable-gutters true :style {:padding "8px 0px 0px 8px"}}
-          [:> Fab
-           {:size (if (utils/mobile? width) "small" "medium")
-            :on-click #(==> [::events/toggle-drawer])
-            :color "secondary"}
-           [:> Icon "search"]]]])
+        ;; Open Drawer Button: an indigo tab in the
+        ;; top-left corner, mirroring the mini-nav block on the right.
+        [layouts/floating-container {:top 0 :left 0 :background-color "transparent"}
+         [:> Button
+          {:on-click #(==> [::events/toggle-drawer])
+           :aria-label (tr :search/search)
+           :start-icon (r/as-element [:> Icon {:sx {:color mui/turquoise}} "search"])
+           :sx {:height "48px" :px 2
+                :border-radius "0 0 24px 0"
+                :background-color mui/primary :color "#fff"
+                :font-family mui/font-family :font-size "1.2rem" :font-weight 800
+                "&:hover" {:background-color mui/indigo-dark}}}
+          (tr :menu/headline)]])
 
       ;; Closable left sidebar drawer
       [:> Drawer
        {:variant "persistent"
-        :PaperProps {:style {:width drawer-width}}
+        :PaperProps {:id editing/drawer-id :style {:width drawer-width}}
         :SlideProps {:direction "down"}
         :open drawer-open?}
 
-       ;; Close button
-       [:> Button
-        {:on-click #(==> [::events/toggle-drawer])
-         :style {:min-height "36px" :margin-bottom "1em"}
-         :variant "outlined"
-         :color "inherit"}
-        [:> Icon "expand_less"]]
+       ;; Close button. The panel opens with the service
+       ;; bar (LIPAS | page), sticky, with the collapse button on its left so
+       ;; the mini-nav can cover the right end when the panel is full width.
+       [mui/mui-theme-provider {:theme mui/jyu-theme-dark}
+        [:> Toolbar
+         {:disable-gutters true
+          :sx {:min-height "48px !important" :pl 0.5 :pr 2 :mb 2
+               :position "sticky" :top 0 :z-index 2
+               :background-color mui/primary :color "#fff"}}
+         [:> IconButton
+          {:on-click #(==> [::events/toggle-drawer])
+           :aria-label (tr :actions/close)
+           :sx (assoc nav/bar-button-sx :mr 0.5 :color mui/turquoise)}
+          [:> Icon "expand_less"]]
+         [nav/header-text {:tr tr}]]]
 
        ;; Content
        [map-contents-view {:tr tr :logged-in? logged-in? :width width}]]]
+
+     ;; On phones the bottom right controls have no room for the ruler
+     (when phone?
+       [layouts/floating-container
+        {:bottom "6.5em"
+         :left "0.5em"
+         :background-color "transparent"}
+        [ruler-help {:tr tr}]
+        [:> Box {:sx #js {:width "fit-content"}}
+         [ruler-btn {:tr tr}]]])
 
      ;; Floating container (bottom right)
      [layouts/floating-container
       {:bottom "0.2em"
        :right "3.5em"
        :background-color "transparent"}
+
+      (when-not phone?
+        [ruler-help {:tr tr}])
 
       [:> Stack
        {:direction "row"
@@ -2160,11 +2419,17 @@
        [:> Grid2
         {:container true
          :spacing 1
-         :sx #js {:bgcolor mui/gray2
-                  :padding 1
-                  :justifyContent "center"
-                  :alignItems "center"
-                  :border-radius 4}
+         ;; White, square, indigo icons (green while a
+         ;; tool's panel is open)
+         :sx {:bgcolor "#fff"
+              :padding 1
+              :justify-content "center"
+              :align-items "center"
+              :box-shadow 2
+              "& .MuiPaper-root" {:box-shadow "none"}
+              "& .MuiIconButton-root" mui/icon-hover-sx
+              "& .MuiIconButton-root:not(.MuiIconButton-colorSecondary)" {:color mui/primary}
+              "& .MuiIcon-root:not(.MuiIcon-colorSecondary)" {:color mui/primary}}
          :wrap "nowrap"}
 
         ;; Feedback btn
@@ -2176,6 +2441,11 @@
         [:> Grid
          [:> Paper {:style {:background-color "rgba(255,255,255,0.9)"}}
           [user-location-btn {:tr tr}]]]
+
+        ;; Ruler
+        (when-not phone?
+          [:> Grid
+           [ruler-btn {:tr tr}]])
 
         ;; Overlay selector
         [:> Grid

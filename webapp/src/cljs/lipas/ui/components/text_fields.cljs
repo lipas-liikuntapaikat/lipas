@@ -31,7 +31,7 @@
 (defn ->adornment [s]
   {:endAdornment
    (r/as-element
-     [:> InputAdornment s])})
+     [:> InputAdornment {:position "end"} s])})
 
 ;; TODO maybe one magic regexp needed here?
 (defn coerce [type s]

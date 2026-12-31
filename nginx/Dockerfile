@@ -13,7 +13,10 @@
 
 FROM nginx:stable AS builder
 
-RUN apt-get update \
+# Debian's mirror over https: some hosts' networks let only port 443 out.
+# The base image has the CA certificates apt needs for it.
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates cmake gcc git libc6-dev libpcre2-dev make wget zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*

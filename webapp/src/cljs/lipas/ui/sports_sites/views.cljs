@@ -178,6 +178,15 @@
                       :on-change #()
                       :disabled true}]})
 
+     ;; Year of permanent closure: set by the removal dialog, read-only here
+     (when-let [year (:decommission-year display-data)]
+       {:label (tr :lipas.sports-site/decommission-year)
+        :value year
+        :form-field [text-fields/text-field
+                     {:value year
+                      :on-change #()
+                      :disabled true}]})
+
      ;; Status
      (when (allow-editing-status? tr display-data)
        {:label (tr :lipas.sports-site/status)
@@ -761,7 +770,7 @@
          [:<>
 
          ;; Pools
-          [:> Typography {:variant "body2"}
+          [:> Typography {:variant "body2" :sx {:font-weight 600}}
            (tr :lipas.swimming-pool.pools/headline)]
           [pools-field
            {:tr tr
@@ -769,7 +778,7 @@
             :read-only? read-only?}]
 
          ;; Slides
-          [:> Typography {:variant "body2"}
+          [:> Typography {:variant "body2" :sx {:font-weight 600}}
            (tr :lipas.swimming-pool.slides/headline)]
           [slides-field
            {:tr tr
@@ -1143,47 +1152,65 @@
           :items sites}]]]]]))
 
 (defn delete-dialog [{:keys [tr lipas-id on-close]}]
-  (let [locale (tr)
-        data (<== [::subs/latest-rev lipas-id])
-        statuses (<== [::subs/delete-statuses])
-        status (<== [::subs/selected-delete-status])
-        year (<== [::subs/selected-delete-year])
-        can-publish? (<== [:lipas.ui.user.subs/permission-to-publish? lipas-id])
-        draft? (not can-publish?)]
+  (r/with-let [remind? (r/atom false)]
+    (let [locale (tr)
+          data (<== [::subs/latest-rev lipas-id])
+          statuses (<== [::subs/delete-statuses])
+          status (<== [::subs/selected-delete-status])
+          year (<== [::subs/selected-delete-year])
+          can-publish? (<== [:lipas.ui.user.subs/permission-to-publish? lipas-id])
+          draft? (not can-publish?)
+          temporary? (= "out-of-service-temporarily" status)]
 
-    [dialogs/dialog
-     {:title (tr :lipas.sports-site/delete (:name data))
-      :cancel-label (tr :actions/cancel)
-      :on-close on-close
-      :save-enabled? (some? status)
-      :on-save (fn []
-                 (==> [::events/delete data status year draft?])
-                 (on-close))
-      :save-label (tr :actions/delete)}
+      [dialogs/dialog
+       {:title (tr :lipas.sports-site/delete (:name data))
+        :cancel-label (tr :actions/cancel)
+        :on-close on-close
+        :save-enabled? (some? status)
+        :on-save (fn []
+                   (==> [::events/delete data status year draft?
+                         (when (and temporary? @remind?)
+                           (tr :reminders/placeholder (:name data)
+                               (-> js/window .-location .-href)))])
+                   (on-close))
+        :save-label (tr :actions/delete)}
 
-     [:> FormGroup
-      [selects/select
-       {:label (tr :lipas.sports-site/delete-reason)
-        :required true
-        :value status
-        :items statuses
-        :on-change #(==> [::events/select-delete-status %])
-        :value-fn first
-        :label-fn (comp locale second)}]
+       [:> FormGroup
+        [selects/select
+         {:label (tr :lipas.sports-site/delete-reason)
+          :required true
+          :value status
+          :items statuses
+          :on-change #(==> [::events/select-delete-status %])
+          :value-fn first
+          :label-fn (comp locale second)}]
 
-      (when (= "out-of-service-permanently" status)
-        [selects/year-selector
-         {:label (tr :time/year)
-          :value year
-          :on-change #(==> [::events/select-delete-year %])}])
+        (when (= "out-of-service-permanently" status)
+          [selects/year-selector
+           {:label (tr :time/year)
+            :value year
+            :on-change #(==> [::events/select-delete-year %])}])
+
+      ;; A temporary closure is easily forgotten: offer a reminder to check
+      ;; whether the facility is open again.
+        (when temporary?
+          [checkboxes/checkbox
+           {:label (tr :reminders/remind-after-closing)
+            :value @remind?
+            :on-change #(reset! remind? %)}])
 
       ;; If this facility is integrated to PTV, a permanently-out / incorrect-data
-      ;; deletion also archives the PTV service-location. Surface it here, where
-      ;; the user is consciously marking the facility gone.
-      (when (and (contains? #{"out-of-service-permanently" "incorrect-data"} status)
-                 (ptv-data/is-sent-to-ptv? data))
-        [:> Alert {:severity "info" :sx #js {:mt 2}}
-         (tr :ptv/delete-will-archive)])]]))
+      ;; deletion also archives the PTV service-location: at once when the user
+      ;; manages PTV for the site's municipality, otherwise once a PTV manager
+      ;; does it (D2). Surface it here, where the user is consciously marking
+      ;; the facility gone.
+        (when (and (contains? #{"out-of-service-permanently" "incorrect-data"} status)
+                   (ptv-data/is-sent-to-ptv? data))
+          [:> Alert {:severity "info" :sx #js {:mt 2}}
+           (tr (if (<== [:lipas.ui.user.subs/check-privilege
+                         {:city-code (-> data :location :city :city-code)} :ptv/manage])
+                 :ptv/delete-will-archive
+                 :ptv/delete-waits-for-archive))])]])))
 
 (defn site-view [{:keys [title on-close close-label bottom-actions lipas-id]}
                  & contents]
@@ -1242,7 +1269,9 @@
           labels {:distance-m (tr :sports-site.elevation-profile/distance-from-start-m)
                   :distance-km (tr :sports-site.elevation-profile/distance-from-start-km)
                   :elevation-m (tr :sports-site.elevation-profile/height-from-sea-level-m)}
-          data (nth elevation @selected-segment)]
+          data (nth elevation @selected-segment)
+          ;; Every segment to the same scale, so that they can be compared
+          elevations (->> elevation (mapcat identity) (keep :elevation-m))]
       [:> Grid {:container true :spacing 2}
        [:> Grid {:item true :xs 12}
         [:> Grid
@@ -1257,7 +1286,7 @@
             :style {:min-width "120px"}
             :value @selected-segment
             :value-fn identity
-            :label-fn (fn [n] (str "Osa " (inc n)))
+            :label-fn (fn [n] (tr :sports-site.elevation-profile/segment (inc n)))
             :sort-fn identity
             :on-change (fn [i] (reset! selected-segment i))}]]
          [:> Grid {:item true}
@@ -1275,6 +1304,8 @@
         [lazy/lazy-view {:loadable lazy/elevation-area-chart}
          {:data data
           :labels labels
+          :elevation-range (when (seq elevations)
+                             [(apply min elevations) (apply max elevations)])
           :on-hover (fn [segment-data]
                       (==> [:lipas.ui.map.events/show-elevation-marker
                             (clj->js segment-data)]))

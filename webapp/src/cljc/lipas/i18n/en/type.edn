@@ -1,4 +1,7 @@
-{:count "Total types",
+{:LineString "Route",
+ :Point "Point",
+ :Polygon "Area",
+ :count "Total types",
  :geometry "Geometry",
  :main-categories "Main categories",
  :main-category "Main category",

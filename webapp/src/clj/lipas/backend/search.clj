@@ -4,11 +4,27 @@
     [clojure.string :as str]
     [lipas.data.prop-types :as prop-types]
     [qbits.spandex :as es]
-    [qbits.spandex.utils :as es-utils]))
+    [qbits.spandex.utils :as es-utils]
+    [taoensso.timbre :as log]))
 
 (def es-type "_doc") ; See https://bit.ly/2wslBqY
 
 (def legacy-date-format "yyyy-MM-dd HH:mm:ss.SSS")
+
+(def max-result-window
+  "`index.max_result_window` per index: the largest `from + size` Elasticsearch
+  accepts for a plain (non-`search_after`) search. Anything above it is
+  rejected with an error, so paging callers — `lipas.backend.api.v2` and
+  `lipas.backend.api.v1.search` — have to check the requested page against this
+  rather than let ES turn a deep page into a 500. Kept here next to the index
+  settings that apply it, because the two must never drift apart.
+
+  The legacy index holds the same sports sites as `:sports-site` (49k and
+  growing), so it gets the same window: at ES's 10000 default most of the
+  corpus was simply unreachable through the V1 list route."
+  {:sports-site 60000
+   :legacy-sports-site 60000
+   :lois 50000})
 
 (defn create-cli
   [{:keys [hosts user password]}]
@@ -60,6 +76,33 @@
    :fields {:keyword {:type "keyword"}
             :sort    (collation-field language)}})
 
+(def ^:private text-with-keyword
+  "Full-text searchable, with a `keyword` sub-field for exact match /
+  aggregations."
+  {:type "text" :fields {:keyword {:type "keyword"}}})
+
+(def ^:private search-meta-sort-fields
+  "Sort-only keys for the free-text columns of the results table
+  (lipas.utils/->sortable-text). The payload fields themselves can't carry
+  these: a value like \"-\" — what users type into a mandatory field they have
+  nothing to put in — is legal content that must be returned as-is, but
+  sorting on it puts a block of apparently empty rows at the top in ascending
+  order, above the real data, while rows with no value at all sort to the
+  bottom. ->sortable-text yields nil for those, so the field is absent here
+  and both kinds of empty sort to the same end. Single-value, no locale
+  variants, hence one Finnish collation like search-meta.name."
+  {:search-meta.sort.marketing-name (collation-field "fi")
+   :search-meta.sort.www (collation-field "fi")
+   :search-meta.sort.email (collation-field "fi")
+   :search-meta.sort.phone-number (collation-field "fi")
+   :search-meta.sort.address (collation-field "fi")
+   :search-meta.sort.postal-office (collation-field "fi")})
+
+(def ^:private size-fields
+  "See lipas.backend.gis/total-size"
+  {:search-meta.location.size.area-m2 {:type "long"}
+   :search-meta.location.size.length-m {:type "long"}})
+
 ;; Helper functions for generating explicit ES mappings from prop-types
 
 (defn- prop-type->es-mapping
@@ -104,6 +147,7 @@
          :type.type-code {:type "integer"}  ; queried by V2 API filter
          :type.size-category {:type "keyword"}  ; ice halls have size category (small/competition/large)
          :construction-year {:type "integer"}  ; might be used for range queries
+         :decommission-year {:type "integer"}  ; decommissioned-sites stats
          :admin {:type "keyword"}  ; queried by V2 API filter
          :owner {:type "keyword"}  ; queried by V2 API filter
          ;; org-management ownership fields carried in the document (the
@@ -118,24 +162,20 @@
          :name-localized.se (text-with-sort "sv")
          :name-localized.en (text-with-sort "en")
          ;; Free-text user-entered fields the results table offers as sort
-         ;; columns. The data is a case mess (HELSINKI / helsinki / Helsinki),
-         ;; so sorting on the plain keyword sub-field puts every lowercase
-         ;; value after the entire uppercase alphabet. The collation `sort`
-         ;; sub-field orders them case-insensitively. Single-value fields with
-         ;; no per-locale variants, hence one Finnish collation like
-         ;; search-meta.name.
-         :marketing-name (text-with-sort "fi")
-         :www (text-with-sort "fi")
-         :email (text-with-sort "fi")  ; simple_query_string queries this
-         :phone-number (text-with-sort "fi")  ; simple_query_string queries this
+         ;; columns. They sort on search-meta.sort.* rather than a `sort`
+         ;; sub-field of their own — see the search-meta-sort-fields comment.
+         :marketing-name text-with-keyword
+         :www text-with-keyword
+         :email text-with-keyword  ; simple_query_string queries this
+         :phone-number text-with-keyword  ; simple_query_string queries this
          :renovation-years {:type "integer"}  ; sortable column (array; asc sorts by min)
          :comment {:type "text" :fields {:keyword {:type "keyword"}}}
          ;; Location fields that ARE QUERIED
          :location.city.city-code {:type "integer"}  ; queried by V2 API filter
          :location.city.neighborhood {:type "text" :fields {:keyword {:type "keyword"}}}
-         :location.address (text-with-sort "fi")
+         :location.address text-with-keyword
          :location.postal-code {:type "keyword"}
-         :location.postal-office (text-with-sort "fi")}
+         :location.postal-office text-with-keyword}
 
         ;; Geographic fields
         geo-fields
@@ -145,9 +185,6 @@
          :search-meta.location.geometries {:type "geo_shape"}}
 
         ;; Search-meta enrichment fields (multilingual and computed)
-        ;; Name fields use text for case-insensitive search + keyword subfield for sorting
-        text-with-keyword {:type "text" :fields {:keyword {:type "keyword"}}}
-
         ;; Name fields the UI offers as sort columns get an icu_collation_keyword
         ;; `sort` sub-field (see text-with-sort). LIPAS locale `se` is Swedish,
         ;; hence the "sv" ICU collation.
@@ -162,9 +199,11 @@
          :search-meta.location.city.name.fi (text-with-sort "fi")
          :search-meta.location.city.name.se (text-with-sort "sv")
          :search-meta.location.city.name.en (text-with-sort "en")
+         :search-meta.location.province.id {:type "integer"}
          :search-meta.location.province.name.fi text-with-keyword
          :search-meta.location.province.name.se text-with-keyword
          :search-meta.location.province.name.en text-with-keyword
+         :search-meta.location.avi-area.id {:type "integer"}
          :search-meta.location.avi-area.name.fi text-with-keyword
          :search-meta.location.avi-area.name.se text-with-keyword
          :search-meta.location.avi-area.name.en text-with-keyword
@@ -258,13 +297,15 @@
         ;; Combine all mappings
         all-properties (merge core-fields
                               geo-fields
+                              size-fields
+                              search-meta-sort-fields
                               search-meta-fields
                               property-mappings
                               legacy-property-mappings
                               disabled-fields)]
 
     {:settings
-     {:max_result_window 60000
+     {:max_result_window (:sports-site max-result-window)
       :index {:mapping   {:total_fields {:limit total-fields-limit}}
               :analysis  folding-analysis}}
      :mappings
@@ -283,6 +324,20 @@
                  {:id         {:type "keyword"}
                   :doc-status {:type "keyword"}
                   :created-at {:type "date"}
+                  ;; PTV adoption dashboards aggregate over the revision history
+                  ;; (e.g. first :ptv revision per site). Unindexed, every such
+                  ;; query needs a _source runtime script over all revisions (~30s
+                  ;; on prod), so index the scalar integration fields. dynamic false
+                  ;; keeps the localized texts and audit in _source only.
+                  :ptv        {:dynamic false
+                               :properties
+                               {:org-id              {:type "keyword"}
+                                :sync-enabled        {:type "boolean"}
+                                :publishing-status   {:type "keyword"}
+                                :last-sync           {:type "date" :ignore_malformed true}
+                                :service-ids         {:type "keyword"}
+                                :service-channel-ids {:type "keyword"}
+                                :languages           {:type "keyword"}}}
                   :author     {:dynamic false
                                :properties
                                {:id          {:type "keyword"}
@@ -340,6 +395,29 @@
      :tool-rounds        {:type "integer"}
      :budget-exhausted?  {:type "boolean"}}}})
 
+(def lois-properties
+  "The fields of the lois index the LOI search depends on. The rest of a LOI
+  is mapped dynamically. Startup also puts these onto an existing index
+  (`put-lois-fields!`), so saves carry a field added here at once, and a LOI
+  reindex (`lipas.search-indexer/reindex-lois!`) fills it in for the rest.
+
+  Each is declared as ES would map it dynamically (long, text with a keyword
+  sub-field), so a LOI indexed before startup has put them can't make the
+  put conflict."
+  (let [text {:type "text"
+              :fields {:keyword {:type "keyword" :ignore_above 256}}}
+        localized-text {:properties {:fi text :se text :en text}}]
+    {:event-date {:type "date"}
+     :search-meta
+     {:properties
+      {:location {:properties
+                  {:wgs84-point {:type "geo_point"}
+                   :geometries {:type "geo_shape"}
+                   :city-codes {:type "long"}
+                   :city-names text}}
+       :loi-type {:properties {:name localized-text}}
+       :loi-category {:properties {:name localized-text}}}}}))
+
 (def mappings
   "All Elasticsearch index mappings. Used by system initialization and tests."
   {:sports-site   (generate-explicit-mapping)
@@ -347,18 +425,15 @@
    :kb            kb-mapping
    :assistant     assistant-logs-mapping
    :lois          {:settings
-                   {:max_result_window 50000
+                   {:max_result_window (:lois max-result-window)
                     :index {:analysis folding-analysis}}
                    :mappings
                    {:date_detection false
-                    :properties
-                    {:event-date {:type "date"}
-                     :search-meta.location.wgs84-point
-                     {:type "geo_point"}
-                     :search-meta.location.geometries
-                     {:type "geo_shape"}}}}
+                    :properties lois-properties}}
    :legacy-sports-site
-   {:mappings
+   {:settings
+    {:max_result_window (:legacy-sports-site max-result-window)}
+    :mappings
     {:date_detection false
      :properties
      {;; Raw GeoJSON kept in _source for API responses only. Must not be
@@ -409,6 +484,33 @@
                       :url    (es-utils/url [index])
                       :body   mappings}))
 
+(def added-sports-site-fields
+  "Fields added to the strict :sports-site (and :analytics) mapping after the
+  live indices were created. A strict index rejects every document carrying
+  an unmapped field, so until the next full reindex each save of such a
+  document would fail after its DB commit. ES does accept new fields on an
+  existing mapping: startup puts these onto existing indices
+  (`put-added-fields!`). Keep them identical to `generate-explicit-mapping`."
+  (merge {:decommission-year {:type "integer"}}
+         search-meta-sort-fields
+         size-fields))
+
+(defn put-added-fields!
+  "Adds `added-sports-site-fields` to the mapping of existing `index`."
+  [client index]
+  (es/request client {:method :put
+                      :url    (es-utils/url [index "_mapping"])
+                      :body   {:properties added-sports-site-fields}}))
+
+(defn put-lois-fields!
+  "Adds `lois-properties` to the mapping of existing lois `index`. Fields it
+  already has are left as they are; ES refuses a changed type, which is
+  never what this is for."
+  [client index]
+  (es/request client {:method :put
+                      :url    (es-utils/url [index "_mapping"])
+                      :body   {:properties lois-properties}}))
+
 (defn delete-index!
   [client index]
   (es/request client {:method :delete
@@ -451,11 +553,14 @@
                              {:status (when (instance? clojure.lang.IExceptionInfo resp)
                                         (-> resp ex-data :status))}
                              resp)))
-           (->> resp
-                :body
-                :items
-                (map (comp :result second first))
-                frequencies)))))))
+           ;; ES rejects documents one by one (an invalid geo_shape, say) and
+           ;; still answers 200, so name them: the counts only say `nil`.
+           (let [items (map (comp second first) (-> resp :body :items))]
+             (doseq [{:keys [_id _index error]} items
+                     :when error]
+               (log/error "Elasticsearch rejected document" _id "in" _index "-"
+                          (:type error) (:reason error)))
+             (frequencies (map :result items)))))))))
 
 (defn bulk-index-sync!
   ([client data]
@@ -485,11 +590,20 @@
     (not-empty (keys (:body res)))))
 
 (defn swap-alias!
-  "Swaps alias to point to new-idx. Possible existing aliases will be removed."
+  "Swaps alias to point to new-idx. Possible existing aliases will be removed.
+
+  An index that has the alias's own name is deleted in the same atomic
+  request: Elasticsearch refuses an alias whose name an index already has.
+  On a new cluster the backend's startup creates such an index for every
+  configured name (see `:lipas/search`), so the first reindex would fail."
   [client {:keys [new-idx alias] :or {alias "sports_sites"}}]
   (let [old-idxs (current-idxs client {:alias alias})
-        actions  (-> (map #(hash-map :remove {:index % :alias alias}) old-idxs)
-                     (conj {:add {:index new-idx :alias alias}}))]
+        index-of-same-name? (and (empty? old-idxs) (index-exists? client alias))
+        actions  (cond-> (mapv #(hash-map :remove {:index % :alias alias}) old-idxs)
+                   index-of-same-name? (conj {:remove_index {:index alias}})
+                   :always (conj {:add {:index new-idx :alias alias}}))]
+    (when index-of-same-name?
+      (log/warn "Deleting index" alias "to make it an alias of" new-idx))
     (es/request client {:method :post
                         :url    (es-utils/url [:_aliases])
                         :body   {:actions actions}})

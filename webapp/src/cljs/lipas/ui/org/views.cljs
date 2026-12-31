@@ -20,6 +20,7 @@
             ["@mui/material/FormControl$default" :as FormControl]
             ["@mui/material/FormControlLabel$default" :as FormControlLabel]
             ["@mui/material/FormGroup$default" :as FormGroup]
+            ["@mui/material/FormHelperText$default" :as FormHelperText]
             ["@mui/material/GridLegacy$default" :as Grid]
             ["@mui/material/Icon$default" :as Icon]
             ["@mui/material/IconButton$default" :as IconButton]
@@ -55,9 +56,11 @@
             [lipas.ui.components.buttons :as buttons]
             [lipas.ui.components.selects :as selects]
             [lipas.ui.components.text-fields :as text-fields]
+            [lipas.ui.org.edit-grants :as edit-grants]
             [lipas.ui.org.events :as events]
             [lipas.ui.org.subs :as subs]
             [lipas.ui.roles.editor :as role-editor]
+            [lipas.ui.site-notes.org-tab :as site-notes]
             [lipas.ui.subs :as ui-subs]
             [lipas.utils :as utils]
             [malli.core :as m]
@@ -79,6 +82,10 @@
 
 (defn org-type-label [tr type]
   (some (fn [[k tr-key]] (when (= k type) (tr tr-key))) org-type-options))
+
+(def access-level-options
+  [["ptv-only" :lipas.org/access-level-ptv-only]
+   ["org-management" :lipas.org/access-level-org-management]])
 
 (defn role-grant-text
   "Plain-language description of a single catalog role-spec. Data-driven from the
@@ -134,7 +141,14 @@
         ptv-config (or (:ptv-data org) {})
         ptv-enabled? (and (:sync-enabled ptv-config)
                           (not (str/blank? (:org-id ptv-config))))
-        ptv-config-valid? (m/validate org-schema/ptv-config-update (utils/clean ptv-config))]
+        ptv-config-valid? (m/validate org-schema/ptv-config-update (utils/clean ptv-config))
+        ptv-org-id (:org-id ptv-config)
+        language-usage (when (and is-lipas-admin? (not (str/blank? ptv-org-id)))
+                         @(rf/subscribe [::subs/ptv-language-usage ptv-org-id]))]
+
+    ;; for warning before a language is removed (fetched once per PTV org)
+    (when (and is-lipas-admin? (not (str/blank? ptv-org-id)) (nil? language-usage))
+      (rf/dispatch [::events/fetch-ptv-language-usage ptv-org-id]))
 
     [:> Box {:sx {:p 2}}
      [:> Typography {:variant "h5" :sx {:mb 2}}
@@ -148,9 +162,9 @@
         [:span
          (tr :lipas.org.ptv/integration-not-enabled-1)
          (tr :lipas.org.ptv/please-contact)
-         [:a {:href "mailto:lipasinfo@jyu.fi"
+         [:a {:href "mailto:lipas@lvv.fi"
               :style {:color "inherit" :text-decoration "underline"}}
-          "lipasinfo@jyu.fi"]
+          "lipas@lvv.fi"]
          (tr :lipas.org.ptv/integration-not-enabled-2)])]
 
      ;; Show configuration to everyone, but only LIPAS admins can edit
@@ -211,6 +225,19 @@
         :required true
         :disabled (not is-lipas-admin?)
         :on-change #(rf/dispatch [::events/edit-org [:ptv-data :supported-languages] %])}]
+
+      ;; A language taken off removes its version from every location
+      ;; published in it, on their next syncs: say how many.
+      (let [enabled (set (:supported-languages ptv-config))]
+        (for [[lang n] (sort language-usage)
+              :when (and (pos? n) (not (contains? enabled (name lang))))]
+          ^{:key (name lang)}
+          [:> Alert {:severity "warning"}
+           (tr :lipas.org.ptv/language-removal-warning
+               (tr (keyword "ptv.review" (str "lang-adj-" (get {"fi" "fi" "se" "sv" "en" "en"}
+                                                               (name lang) "other")))
+                   (str/upper-case (name lang)))
+               n)]))
 
       ;; Sync enabled
       [:> FormControlLabel
@@ -393,6 +420,24 @@
         (for [[k tr-key] org-type-options]
           [:> MenuItem {:key k :value k} (tr tr-key)])]]
 
+      ;; Org-management access level: chosen at creation (create is lipas-admin
+      ;; only). Afterwards it changes only in the admin page's rollout tab.
+      (when is-new?
+        [:> FormControl
+         [:> InputLabel {:id "org-access-level"} (tr :lipas.org/access-level)]
+         [:> Select
+          {:labelId "org-access-level"
+           :value (or (:access-level org) org-schema/default-access-level)
+           :label (tr :lipas.org/access-level)
+           :onChange (fn [e] (rf/dispatch [::events/edit-org [:access-level] (.. e -target -value)]))}
+          (for [[k tr-key] access-level-options]
+            [:> MenuItem {:key k :value k} (tr tr-key)])]
+         [:> FormHelperText
+          (str (tr :lipas.org/access-level-ptv-only) ": "
+               (tr :lipas.org/access-level-ptv-only-desc) " "
+               (tr :lipas.org/access-level-org-management) ": "
+               (tr :lipas.org/access-level-org-management-desc))]])
+
       [text-fields/text-field-controlled
        {:label (tr :lipas.org/phone)
         :value (get-in org [:data :primary-contact :phone])
@@ -532,6 +577,29 @@
                             (reset! anchor nil))}
                 (role-label tr catalog rkey)])]])]))))
 
+(defn ptv-member-suggestions
+  "Accounts with PTV rights for this org's municipalities that aren't members.
+  Adding grants plain membership; roles are chosen in the table below. Confirmed
+  first: it changes membership and a stray click has no undo here."
+  [tr org-id]
+  (let [suggestions @(rf/subscribe [::subs/ptv-member-suggestions])
+        org-name (:name @(rf/subscribe [::subs/editing-org]))]
+    (when (seq suggestions)
+      [:> Alert {:severity "info" :sx {:mb 2}}
+       [:> Typography {:variant "subtitle2"} (tr :lipas.org/ptv-suggestions-title)]
+       [:> Typography {:variant "body2" :sx {:mb 1}} (tr :lipas.org/ptv-suggestions-note)]
+       (for [{:keys [user-id name username]} suggestions]
+         [:> Box {:key user-id :sx {:display "flex" :alignItems "center" :gap 1 :mb 0.5}}
+          [:> Typography {:variant "body2"} (if (seq name) name username)]
+          [:> Button {:size "small" :variant "outlined"
+                      :on-click #(rf/dispatch
+                                   [:lipas.ui.events/confirm
+                                    (tr :lipas.org/ptv-suggestion-confirm
+                                        (if (seq name) name username) org-name)
+                                    (fn []
+                                      (rf/dispatch [::events/add-suggested-ptv-member org-id user-id]))])}
+           (tr :lipas.org/ptv-suggestion-add)]])])))
+
 (defn members-tab [tr org-id]
   (let [org-users @(rf/subscribe [::subs/org-users])
         catalog @(rf/subscribe [::subs/org-templates])
@@ -539,6 +607,9 @@
     [:> Box {:sx {:p 2}}
      [:> Typography {:variant "body2" :color "text.secondary" :sx {:mb 2}}
       (tr :lipas.org/members-plane-note)]
+     (when can-manage?
+       [ptv-member-suggestions tr org-id])
+
      (when can-manage?
        [:> Box {:sx {:mb 1}}
         [invite-member tr org-id]
@@ -564,7 +635,12 @@
               [:> TableCell {:align "right"}
                [:> IconButton
                 {:size "small" :color "error"
-                 :on-click (fn [] (rf/dispatch [::events/remove-member org-id (:id member)]))}
+                 :on-click (fn []
+                             (rf/dispatch
+                               [:lipas.ui.events/confirm
+                                (tr :lipas.org/remove-member-confirm
+                                    (or (:email member) (:username member)))
+                                #(rf/dispatch [::events/remove-member org-id (:id member)])]))}
                 [:> DeleteIcon]]])])]]
        [:> Typography {:color "text.secondary"} (tr :lipas.org/no-members)])]))
 
@@ -591,11 +667,12 @@
        (mapv key)))
 
 (def catalog-presets
-  "Common templates, one click to drop in and then tweak. Labels are editable."
-  [{:key :editor   :label "Muokkaaja"     :roles [{:role "org-editor"}]}
-   {:key :ptv      :label "PTV"           :roles [{:role "ptv-manager" :city-code []}]}
-   {:key :activity :label "Aktiviteetti"  :roles [{:role "activities-manager" :activity []}]}
-   {:key :type     :label "Tyyppi"        :roles [{:role "type-manager" :type-code []}]}])
+  "Common templates, one click to drop in and then tweak. Labels are editable;
+  the default label is translated into the admin's language when added."
+  [{:key :editor   :label-key :lipas.org/template-preset-editor   :roles [{:role "org-editor"}]}
+   {:key :ptv      :label-key :lipas.org/template-preset-ptv      :roles [{:role "ptv-manager" :city-code []}]}
+   {:key :activity :label-key :lipas.org/template-preset-activity :roles [{:role "activities-manager" :activity []}]}
+   {:key :type     :label-key :lipas.org/template-preset-type     :roles [{:role "type-manager" :type-code []}]}])
 
 (defn catalog-template-editor
   "One template = a human-readable label + 1..N role-specs built with the shared
@@ -631,6 +708,7 @@
             {:spec spec
              :roles catalog-roles
              :hide-context-keys #{:org-id}
+             :org-catalog? true
              :on-role-change (fn [role] (rf/dispatch [::events/set-template-role tkey idx role]))
              :on-context-change (fn [k vals] (rf/dispatch [::events/set-template-role-context tkey idx k vals]))
              :tr tr}]]
@@ -658,6 +736,7 @@
         (tr :lipas.org/ownership-rule-help)]
        [:> Alert {:severity "warning" :sx {:mb 2}}
         (tr :lipas.org/ownership-lock-note)]
+       [edit-grants/grant-instead-hint {:tr tr :org-id org-id :site-filter ownership}]
        [:> Stack {:spacing 2 :sx {:max-width 600}}
         [selects/city-selector
          {:label (tr :lipas.org.ptv/cities-label)
@@ -717,10 +796,11 @@
 
         ;; presets + add custom
         [:> Box {:sx {:display "flex" :gap 1 :flex-wrap "wrap" :mb 2}}
-         (for [p catalog-presets]
+         (for [p catalog-presets
+               :let [label (tr (:label-key p))]]
            [:> Button {:key (name (:key p)) :size "small" :variant "outlined"
-                       :on-click #(rf/dispatch [::events/add-template p])}
-            (str "+ " (:label p))])
+                       :on-click #(rf/dispatch [::events/add-template (assoc p :label label)])}
+            (str "+ " label)])
          [:> Button {:size "small" :variant "contained"
                      :on-click #(rf/dispatch [::events/add-template {:label ""}])}
           [:> Icon {:sx {:mr 0.5} :fontSize "small"} "add"]
@@ -789,11 +869,14 @@
 
 (defn site-edit-history-section
   "Per-revision edit history for the expanded site, lazily fetched on expand
-  and cached per lipas-id. Branches on which key the backend sent (GDPR, F38):
-  rows carry `:author` (email, lipas-admins with :users/manage only) OR
-  `:author-role` (coarse role label — admin/municipality/organization/other —
-  no person identifier, everyone else). Capped to the most recent revisions to
-  keep the accordion DOM bounded on long-lived sites."
+  and cached per lipas-id. Branches on which key the backend sent: rows carry
+  `:author` — already rendered at the viewer's tier server-side, a full email
+  for LIPAS/org admins and a masked one for org members and the site's own
+  editors — OR `:author-role` (coarse role label —
+  admin/municipality/organization/other, no person identifier) for viewers with
+  no relationship to the site (GDPR, F38). The FE never decides how much to
+  reveal. Capped to the most recent revisions to keep the accordion DOM bounded
+  on long-lived sites."
   [tr lipas-id]
   (let [history @(rf/subscribe [::subs/site-edit-history lipas-id])
         total   (count history)
@@ -830,7 +913,14 @@
     (fn [tr org-id site]
       (let [lipas-id      (:lipas-id site)
             editors       @(rf/subscribe [::subs/site-editors lipas-id])
-            can-grant?    @(rf/subscribe [::subs/can? :org/grant-site-edit org-id])
+            lipas-admin?  @(rf/subscribe [::subs/is-lipas-admin])
+            org-admin?    @(rf/subscribe [::subs/can? :org/grant-site-edit org-id])
+            ;; Sharing is the OWNER org's call (or a LIPAS admin's), so an org
+            ;; viewing a site shared with it gets no sharing controls; it can
+            ;; only give up its own access. Mirrors the backend rules.
+            can-grant?    (or lipas-admin?
+                              (and org-admin?
+                                   (= (str org-id) (str (:id (:owner-org editors))))))
             user-orgs     @(rf/subscribe [::subs/user-orgs])
             grant-options (->> user-orgs
                                (remove #(= (str (:id %)) (str org-id)))
@@ -846,7 +936,11 @@
                      {:key (str "grant-" (:id g)) :label (:name g)
                       :tag (tr :lipas.org/role-shared)
                       :tooltip (tr :lipas.org/role-shared-tooltip)
-                      :on-delete (when can-grant?
+                      :on-delete (cond
+                                   (and org-admin? (= (str org-id) (str (:id g))))
+                                   (fn [] (rf/dispatch [::events/open-waive-dialog org-id [site]]))
+
+                                   can-grant?
                                    (fn [] (rf/dispatch [::events/revoke-site-edit
                                                         org-id lipas-id (str (:id g))])))})
                    ;; orgs whose role-template catalog grants full edit on this
@@ -859,14 +953,19 @@
                      {:key (str "act-" (:id a)) :label (:name a)
                       :tag (tr :lipas.org/role-activity)
                       :tooltip (tr :lipas.org/role-activity-tooltip)})
-                   (for [u (:legacy-users editors)]
-                     {:key (str "legacy-" (:email u)) :label (:email u)
+                   ;; Person rows. :email arrives already rendered at the
+                   ;; viewer's tier (full / masked / absent) — the FE never
+                   ;; decides how much to reveal. Keys are positional because a
+                   ;; masked address is not unique (two colleagues on the same
+                   ;; domain with same-length names collapse to one string).
+                   (for [[i u] (map-indexed vector (:legacy-users editors))]
+                     {:key (str "legacy-" i) :label (:email u)
                       :tag (tr :lipas.org/role-direct)
                       :tooltip (tr :lipas.org/role-direct-tooltip)})
                    ;; direct activity-only users: can edit the site's UTP data
                    ;; but not the site itself (same tag as activity orgs)
-                   (for [u (:legacy-activity-users editors)]
-                     {:key (str "legacy-act-" (:email u)) :label (:email u)
+                   (for [[i u] (map-indexed vector (:legacy-activity-users editors))]
+                     {:key (str "legacy-act-" i) :label (:email u)
                       :tag (tr :lipas.org/role-activity)
                       :tooltip (tr :lipas.org/role-direct-activity-tooltip)}))]
         [:> Box {:sx {:p 2 :bgcolor "action.hover"}}
@@ -1041,7 +1140,13 @@
             ;; releasing ownership is an org-admin action, independent of editor
             ;; rights — an admin without an editor role still needs checkboxes
             can-release?   @(rf/subscribe [::subs/can? :org/release-sites org-id])
-            selectable?    (or can-bulk-edit? can-release?)
+            can-waive?     @(rf/subscribe [::subs/can? :org/waive-edit-access org-id])
+            can-grant?     @(rf/subscribe [::subs/can? :org/grant-edit-access org-id])
+            selectable?    (or can-bulk-edit? can-release? can-waive?)
+            ;; a selection can mix owned and shared sites; each of the two
+            ;; giving-up actions applies to its own kind only
+            {selected-owned true selected-shared false}
+            (group-by (comp boolean :owned?) (filter (comp selected :lipas-id) editable))
             types          @(rf/subscribe [:lipas.ui.sports-sites.subs/active-types])
             cities         @(rf/subscribe [:lipas.ui.sports-sites.subs/cities-by-city-code])
             statuses       @(rf/subscribe [:lipas.ui.sports-sites.subs/statuses])
@@ -1104,7 +1209,16 @@
              [:> Button {:variant (if (= ownership-flt "granted") "contained" "outlined")
                          :size "small"
                          :on-click #(rf/dispatch [::bulk-ops-events/set-sites-filter :ownership "granted"])}
-              (str (tr :lipas.org/shared-with-us) " (" shared-count ")")]]
+              (str (tr :lipas.org/shared-with-us) " (" shared-count ")")]
+             (when can-grant?
+               [:> Button {:variant "outlined" :color "secondary" :size "small"
+                           :sx {:ml "auto"}
+                           ;; on a direct page load ::init-view runs again once
+                           ;; the orgs arrive, and that would close the dialog
+                           :disabled (nil? @(rf/subscribe [::subs/editing-org]))
+                           :on-click #(rf/dispatch [::events/open-grant-dialog org-id])}
+                [:> Icon {:sx {:mr 1}} "add"]
+                (tr :lipas.org/grant-open)])]
 
             ;; content filters — find sites to view / bulk-edit. Multi-select,
             ;; reusing the same grouped-type / admin / status pickers as the
@@ -1138,15 +1252,21 @@
             (when (and selectable? (seq selected))
               [:> Box {:sx {:display "flex" :gap 1 :mb 2 :align-items "center"
                             :p 1 :bgcolor "action.hover" :border-radius 1}}
-               [:> Typography {:variant "body2"}
+               [:> Typography {:variant "body2" :sx {:font-weight 600}}
                 (tr :lipas.bulk-operations/n-sites-selected (count selected))]
                [:> Box {:sx {:flex 1}}]
-               (when can-release?
+               (when (and can-release? (seq selected-owned))
                  [:> Button {:variant "outlined" :color "secondary" :size "small"
                              :on-click #(rf/dispatch [::events/open-release-dialog
-                                                      org-id (vec selected)])}
+                                                      org-id (mapv :lipas-id selected-owned)])}
                   [:> Icon {:sx {:mr 1}} "remove_circle_outline"]
-                  (tr :lipas.org/release-ownership)])
+                  (str (tr :lipas.org/release-ownership) " (" (count selected-owned) ")")])
+               (when (and can-waive? (seq selected-shared))
+                 [:> Button {:variant "outlined" :color "secondary" :size "small"
+                             :on-click #(rf/dispatch [::events/open-waive-dialog
+                                                      org-id selected-shared])}
+                  [:> Icon {:sx {:mr 1}} "remove_circle_outline"]
+                  (str (tr :lipas.org/waive-edit-access) " (" (count selected-shared) ")")])
                (when can-bulk-edit?
                  [:> Button {:variant "contained" :size "small"
                              :on-click #(rf/dispatch [::bulk-ops-events/set-current-step 1])}
@@ -1232,8 +1352,33 @@
 ;; History tab
 ;; ---------------------------------------------------------------------------
 
+(defn- history-change-text
+  "One entry of an org revision's change list (lipas.backend.org/diff-org-docs)
+  in the reader's language."
+  [tr catalog {:keys [change from to member]}]
+  (let [access-level (fn [v] (if v (tr (keyword :lipas.org (str "access-level-" v))) "–"))
+        roles        (fn [rs]
+                       (if (seq rs)
+                         (str/join ", " (map #(role-label tr catalog %) rs))
+                         "–"))]
+    (case change
+      "name"          (tr :lipas.org/history-change-name from to)
+      "type"          (tr :lipas.org/history-change-type
+                          (or (org-type-label tr from) from "–")
+                          (or (org-type-label tr to) to "–"))
+      "access-level"  (tr :lipas.org/history-change-access-level
+                          (access-level from) (access-level to))
+      "member-added"   (tr :lipas.org/history-change-member-added member)
+      "member-removed" (tr :lipas.org/history-change-member-removed member)
+      "roles-changed" (tr :lipas.org/history-change-roles-changed
+                          member (roles from) (roles to))
+      ("created" "contact" "instructions" "role-templates" "ownership" "ptv")
+      (tr (keyword :lipas.org (str "history-change-" change)))
+      (tr :lipas.org/history-change-other))))
+
 (defn history-tab [tr _org-id]
-  (let [history @(rf/subscribe [::subs/org-history])]
+  (let [history @(rf/subscribe [::subs/org-history])
+        catalog @(rf/subscribe [::subs/org-templates])]
     [:> Box {:sx {:p 2}}
      (if (seq history)
        [:> Table {:size "small"}
@@ -1241,7 +1386,7 @@
          [:> TableRow
           [:> TableCell (tr :lipas.org/event-date)]
           [:> TableCell (tr :lipas.org/changed-by)]
-          [:> TableCell "Muutokset"]]]
+          [:> TableCell (tr :lipas.org/changes)]]]
         [:> TableBody
          (for [{:keys [event-date author-name author-role changes] :as rev} history]
            [:> TableRow {:key (str event-date "-" (:id rev))}
@@ -1256,8 +1401,9 @@
             [:> TableCell
              (if (seq changes)
                [:> Box {:sx {:display "flex" :flex-direction "column"}}
-                (for [c changes]
-                  [:> Typography {:key c :variant "body2"} c])]
+                (for [[i c] (map-indexed vector changes)]
+                  [:> Typography {:key i :variant "body2"}
+                   (history-change-text tr catalog c)])]
                "–")]])]]
        [:> Typography {:color "text.secondary"} (tr :lipas.org/no-history)])]))
 
@@ -1356,6 +1502,11 @@
                (when (pos? n-contested)
                  [:> Box {:component "li" :sx {:font-weight "bold"}}
                   (str n-contested " " (tr :lipas.org/claim-contested-count))])]]
+             (when picker?
+               [edit-grants/grant-instead-hint {:tr tr
+                                                :org-id (:org-id dialog)
+                                                :site-filter (:rule preview)
+                                                :on-open close!}])
              (when (pos? total)
                [:> Box {:sx {:mt 2}}
                 [:> Typography {:variant "subtitle2" :sx {:mb 1}}
@@ -1438,19 +1589,20 @@
 (defn setup-checklist
   "Action-oriented orientation for the rare, one-time setup a LIPAS admin does:
   set type+ownership rule → create role models → reclaim the org's sites. Steps
-  are derived from the loaded org doc + owned-site count; the banner auto-hides
+  are derived from the loaded org doc + editable-site count; the banner auto-hides
   once all three are satisfied. Non-blocking — each step jumps to where the work
   actually happens (no separate wizard screens to maintain)."
   [tr org-id]
   (let [is-lipas-admin? @(rf/subscribe [::subs/is-lipas-admin])
         org @(rf/subscribe [::subs/editing-org])
-        owned-count @(rf/subscribe [::subs/owned-sites-count])
+        ;; an org that only maintains others' sites is set up by grants
+        editable-count @(rf/subscribe [::subs/editable-sites-count])
         claim-dialog @(rf/subscribe [::subs/claim-dialog])
         rule (:ownership org)
         step1-done? (and (boolean (:type org))
                          (boolean (some #(seq (get rule %)) [:city-codes :owners :type-codes :activities])))
         step2-done? (boolean (seq (:role-templates org)))
-        step3-done? (pos? owned-count)]
+        step3-done? (pos? editable-count)]
     (when (and is-lipas-admin? (not (and step1-done? step2-done? step3-done?)))
       [:> Paper {:variant "outlined" :sx {:p 2 :mb 3 :bgcolor "action.hover"}}
        [:> Typography {:variant "subtitle1" :sx {:mb 1 :font-weight "bold"}}
@@ -1487,6 +1639,8 @@
     [:> Paper {:sx {:p 3 :m 2 :min-width 0 :overflow-x "hidden"}}
      [claim-impact-dialog tr]
      [release-impact-dialog tr]
+     [edit-grants/waive-dialog tr]
+     [edit-grants/grant-dialog tr]
      [:> Typography {:variant "h4" :sx {:mb 3}}
       (if is-new?
         (tr :lipas.org/new-organization)
@@ -1503,6 +1657,7 @@
                  :sx {:mb 3 :border-bottom 1 :border-color "divider"}}
         [:> Tab {:label (tr :lipas.org/instructions-tab) :value "instructions"}]
         [:> Tab {:label (tr :lipas.org/our-sites-tab) :value "our-sites"}]
+        [:> Tab {:label (tr :lipas.org/notes-tab) :value "notes"}]
         [:> Tab {:label (tr :lipas.org/overview-tab) :value "overview"}]
         [:> Tab {:label (tr :lipas.org/members-tab) :value "members"}]
         [:> Tab {:label (tr :lipas.org/permissions-ownership-tab) :value "roles-templates"}]
@@ -1516,6 +1671,7 @@
        "members" [members-tab tr org-id]
        "roles-templates" [roles-templates-tab tr org-id]
        "our-sites" [our-sites-tab tr org-id]
+       "notes" ^{:key org-id} [site-notes/org-notes-tab tr org-id]
        "ptv" [ptv-tab]
        "history" (when @(rf/subscribe [::subs/can? :org/view-history org-id])
                    [history-tab tr org-id])
@@ -1537,7 +1693,7 @@
         [:> TableHead
          [:> TableRow
           [:> TableCell (tr :lipas.org/owner-org)]
-          [:> TableCell "Kohteita"]
+          [:> TableCell (tr :lipas.org/takeover-sites-col)]
           [:> TableCell {:align "right"} (tr :actions/actions)]]]
         [:> TableBody
          (for [req requests]
@@ -1560,7 +1716,8 @@
 ;; ---------------------------------------------------------------------------
 
 (defn org-card [tr org]
-  (let [is-org-admin? @(rf/subscribe [::subs/is-org-admin? (str (:id org))])]
+  (let [is-org-admin? @(rf/subscribe [::subs/is-org-admin? (str (:id org))])
+        is-lipas-admin? @(rf/subscribe [::subs/is-lipas-admin])]
     [:> Paper {:sx {:p 2 :cursor "pointer"}
                :on-click #(rfe/navigate :lipas.ui.routes/org
                                         {:path-params {:org-id (str (:id org))}})}
@@ -1572,6 +1729,10 @@
       (when (:type org)
         [:> Chip {:size "small" :variant "outlined"
                   :label (org-type-label tr (:type org))}])
+      ;; Only LIPAS admins see PTV-only orgs here at all.
+      (when (and is-lipas-admin? (not= "org-management" (:access-level org)))
+        [:> Chip {:size "small" :color "warning" :variant "outlined"
+                  :label (tr :lipas.org/access-level-ptv-only)}])
       [:> Chip {:size "small" :variant "outlined"
                 :label (str (count (:members org)) " " (tr :lipas.org/members-assigned))}]
       [:> Chip {:size "small" :variant "outlined"
@@ -1579,7 +1740,7 @@
 
 (defn orgs-list-view []
   (let [tr @(rf/subscribe [:lipas.ui.subs/translator])
-        user-orgs @(rf/subscribe [::subs/user-orgs])
+        user-orgs @(rf/subscribe [::subs/org-management-orgs])
         is-lipas-admin? @(rf/subscribe [::subs/is-lipas-admin])]
     [:> Paper {:sx {:p 3 :m 2}}
      [claim-impact-dialog tr]
@@ -1623,10 +1784,14 @@
 ;; ---------------------------------------------------------------------------
 
 (defn- require-org-management-access [component]
-  (if @(rf/subscribe [::subs/can-access-org-management?])
-    component
-    (do (rf/dispatch [:lipas.ui.events/navigate "/"])
-        nil)))
+  (let [access? @(rf/subscribe [::subs/can-access-org-management?])
+        logged-in? @(rf/subscribe [:lipas.ui.user.subs/logged-in?])]
+    (cond
+      access? component
+      ;; The user's orgs are still loading — wait rather than bounce.
+      (and logged-in? (nil? access?)) nil
+      :else (do (rf/dispatch [:lipas.ui.events/navigate "/"])
+                nil))))
 
 (defn orgs-list-page []
   [require-org-management-access [orgs-list-view]])

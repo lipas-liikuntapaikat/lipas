@@ -26,14 +26,22 @@
 (def legacy-feature-properties
   (m/schema [:map-of :keyword :any]))
 
+(defn- ->legacy-feature
+  "The legacy API never exposed feature ids, so `:id` is dropped here and
+  response coercion keeps stripping it from v1 output."
+  [feature-schema]
+  (m/schema (-> feature-schema
+                (mu/assoc :properties [:maybe legacy-feature-properties])
+                (mu/dissoc :id))))
+
 (def legacy-point-feature
-  (m/schema (mu/assoc common/point-feature :properties [:maybe legacy-feature-properties])))
+  (->legacy-feature common/point-feature))
 
 (def legacy-line-string-feature
-  (m/schema (mu/assoc common/line-string-feature :properties [:maybe legacy-feature-properties])))
+  (->legacy-feature common/line-string-feature))
 
 (def legacy-polygon-feature
-  (m/schema (mu/assoc common/polygon-feature :properties [:maybe legacy-feature-properties])))
+  (->legacy-feature common/polygon-feature))
 
 (def legacy-point-feature-collection
   (m/schema
@@ -276,9 +284,12 @@
                             [:vector (into [:enum] legacy-fields)]
                             (into [:enum] legacy-fields)
                             [:string {:min 1}]]]
+                  ;; Legacy codes included on purpose: sites created under
+                  ;; them are still in the index and still listed by V1, so
+                  ;; filtering by one must not be a 400.
                   [:typeCodes [:or
-                               #'types-schema/active-type-code
-                               #'types-schema/active-type-codes]]
+                               #'types-schema/type-code-with-legacy
+                               #'types-schema/type-codes-with-legacy]]
                   [:closeToLon [:float {:min -180 :max 180}]]
                   [:closeToLat [:float {:min -90 :max 90}]]
                   [:lang #'lang]

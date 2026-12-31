@@ -222,12 +222,37 @@ The editing system supports multiple sub-modes:
 |----------|-------------|
 | `:drawing` | Add new geometry |
 | `:editing` | Modify existing geometry |
-| `:deleting` | Remove segments/features |
+| `:deleting` | Remove segments/features, or a hole of a polygon |
 | `:splitting` | Split LineString at point |
+| `:joining` | Join two LineStrings at their closest ends (`lipas.route-join`): references to the removed one in activity routes are updated, and differing details are asked about, ITRS also from those without the right to edit it (see [ITRS](itrs.md#joining-route-parts-itrs-without-the-itrs-right)) |
 | `:drawing-hole` | Cut holes in polygons |
 | `:simplifying` | Reduce vertex count |
 | `:travel-direction` | Set route direction |
 | `:route-part-difficulty` | Set segment difficulty |
+
+### Activity Routes Follow the Geometry
+
+Activity routes refer to the features they consist of by id (`:fids`). Every
+change to the geometries of the site being edited goes through `change-geoms`
+in `lipas.ui.map.events`, which keeps the references and the undo history in
+step (`lipas.route-parts`): when a part is deleted or replaced by an import,
+its references go too, and undo and redo bring them back and remove them again.
+
+A tool that turns parts into others says which became which, as
+`{id [ids it became]}`, in the third argument of `::update-geometries` (the
+second of `::update-new-geom`). Any other id that disappears counts as deleted.
+
+A sub-route whose last part is deleted is kept with its texts and pictures and
+an empty `:fids`; the list of sub-routes marks it with "ei reittiosia".
+Saving leaves the empty `:fids` out. An activity's only route has every part
+of the site, as its form shows: it gets them all whenever the parts change, and
+at the latest when an edit starts and when it is saved
+(`route-parts/with-only-routes-complete`). Only while editing can it have just
+some of them, chosen in the form for several routes, as others may be added.
+References of several routes that were dangling already in the saved data are
+left as they are.
+
+Restoring a backup replaces the whole edit and empties the undo history.
 
 ### Drawing New Geometry
 
@@ -330,6 +355,14 @@ Use ol-ext's DrawHole for cutting holes in polygons:
     (.on draw-hole "drawend" ...)
     ...))
 ```
+
+### Ruler
+
+`lipas.ui.map.ruler` measures distances on the map (`[:map :ruler-on?]`). It
+isn't an editing mode: it works on top of any mode. While it is on, its
+interaction is the topmost one and passes map events only to the interactions
+that move the map, so a half-drawn feature or an edit under it stays as it is.
+Lengths come from `lipas.distance`, which computes on the WGS84 ellipsoid.
 
 ---
 

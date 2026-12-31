@@ -1,10 +1,12 @@
 {:add-to-map "Lägg till på karta",
+ :drawing-hint "Avsluta ritningen genom att dubbelklicka på den sista punkten. Backspace tar bort föregående punkt och Esc avbryter ritningen.",
  :intersection "Korsning",
  :bounding-box-filter "Sök i området",
  :calculate-area "Räkna ytlan",
  :calculate-count "Beräkna antal automatiskt",
  :calculate-route-length "Räkna ut längden",
  :confirm-remove "Är du säker att du vill ta bort geometrin?",
+ :confirm-remove-hole "Är du säker på att du vill ta bort hålet? Området fylls där hålet är.",
  :delete-vertices-hint
  "För att ta bort en punkt, tryck och håll alt-knappen och klicka på punkten",
  :download-gpx "Ladda ner GPX",
@@ -18,9 +20,15 @@
  :modify "Du kan dra punkten på kartan",
  :modify-linestring "Modifera rutten",
  :modify-polygon "Modifera området",
+ :polygon-invalid "Område {1}: {2}",
+ :polygon-kink
+ "Områdets kant korsar sig själv på de ställen som är markerade med rött. Flytta punkterna så att kanten inte korsar sig själv.",
+ :polygon-no-area "Områdets punkter ligger på samma linje, så området har ingen yta.",
+ :polygon-not-added "Området lades inte till: {1} Rita området på nytt.",
+ :polygon-too-few-points "Ett område måste ha minst tre olika punkter.",
  :remove "Ta bort",
  :remove-linestring "Ta bort ruttdel",
- :remove-polygon "Ta bort område",
+ :remove-polygon "Ta bort område eller hål",
  :retkikartta-checkbox-reminder
  "Välj också igen \"Kan visas i Retkikartta.fi - service\" i följande steg i ytterligare information.",
  :retkikartta-problems-warning

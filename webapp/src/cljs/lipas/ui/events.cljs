@@ -94,9 +94,10 @@
                  :sticky? true}]}))
 
 (rf/reg-event-db ::show-test-version-disclaimer
+  ;; The key, not its text: the banner is translated when shown, so it
+  ;; follows a later change of language.
   (fn [db _]
-    (let [tr (:translator db)]
-      (assoc db :active-disclaimer (tr :disclaimer/test-version)))))
+    (assoc db :active-disclaimer :disclaimer/test-version)))
 
 (rf/reg-event-db ::set-active-disclaimer
   (fn [db [_ disclaimer]]
@@ -121,10 +122,32 @@
                         :on-cancel     close}]
       (assoc db :active-confirmation confirmation))))
 
+(rf/reg-event-db ::confirm-with
+  ;; ::confirm with its own wording: `message` may be hiccup, and the
+  ;; buttons are labelled for what they do. Without `on-decline` there is
+  ;; no middle button. `dismissible?`: see dialogs/confirmation-dialog.
+  (fn [db [_ {:keys [title message cancel-label confirm-label decline-label on-confirm
+                     on-decline confirm-primary? dismissible?]}]]
+    (let [tr    (:translator db)
+          close #(==> [:lipas.ui.events/confirmed])]
+      (assoc db :active-confirmation
+             {:title         (or title (tr :confirm/headline))
+              :message       message
+              :cancel-label  (or cancel-label (tr :actions/cancel))
+              :decline-label decline-label
+              :confirm-label confirm-label
+              :confirm-primary? confirm-primary?
+              :dismissible?  dismissible?
+              :on-confirm    (comp on-confirm close)
+              :on-decline    (when on-decline (comp on-decline close))
+              :on-cancel     close}))))
+
 (rf/reg-event-fx ::copy-to-clipboard!
-  (fn [_ [_ text]]
+  (fn [{:keys [db]} [_ text]]
     {:lipas.ui.effects/copy-to-clipboard! text
-     :dispatch [::set-active-notification {:message "Copied to clipboard" :success? true}]}))
+     :dispatch [::set-active-notification
+                {:message  ((:translator db) :notifications/copied-to-clipboard)
+                 :success? true}]}))
 
 (rf/reg-event-fx ::navigate
   (fn [_ [_ path & opts]]

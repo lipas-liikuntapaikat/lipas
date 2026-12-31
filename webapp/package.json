@@ -8,12 +8,13 @@
   },
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
+    "test:browser": "node --test test/browser/*.test.mjs",
     "watch": "npx shadow-cljs watch app",
     "build": "npx shadow-cljs release app && node scripts/precompress.mjs",
     "build-report": "npx shadow-cljs run shadow.cljs.build-report app report.html"
   },
   "keywords": [],
-  "author": "University of Jyväskylä, Valtteri Harmainen",
+  "author": "Lupa- ja valvontavirasto, Valtteri Harmainen",
   "license": "ISC",
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -54,6 +55,7 @@
   "devDependencies": {
     "buffer": "^6.0.3",
     "events": "^3.3.0",
+    "playwright": "1.66.1",
     "shadow-cljs": "^3.4.11",
     "stream-browserify": "^3.0.0",
     "util": "^0.12.5"

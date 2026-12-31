@@ -245,7 +245,17 @@
                                   :acting-org-id org-id)
                                 ;; let core's carry-forward keep the stored
                                 ;; (freshest) ownership fields authoritative
-                                (dissoc :owner-org-id :edit-grants))]
+                                (dissoc :owner-org-id :edit-grants)
+                                ;; Closing sites in bulk closes them now: the
+                                ;; closure year a closure must carry is this
+                                ;; revision's. An already closed site keeps its
+                                ;; year; core drops it from any other status.
+                                (as-> site
+                                      (cond-> site
+                                        (and (= db/closed-status (:status site))
+                                             (nil? (:decommission-year site)))
+                                        (assoc :decommission-year
+                                               (db/event-date->decommission-year (:event-date site))))))]
                         (log/debug "Updating site"
                                    {:lipas-id lipas-id :paths (map first update-pairs)})
                         (core/upsert-sports-site! tx user updated-site)))
@@ -257,8 +267,8 @@
         (let [search-index (get-in search [:indices :sports-site :search])
             ;; resolved once per batch; keeps :search-meta :owner-org-name
             ;; (F15) present on re-indexed org-owned docs
-              org-names (core/org-names db)
-              enriched-sites (map #(core/enrich % org-names) saved-sites)
+              index-ctx (core/index-context db)
+              enriched-sites (map #(core/enrich % index-ctx) saved-sites)
               bulk-data (search/->bulk search-index :lipas-id enriched-sites)]
           (log/debug "Bulk indexing" (count enriched-sites) "sports sites")
           (search/bulk-index-sync! (:client search) bulk-data))
