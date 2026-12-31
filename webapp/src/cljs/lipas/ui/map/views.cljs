@@ -1,6 +1,9 @@
 (ns lipas.ui.map.views
   (:require ["@mui/material/Alert$default" :as Alert]
             ["@mui/material/Badge$default" :as Badge]
+            ;; clj-kondo takes `Box` for cljs.core/Box, as `List` below
+            #_{:clj-kondo/ignore [:unused-namespace]}
+            ["@mui/material/Box$default" :as Box]
             ["@mui/material/Button$default" :as Button]
             ["@mui/material/Checkbox$default" :as Checkbox]
             ["@mui/material/Drawer$default" :as Drawer]
@@ -39,6 +42,7 @@
             ["@mui/material/Toolbar$default" :as Toolbar]
             ["@mui/material/Tooltip$default" :as Tooltip]
             ["@mui/material/Typography$default" :as Typography]
+            ["mdi-material-ui/CallMerge$default" :as CallMerge]
             ["mdi-material-ui/ContentCut$default" :as ContentCut]
             ["mdi-material-ui/ContentDuplicate$default" :as ContentDuplicate]
             ["mdi-material-ui/Eraser$default" :as Eraser]
@@ -62,8 +66,10 @@
             [lipas.ui.components.text-fields :as text-fields]
             [lipas.ui.lazy :as lazy]
             [lipas.ui.loi.views :as loi]
+            [lipas.ui.map.editing :as editing]
             [lipas.ui.map.events :as events]
             [lipas.ui.map.import :as import]
+            [lipas.ui.map.join-views :as join-views]
             [lipas.ui.map.map :as ol-map]
             [lipas.ui.map.subs :as subs]
             [lipas.ui.mui :as mui]
@@ -350,6 +356,26 @@
    [:> IconButton {:on-click #(==> [::events/zoom-to-users-position])}
     [:> Icon {:color "inherit" :font-size "medium"}
      "my_location"]]])
+
+(defn ruler-btn
+  [{:keys [tr]}]
+  (let [on? (<== [::subs/ruler-on?])]
+    [:> Paper {:style {:background-color "rgba(255,255,255,0.9)"}}
+     [:> Tooltip {:title (tr :map.ruler/tooltip)}
+      [:> IconButton {:on-click #(==> [::events/set-ruler (not on?)])
+                      :aria-pressed on?
+                      :color (if on? "secondary" "default")}
+       [:> Icon {:color "inherit" :font-size "medium"}
+        "straighten"]]]]))
+
+(defn ruler-help
+  [{:keys [tr]}]
+  (when (<== [::subs/ruler-on?])
+    [:> Paper {:elevation 3
+               :role "status"
+               :sx #js {:px 1.5 :py 1 :mb 1 :maxWidth "min(340px, calc(100vw - 1em))"}}
+     [:> Typography {:variant "body2"}
+      (tr :map.ruler/help)]]))
 
 (defn filter-by-term [term table-data]
   (let [lower-case-term (str/lower-case term)]
@@ -780,7 +806,7 @@
                           :lat (second first-point)
                           :on-success [:lipas.ui.map.events/on-reverse-geocoding-success]}]))}]]))
 
-(defn get-map-tool-items [{:keys [tr lipas-id type-code sub-mode activity-value edit-activities? edit-itrs? editing? can-edit-map? geom-type]}]
+(defn get-map-tool-items [{:keys [tr lipas-id type-code sub-mode activity-value edit-activities? edit-itrs? editing? can-edit-map? geom-type part-count]}]
   (->> [;; Import geom
         (when (and editing? can-edit-map? (#{"LineString" "Polygon"} geom-type))
           [:> MenuItem {:on-click #(do
@@ -857,6 +883,19 @@
             [:> ContentCut
              {:color (if (= sub-mode :splitting) "secondary" "inherit")}]]
            [:> ListItemText (tr :map/split-linestring)]])
+
+        ;; Join linestrings
+        (when (and editing? can-edit-map? (#{"LineString"} geom-type))
+          [:> MenuItem
+           {:disabled (< part-count 2)
+            :on-click
+            #(do
+               (==> [::events/close-more-tools-menu])
+               (==> [::events/start-editing lipas-id :joining geom-type]))}
+           [:> ListItemIcon
+            [:> CallMerge
+             {:color (if (= sub-mode :joining) "secondary" "inherit")}]]
+           [:> ListItemText (tr :map.join/title)]])
 
         ;; Travel direction
         (when (and editing?
@@ -1067,7 +1106,9 @@
                                               :edit-itrs? edit-itrs?
                                               :editing? editing?
                                               :can-edit-map? can-edit-map?
-                                              :geom-type geom-type}))
+                                              :geom-type geom-type
+                                              :part-count (-> edit-data :location :geometries
+                                                              :features count)}))
 
         cities @(rf/subscribe [::user-subs/permission-to-cities])
 
@@ -1392,8 +1433,11 @@
                     :drawing-hole (tr :map.tools/drawing-hole-tooltip)
                     (:editing :undo) (tr :map/delete-vertices-hint)
                     :importing (tr :map.tools/importing-tooltip)
-                    :deleting (tr :map.tools/deleting-tooltip)
+                    :deleting (if (= "Polygon" geom-type)
+                                (tr :map.tools/deleting-polygon-tooltip)
+                                (tr :map.tools/deleting-tooltip))
                     :splitting (tr :map.tools/splitting-tooltip)
+                    :joining (tr :map.tools/joining-tooltip)
                     :simplifying (tr :map.tools/simplifying)
                     :selecting (tr :map.tools/selecting)
                     :travel-direction (tr :map.tools/travel-direction-tooltip)
@@ -1415,6 +1459,7 @@
                       :importing [:> FileUpload props]
                       :deleting [:> Eraser props]
                       :splitting [:> ContentCut props]
+                      :joining [:> CallMerge props]
                       :simplifying [:> Icon props "auto_fix_high"]
                       :selecting [:> Icon props "handshake"]
                       :travel-direction [:> Icon props "turn_slight_right"]
@@ -1910,6 +1955,22 @@
                       :color "gray1"}
                      [:> ContentCut]]]]])
 
+               ;; Join
+               (when (#{"LineString"} geom-type)
+                 [:> Grid {:item true}
+                  [:> Tooltip {:title (tr :map.join/title)}
+                   [:span
+                    [:> Button
+                     {:on-click #(if (= sub-mode :joining)
+                                   (==> [::events/stop-joining-geom geom-type])
+                                   (==> [::events/start-joining-geom geom-type]))
+                      :disabled (< (-> geom :features count) 2)
+                      :style (when (= sub-mode :joining)
+                               {:outline (str "2px solid " mui/secondary)})
+                      :variant "contained"
+                      :color "gray1"}
+                     [:> CallMerge]]]]])
+
                ;; Simplify
                (when (#{"LineString" "Polygon"} geom-type)
                  [:> Grid {:item true}
@@ -2269,6 +2330,7 @@
         logged-in? (<== [:lipas.ui.subs/logged-in?])
         drawer-open? (<== [::subs/drawer-open?])
         width (mui/use-width)
+        phone? (= "xs" width)
         drawer-width (<== [::subs/drawer-width width])
         popup-ref (hooks/use-ref nil)]
 
@@ -2286,6 +2348,8 @@
 
       ;; Simplify tool container hack for Safari
       [simplify-tool-container]
+
+      [join-views/panel {:drawer-width (when drawer-open? drawer-width)}]
 
       (when-not drawer-open?
         ;; Open Drawer Button: an indigo tab in the
@@ -2305,7 +2369,7 @@
       ;; Closable left sidebar drawer
       [:> Drawer
        {:variant "persistent"
-        :PaperProps {:style {:width drawer-width}}
+        :PaperProps {:id editing/drawer-id :style {:width drawer-width}}
         :SlideProps {:direction "down"}
         :open drawer-open?}
 
@@ -2328,11 +2392,24 @@
        ;; Content
        [map-contents-view {:tr tr :logged-in? logged-in? :width width}]]]
 
+     ;; On phones the bottom right controls have no room for the ruler
+     (when phone?
+       [layouts/floating-container
+        {:bottom "6.5em"
+         :left "0.5em"
+         :background-color "transparent"}
+        [ruler-help {:tr tr}]
+        [:> Box {:sx #js {:width "fit-content"}}
+         [ruler-btn {:tr tr}]]])
+
      ;; Floating container (bottom right)
      [layouts/floating-container
       {:bottom "0.2em"
        :right "3.5em"
        :background-color "transparent"}
+
+      (when-not phone?
+        [ruler-help {:tr tr}])
 
       [:> Stack
        {:direction "row"
@@ -2364,6 +2441,11 @@
         [:> Grid
          [:> Paper {:style {:background-color "rgba(255,255,255,0.9)"}}
           [user-location-btn {:tr tr}]]]
+
+        ;; Ruler
+        (when-not phone?
+          [:> Grid
+           [ruler-btn {:tr tr}]])
 
         ;; Overlay selector
         [:> Grid

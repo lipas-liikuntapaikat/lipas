@@ -8,6 +8,7 @@
   lipas.ui.map.events and lipas.ui.search.events."
   (:require [clojure.walk :as walk]
             [lipas.quick-edit :as quick-edit]
+            [lipas.route-parts :as route-parts]
             [lipas.utils :as utils]))
 
 (defn set-field [db path value]
@@ -132,7 +133,9 @@
                               (into (empty activities)
                                     (map (fn [[k v]]
                                            [k (update (cleanup-geoms v) :status #(or % "active"))])
-                                         activities))))
+                                         (route-parts/with-only-routes-complete
+                                           activities
+                                           (-> sports-site :location :geometries))))))
 
         (:ptv sports-site)
         (update :ptv dissoc :error))
@@ -149,6 +152,11 @@
         (cond-> activity
           (:routes activity)
           (update :routes (partial mapv #(update % :id (fn [id] (or id (str (random-uuid))))))))))))
+
+(defn- complete-only-routes [{:keys [activities location] :as sports-site}]
+  (cond-> sports-site
+    activities
+    (assoc :activities (route-parts/with-only-routes-complete activities (:geometries location)))))
 
 (defn make-editable [sports-site]
   (-> sports-site
@@ -174,7 +182,21 @@
       (update-in [:audits] ->indexed-map)
 
       ;; Activities routes
-      (update :activities ensure-route-ids)))
+      (update :activities ensure-route-ids)
+      complete-only-routes))
+
+(defn backup->editable
+  "The site of a backup, i.e. an edit saved as JSON, ready to be edited. The
+  keys of its indexed maps have become keywords."
+  [backup]
+  (let [->coll (fn [m]
+                 (if (map? m)
+                   (->> m (sort-by (comp parse-long name key)) vals)
+                   m))]
+    (make-editable
+      (reduce (fn [site k] (cond-> site (k site) (update k ->coll)))
+              backup
+              [:pools :saunas :slides :rinks :fields :locker-rooms :audits]))))
 
 (defn keep-declared-props
   "`sports-site` with only the :properties its type declares in `types`
