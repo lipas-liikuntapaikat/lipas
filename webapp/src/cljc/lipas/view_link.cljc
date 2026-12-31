@@ -40,7 +40,8 @@
   A `view` is a map of `:center` ({:lat .. :lon ..}), `:zoom`, `:string`,
   `:filters` (as in the app db's `[:search :filters]`), `:results-view` and
   `:basemap`. The filter for the sites the user may edit isn't in links: it
-  means other sites to others."
+  means other sites to others. Neither is the one for the types of LOIs, which
+  most users don't see: a link is to a search of sports sites."
   (:require [clojure.string :as str]
             [lipas.data.admins :as admins]
             [lipas.data.cities :as cities]
