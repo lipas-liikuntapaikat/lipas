@@ -157,6 +157,7 @@
   key in `:filters`, and conversions which give nil for nothing valid."
   [["types" :type-codes (code-filter type-groups (set (keys types/all)))]
    ["cities" :city-codes (code-filter city-groups (set (map :city-code cities/all)))]
+   ["geometry-types" :geometry-types (key-filter #{"Point" "LineString" "Polygon"})]
    ["admins" :admins (key-filter admins/all)]
    ["owners" :owners (key-filter owners/all)]
    ["year-min" :construction-year-min year-filter]

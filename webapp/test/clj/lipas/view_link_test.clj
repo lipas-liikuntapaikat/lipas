@@ -95,6 +95,7 @@
             :owners (keys-gen owners/all)
             :construction-year-min (gen/choose 1800 2030)
             :construction-year-max (gen/choose 1800 2030)
+            :geometry-types (gen/not-empty (gen/set (gen/elements ["Point" "LineString" "Polygon"])))
             :bounding-box? (gen/return true)
             :statuses (gen/such-that #(not= default-statuses %)
                                      (gen/not-empty (gen/set (gen/elements visible-statuses))))
