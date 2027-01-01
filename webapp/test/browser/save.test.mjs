@@ -452,3 +452,139 @@ test('a new site is stored as filled in', async () => {
   assert.equal(location.geometries.features[0].geometry.type, 'Point');
   assert.deepEqual(errors, []);
 });
+
+// The results table in its scrolling container, and how far it can go.
+const table = () => page.locator('table').evaluate((el) => {
+  const box = el.parentElement;
+  const { top, bottom, left, right } = box.getBoundingClientRect();
+  const header = [...el.querySelectorAll('th')].filter((th) => th.offsetWidth).at(-1);
+  return {
+    left: box.scrollLeft,
+    end: box.scrollWidth - box.clientWidth,
+    lastColumnHidden: Math.round(header.getBoundingClientRect().right - right),
+    // somewhere on the part of the table that is on screen
+    x: (left + right) / 2,
+    y: (Math.max(top, 0) + Math.min(bottom, window.innerHeight)) / 2,
+  };
+});
+
+// Swipes or turns the wheel until the table is at its end or has had plenty
+// of chances to get there.
+async function scrollTableToEnd() {
+  await page.locator('table').evaluate((el) => el.parentElement.scrollIntoView({ block: 'center' }));
+  const cdp = await page.context().newCDPSession(page);
+  for (let i = 0; i < 20; i++) {
+    const { left, end, x, y } = await table();
+    if (end - left <= 1) break;
+    if (touch) {
+      await cdp.send('Input.synthesizeScrollGesture', {
+        x: x + 100, y, xDistance: -200, yDistance: 0, gestureSourceType: 'touch',
+      });
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(200, 0);
+    }
+    await page.waitForTimeout(100);
+  }
+  await page.waitForTimeout(300); // time to jump back
+}
+
+// Records what the page's observers are watching.
+function recordObservers() {
+  const watched = new Map();
+  for (const name of ['ResizeObserver', 'MutationObserver']) {
+    window[name] = class extends window[name] {
+      observe(el, ...args) {
+        watched.set(this, (watched.get(this) ?? new Set()).add(el));
+        return super.observe(el, ...args);
+      }
+      unobserve(el) {
+        watched.get(this)?.delete(el);
+        return super.unobserve(el);
+      }
+      disconnect() {
+        watched.delete(this);
+        return super.disconnect();
+      }
+    };
+  }
+  window.watchedTables = ({ gone }) => [...watched.values()].flatMap((els) => [...els])
+    .filter((el) => el.isConnected !== gone && (gone ? el.matches?.('table, :has(table)') : el.matches?.('table')))
+    .length;
+}
+
+const openTable = () => press(page.getByLabel('Näytä hakutulokset taulukossa'));
+const resultsTab = (name) => press(page.getByRole('tab', { name }));
+
+// Ways to get the table drawn while a search is running: what to do before
+// the search starts, and what draws the table.
+const draws = {
+  'opened': [async () => {}, openTable],
+  'returned to from the other tab': [
+    async () => { await openTable(); await page.locator('table').waitFor(); await resultsTab(/^Muut kohteet/); },
+    () => resultsTab(/^Liikuntapaikat/),
+  ],
+  'drawn again in another order': [
+    async () => { await openTable(); await page.locator('table').waitFor(); },
+    async () => {
+      const old = await page.locator('table').elementHandle();
+      await press(page.getByLabel('Näytä lähimmät kohteet ensin'));
+      await page.waitForFunction((el) => !el.isConnected, old);
+    },
+  ],
+};
+
+for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  for (const [how, [prepare, draw]] of Object.entries(draws)) {
+    test(`${deviceName}: a table ${how} during a search scrolls to its last column`, async () => {
+      await newPage(device);
+      await page.addInitScript(recordObservers);
+      await page.goto(BASE + '/liikuntapaikat');
+      if (touch) await page.locator('button[aria-label="Hae"]').tap(); // the search starts folded
+      await prepare();
+
+      // The search is held back, so the table is always drawn before its answer.
+      let answer;
+      const answering = new Promise((resolve) => { answer = resolve; });
+      await page.route('**/api/actions/search', async (r) => { await answering; await r.continue(); });
+      await Promise.all([page.waitForRequest('**/api/actions/search'), press(button('Hae'))]);
+      await draw();
+      const spinner = page.locator('div:has(> table) [role=progressbar]');
+      await spinner.waitFor();
+      answer();
+      await spinner.waitFor({ state: 'detached' });
+      await page.locator('tr', { hasText: 'Selaintesti pikamuokkaus' }).waitFor();
+      await page.waitForTimeout(500); // everything has settled
+
+      // The last one is no taller than the others: only the width changes.
+      for (const column of ['Markkinointinimi', 'Katuosoite', 'Web-sivu', 'Nimi englanniksi',
+        'Nimi ruotsiksi', 'Postitoimipaikka', 'Puhelinnumero']) {
+        if (column === 'Puhelinnumero') assert.ok((await table()).end > 0, 'the table is already wider than the screen');
+        await select('Valitse tietokentät', column);
+        await page.keyboard.press('Escape');
+        await page.getByRole('listbox').waitFor({ state: 'detached' });
+      }
+
+      await scrollTableToEnd();
+      const { left, end, lastColumnHidden } = await table();
+      assert.ok(lastColumnHidden <= 1,
+        `the last column is ${lastColumnHidden} px out of sight: the table is at ${left} of ${end}`);
+
+      // The scrollbar at the bottom of the window moves the table as far.
+      const bar = page.locator('.floating-scrollbar');
+      const dragTo = async (to) => {
+        await bar.evaluate((el, x) => { el.scrollLeft = x; }, to);
+        await page.waitForTimeout(100);
+        return (await table()).left;
+      };
+      assert.equal(await dragTo(0), 0);
+      assert.ok(end - await dragTo(end) <= 1, 'the scrollbar reaches the end of the table');
+
+      assert.equal(await page.evaluate(() => window.watchedTables({ gone: false })), 1, 'the table is watched');
+      await press(page.getByLabel('Näytä hakutulokset listana'));
+      await page.locator('table').waitFor({ state: 'detached' });
+      await page.waitForFunction(() => window.watchedTables({ gone: true }) === 0);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
