@@ -37,13 +37,21 @@
           (let [measure! (fn []
                            (set-width! (when (< (.-clientWidth content) (.-scrollWidth content))
                                          (.-scrollWidth content))))
-                observer (js/ResizeObserver. measure!)]
+                sizes (js/ResizeObserver. measure!)
+                ;; What's inside grows and shrinks with its columns, unlike
+                ;; `content`, and may be drawn later or be replaced.
+                watch! (fn []
+                         (.disconnect sizes)
+                         (.observe sizes content)
+                         (run! (fn [el] (.observe sizes el)) (array-seq (.-children content))))
+                children (js/MutationObserver. watch!)]
             (set! (.. content -style -scrollbarWidth) "none")
-            (.observe observer content)
-            ;; Grows and shrinks with its columns, unlike `content`
-            (some->> (.-firstElementChild content) (.observe observer))
+            (watch!)
+            (.observe children content #js {:childList true})
             (measure!)
-            #(.disconnect observer))))
+            (fn []
+              (.disconnect children)
+              (.disconnect sizes)))))
       [content])
 
     (hooks/use-effect
