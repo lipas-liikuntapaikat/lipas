@@ -6,11 +6,14 @@
             [malli.util :as mu]))
 
 (defn collect-schema
+  "Schema of the props `m`. A prop is described in the API's documentation by
+  its `:api-description`, or else by the English help text of its form field."
   [m]
   (into [:map] (map (juxt first
                           (fn [m]
                             {:optional true
-                             :description (get-in (second m) [:field :description :en])})
+                             :description (or (:api-description (second m))
+                                              (get-in (second m) [:field :description :en]))})
                           (comp :schema second))
                     m)))
 
@@ -194,6 +197,7 @@
 (def common-props
   {:status
    {:schema [:enum "draft" "active"]
+    :api-description "Whether the author has marked this activity content as active or as a draft. Drafts are public and are returned like any other content: check for the status \"draft\" and decide whether to show them. Applies to the whole activity, including its routes, and is separate from the status of the sports site."
     :field
     {:type "select"
      ;; NOTE: select default value has to be be manually applied into the data during save or somewhere
@@ -202,9 +206,10 @@
      :label   {:fi "UTP-tietojen tila"
                :se "Status för UTP-information"
                :en "Status of UTP data"}
-     :description {:fi "Aktiivisia tietoja voidaan siirtää Lipas-järjestelmästä eteenpäin. Luonnos-tilaiset tiedot eivät siirry eteenpäin."
-                   :se "Aktiv data kan överföras vidare från Lipas-systemet. Data med status utkast överförs inte vidare."
-                   :en "Active data can be transferred onward from the Lipas system. Draft status data will not be transferred onward."}
+     ;; The V2 API returns drafts on purpose, marked with this status.
+     :description {:fi "Myös luonnos on julkinen: kuka tahansa voi lukea sen Lipaksen avoimesta rajapinnasta (V2). Älä kirjoita siihen mitään, mikä ei saa olla julkista, esimerkiksi yksityishenkilön puhelinnumeroa. Rajapinnassa luonnos on merkitty luonnokseksi, ja tietoja käyttävä palvelu päättää itse, näyttääkö se sen. Lipaksessa tämä välilehti ei näy kirjautumattomille, eivätkä sen kuvaukset ja yhteystiedot ole mukana raporteissa tai karttatasoissa."
+                   :se "Även ett utkast är offentligt: vem som helst kan läsa det via LIPAS öppna gränssnitt (V2). Skriv inte något i utkastet som inte får vara offentligt, till exempel en privatpersons telefonnummer. I det öppna gränssnittet är utkastet märkt som utkast, och den tjänst som använder informationen avgör själv om den visar det. I LIPAS visas den här fliken inte för den som inte har loggat in, och flikens beskrivningar och kontaktuppgifter finns inte med i rapporter eller kartlager."
+                   :en "A draft is public too: anyone can read it through LIPAS's open API (V2). Do not write anything in it that must not be public, such as a private person's phone number. In the API a draft is marked as a draft, and the service that uses the data decides for itself whether to show it. In LIPAS, this tab is not shown to people who are not logged in, and its descriptions and contact details are not included in reports or map layers."}
      :opts status-opts}}
 
    :description-short

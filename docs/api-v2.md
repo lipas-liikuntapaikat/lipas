@@ -74,13 +74,21 @@ Currently supported activity types include:
 * **`paddling`**: For canoe routes and other water routes.
 * **`fishing`**: For fishing spots and areas.
 
+**Drafts are included.** Each activity object can have its own `status`, either `active` or `draft` (e.g., `activities.cycling.status`). Content that its author has marked as a draft is public and comes in the same responses as the rest. You recognise it by the status `draft`. Decide whether your application should show drafts.
+
+* The status applies to the whole activity object, including its `routes`. A single route has no draft status of its own.
+* It is separate from the status of the sports site. An active sports site can have draft content in `activities`.
+* The query parameters can't leave drafts out. The `statuses` filter is about the sports site and doesn't accept `draft`, and the `activities` filter finds drafts as well.
+* The old API (V1), the map layers (WFS and WMS) and the reports made in LIPAS don't include `activities` at all.
+
 ## 4. A Recommended Workflow for New Users ##
 
 1.  **Understand the Categories**: Start by calling `GET /v2/sports-site-categories` to see what kinds of sports sites exist.
-2.  **Fetch Sports Sites**: Use `GET /v2/sports-sites`. We highly recommend using the `statuses` filter, as most applications are only interested in facilities that are currently in use. The default and most common filter is `?statuses=active,out-of-service-temporarily`.
+2.  **Fetch Sports Sites**: Use `GET /v2/sports-sites`. We highly recommend using the `statuses` filter, as most applications are only interested in facilities that are currently in use. For facilities in use or only temporarily closed, use `?statuses=active,out-of-service-temporarily`. There is no default: without the filter you get sports sites of every status, including planned (`planning`, `planned`) and permanently closed ones (`out-of-service-permanently`) and ones marked as incorrect data (`incorrect-data`). The same goes for `GET /v2/lois`.
 3.  **Interpret the Site**: For each site you retrieve:
     * First, check `type.type-code` to understand its basic nature and geometry type.
     * If the `activities` key exists, you have found enriched content.
+        * Check the `status` of the activity object. If it is `draft`, decide whether your application should show it.
         * If the activity object contains a `routes` array (e.g., `activities.cycling.routes`), use the geometry and properties found within each route object to display curated trails.
         * If no `routes` array exists, the properties in the `activities` object apply to the entire site's geometry as defined in `location.geometries`.
     * If the `activities` key is not present, rely solely on the raw `location.geometries` and the main `properties` object for the site's data.
