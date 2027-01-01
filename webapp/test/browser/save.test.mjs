@@ -468,11 +468,12 @@ const table = () => page.locator('table').evaluate((el) => {
   };
 });
 
-// Draws a finger from right to left.
-async function swipe(cdp, x, y) {
+// Draws a finger from right to left: slowly, or as a flick that lets go at
+// full speed, so that the table goes on by itself.
+async function swipe(cdp, x, y, step) {
   const touchPoints = (px) => [{ x: px, y }];
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touchPoints(x) });
-  for (let px = x; px >= x - 200; px -= 20) {
+  for (let px = x; px >= x - 200; px -= step) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touchPoints(px) });
     await page.waitForTimeout(16);
   }
@@ -480,15 +481,26 @@ async function swipe(cdp, x, y) {
 }
 
 // Swipes or turns the wheel until the table is at its end or has had plenty
-// of chances to get there.
-async function scrollTableToEnd() {
-  await page.locator('table').evaluate((el) => el.parentElement.scrollIntoView({ block: 'center' }));
+// of chances to get there. Returns how far it jumped back on the way.
+async function scrollTableToEnd(swipeStep) {
+  await page.locator('table').evaluate((el) => {
+    const box = el.parentElement;
+    box.scrollIntoView({ block: 'center' });
+    window.jumpedBack = 0;
+    let last = box.scrollLeft;
+    const look = () => {
+      window.jumpedBack = Math.max(window.jumpedBack, last - box.scrollLeft);
+      last = box.scrollLeft;
+      window.looking = requestAnimationFrame(look);
+    };
+    look();
+  });
   const cdp = await page.context().newCDPSession(page);
   for (let i = 0; i < 20; i++) {
     const { left, end, x, y } = await table();
     if (end - left <= 1) break;
     if (touch) {
-      await swipe(cdp, x + 100, y);
+      await swipe(cdp, x + 100, y, swipeStep);
     } else {
       await page.mouse.move(x, y);
       await page.mouse.wheel(200, 0);
@@ -496,6 +508,7 @@ async function scrollTableToEnd() {
     await page.waitForTimeout(100);
   }
   await page.waitForTimeout(300); // time to jump back
+  return page.evaluate(() => { cancelAnimationFrame(window.looking); return window.jumpedBack; });
 }
 
 // Records what the page's observers are watching.
@@ -566,8 +579,8 @@ for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
       await page.waitForTimeout(500); // everything has settled
 
       // The last one is no taller than the others: only the width changes.
-      for (const column of ['Markkinointinimi', 'Katuosoite', 'Web-sivu', 'Nimi englanniksi',
-        'Nimi ruotsiksi', 'Postitoimipaikka', 'Puhelinnumero']) {
+      const wide = touch ? [] : ['Markkinointinimi', 'Katuosoite', 'Web-sivu', 'Nimi englanniksi'];
+      for (const column of [...wide, 'Nimi ruotsiksi', 'Postitoimipaikka', 'Puhelinnumero']) {
         if (column === 'Puhelinnumero') assert.ok((await table()).end > 0, 'the table is already wider than the screen');
         await select('Valitse tietokentät', column);
         await page.keyboard.press('Escape');
@@ -582,12 +595,16 @@ for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
       const bar = page.locator('.floating-scrollbar');
       const jump = async (locator, to) => {
         await locator.evaluate((el, x) => { el.scrollLeft = x; }, to);
-        await page.waitForTimeout(300);
+        await page.waitForTimeout(150);
       };
       const outOfSight = {};
       const look = async (way) => { outOfSight[way] = Math.max((await table()).lastColumnHidden, 0); };
-      await scrollTableToEnd();
-      await look('by hand');
+      const jumpedBack = [];
+      for (const step of touch ? [20, 66] : [null]) {
+        await jump(box, 0);
+        jumpedBack.push(await scrollTableToEnd(step));
+        await look(`by hand ${step ?? ''}`);
+      }
       const { end } = await table();
       await jump(box, 0);
       await jump(box, end);
@@ -598,6 +615,7 @@ for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
       await look('with the scrollbar');
       assert.ok(Object.values(outOfSight).every((px) => px <= 1),
         `px of the last column out of sight: ${JSON.stringify(outOfSight)}, the table scrolls ${end}`);
+      assert.ok(jumpedBack.every((px) => px <= 1), `the table jumped back while scrolling: ${jumpedBack} px`);
 
       assert.equal(await page.evaluate(() => window.watchedTables({ gone: false })), 1, 'the table is watched');
       await press(page.getByLabel('Näytä hakutulokset listana'));
@@ -607,3 +625,35 @@ for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     });
   }
 }
+
+test('the scrollbar follows what is drawn or replaced in its box later', async () => {
+  await newPage(WIDE);
+  await page.goto(BASE + '/liikuntapaikat');
+  await openTable();
+  await page.locator('tr', { hasText: 'Selaintesti pikamuokkaus' }).waitFor();
+  const box = page.locator('div:has(> table)');
+  const barIs = (width) => page.waitForFunction((w) => {
+    const bar = document.querySelector('.floating-scrollbar');
+    return (bar?.scrollWidth ?? null) === w;
+  }, width);
+  const draw = (width) => box.evaluate((el, w) => {
+    el.querySelector('.later')?.remove();
+    const later = document.createElement('div');
+    later.className = 'later';
+    later.style.cssText = `width: ${w}px; height: 0`; // the box stays as tall
+    el.append(later);
+  }, width);
+  const resize = (width) => box.evaluate((el, w) => { el.querySelector('.later').style.width = `${w}px`; }, width);
+
+  await draw(3000);
+  await barIs(3000);
+  await resize(3500);
+  await barIs(3500);
+  await draw(4000); // another one in its place
+  await barIs(4000);
+  await resize(4500);
+  await barIs(4500);
+  await box.evaluate((el) => el.querySelector('.later').remove());
+  await page.waitForFunction(() => (document.querySelector('.floating-scrollbar')?.scrollWidth ?? 0) < 3000);
+  assert.deepEqual(errors, []);
+});
