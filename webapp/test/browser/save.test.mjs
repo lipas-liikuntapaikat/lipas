@@ -468,25 +468,46 @@ const table = () => page.locator('table').evaluate((el) => {
   };
 });
 
-// Swipes or turns the wheel until the table is at its end or has had plenty
-// of chances to get there.
-async function scrollTableToEnd() {
-  await page.locator('table').evaluate((el) => el.parentElement.scrollIntoView({ block: 'center' }));
+// A finger that is drawn from right to left, step by step.
+async function swipe(cdp, x, y) {
+  const at = (px) => [{ x: px, y }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(x) });
+  for (let px = x; px >= x - 200; px -= 10) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(px) });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+const gesture = (cdp, x, y) => cdp.send('Input.synthesizeScrollGesture', {
+  x, y, xDistance: -200, yDistance: 0, gestureSourceType: 'touch',
+});
+
+// Scrolls until the table is at its end or has had plenty of chances to get
+// there. Returns where it was after each step.
+async function scrollTableToEnd(step) {
+  await page.locator('table').evaluate((el) => {
+    el.parentElement.scrollLeft = 0;
+    el.parentElement.scrollIntoView({ block: 'center' });
+  });
+  await page.waitForTimeout(300);
   const cdp = await page.context().newCDPSession(page);
+  const steps = [];
   for (let i = 0; i < 20; i++) {
     const { left, end, x, y } = await table();
+    steps.push(Math.round(left));
     if (end - left <= 1) break;
-    if (touch) {
-      await cdp.send('Input.synthesizeScrollGesture', {
-        x: x + 100, y, xDistance: -200, yDistance: 0, gestureSourceType: 'touch',
-      });
-    } else {
-      await page.mouse.move(x, y);
-      await page.mouse.wheel(200, 0);
-    }
+    await step(cdp, x, y);
     await page.waitForTimeout(100);
   }
   await page.waitForTimeout(300); // time to jump back
+  const { left, x, y } = await table();
+  steps.push(Math.round(left));
+  const under = await page.evaluate(([px, py]) => {
+    const el = document.elementFromPoint(px, py);
+    return `${el?.tagName}.${el?.className} in a table: ${!!el?.closest('table')}`;
+  }, [x, y]);
+  return { steps, x, y, under };
 }
 
 // Records what the page's observers are watching.
@@ -565,20 +586,33 @@ for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
         await page.getByRole('listbox').waitFor({ state: 'detached' });
       }
 
-      await scrollTableToEnd();
-      const { left, end, lastColumnHidden } = await table();
-      assert.ok(lastColumnHidden <= 1,
-        `the last column is ${lastColumnHidden} px out of sight: the table is at ${left} of ${end}`);
+      const ways = touch
+        ? { swipe: (cdp, x, y) => swipe(cdp, x + 100, y), gesture: (cdp, x, y) => gesture(cdp, x + 100, y) }
+        : { wheel: async (_cdp, x, y) => { await page.mouse.move(x, y); await page.mouse.wheel(200, 0); } };
+      const missing = {};
+      const report = { end: (await table()).end };
+      for (const [way, step] of Object.entries(ways)) {
+        report[way] = await scrollTableToEnd(step);
+        missing[way] = Math.max((await table()).lastColumnHidden, 0);
+      }
 
-      // The scrollbar at the bottom of the window moves the table as far.
       const bar = page.locator('.floating-scrollbar');
-      const dragTo = async (to) => {
-        await bar.evaluate((el, x) => { el.scrollLeft = x; }, to);
-        await page.waitForTimeout(100);
+      report.bar = await bar.evaluate((el) => el.scrollWidth - el.clientWidth);
+      // Moves one of the two in one go, and sees where the table ends up.
+      const jump = async (locator, to) => {
+        await locator.evaluate((el, x) => { el.scrollLeft = x; }, to);
+        await page.waitForTimeout(300);
         return (await table()).left;
       };
-      assert.equal(await dragTo(0), 0);
-      assert.ok(end - await dragTo(end) <= 1, 'the scrollbar reaches the end of the table');
+      const box = page.locator('div:has(> table)');
+      assert.equal(await jump(box, 0), 0);
+      report.jump = await jump(box, report.end);
+      missing.jump = Math.max((await table()).lastColumnHidden, 0);
+      assert.equal(await jump(bar, 0), 0);
+      report.drag = await jump(bar, report.end);
+      missing.drag = Math.max((await table()).lastColumnHidden, 0);
+      const reached = Object.values(missing).every((px) => px <= 1);
+      assert.ok(reached, `px of the last column out of sight: ${JSON.stringify(missing)}\n${JSON.stringify(report)}`);
 
       assert.equal(await page.evaluate(() => window.watchedTables({ gone: false })), 1, 'the table is watched');
       await press(page.getByLabel('Näytä hakutulokset listana'));
