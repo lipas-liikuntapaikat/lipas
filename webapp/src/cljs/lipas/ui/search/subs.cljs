@@ -427,6 +427,23 @@
    ;;(>= 500 page-size)
     true))
 
+(rf/reg-sub ::open-tab-filters-active?
+  ;; Anything on in the filters box of the open tab
+  :<- [::filters]
+  :<- [::active-tab]
+  :<- [::sports-site-filters-active?]
+  :<- [::loi-filters-active?]
+  :<- [:lipas.ui.login.subs/logged-in?]
+  (fn [[filters tab sports-site-filters? loi-filters? logged-in?] _]
+    (let [default-db (if logged-in? db/default-db-logged-in db/default-db)]
+      (boolean
+        (or (:bounding-box? filters)
+            (filter-enabled? (:city-codes filters))
+            (not= (-> default-db :filters :statuses) (:statuses filters))
+            (case tab
+              :sports-site sports-site-filters?
+              :loi loi-filters?))))))
+
 (rf/reg-sub ::save-dialog-open?
   (fn [db _]
     (-> db :search :save-dialog-open?)))

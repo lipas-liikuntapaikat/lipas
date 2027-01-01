@@ -218,8 +218,8 @@ This is the main view with most critical functionality:
 
 ### Search Panel (left side)
 - Text search field ("Etsi...")
-- "Hae kartan alueelta" checkbox (search within map bounds)
-- "Rajaa hakua" (Filter search) - expandable filters
+- "Rajaa hakua" (Filter search) - expandable filters, with the
+  "Hae kartan alueelta" checkbox (search within map bounds) first
 - Results list with pagination
 
 ### Site Actions (when site selected)

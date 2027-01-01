@@ -1,9 +1,10 @@
 # Scenario: LOI search (Muut kohteet tab in the map's search)
 
 Verifies the map search drawer's LOI search (branch `feat/loi-search`): for
-users with `:loi/view` (admins, activities managers) a shared "Rajaa hakua"
-panel (region, status), tabs "Liikuntapaikat N | Muut kohteet N" with a dot
-while a tab's own filters are on, a per-tab filter panel, the LOI list with
+users with `:loi/view` (admins, activities managers) tabs "Liikuntapaikat N |
+Muut kohteet N" above the search field, with a dot while a tab's own filters
+are on, one "Rajaa hakua" box with the open tab's filters (map area, region
+and status apply to both tabs) and a dot while any is on, the LOI list with
 paging (250/page), the other-tab hint ("Muista kohteista löytyi N osumaa." /
 "… 1 osuma." + NÄYTÄ), the map fit that waits for the other tab to open
 (`[:search :pending-fit]`), the faded layer of the kind not listed, the
@@ -161,9 +162,9 @@ Check by hand (the harness needs the tabs):
   `new RegExp('^…$', 'i')`. The popup closes between `run-code` calls (blur),
   and clicking a focused input can close it: click until
   `aria-expanded="true"`, then click the option, in the same run.
-- `hasText` with a RegExp is case-sensitive; the panel titles are
-  "Rajaa hakua" (exact, the shared one), "Rajaa liikuntapaikkoja",
-  "Rajaa muita kohteita".
+- The filters box is named "Rajaa hakua", or "Rajaa hakua Rajauksia
+  käytössä" while some are on: match `/^Rajaa hakua/`. "Hae kartan alueelta"
+  is in the DOM also when the box is closed, but can't be clicked then.
 - The tab's `aria-label` is "Muut kohteet, 63, Rajauksia käytössä": count
   and dot in one string.
 - The lists are virtualized (~10 rows in the DOM): assert a whole page via

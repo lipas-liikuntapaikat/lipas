@@ -12,10 +12,6 @@
  :sorted-first "Rows are sorted by this column first",
  :sorted-then "Rows that are equal are sorted by this column",
  :filters "Filters",
- :filters-apply-to-both
- "These filters apply to both sports facilities and other objects.",
- :filters-lois "Filter other objects",
- :filters-sports-sites "Filter sports facilities",
  :hit-in-lois "1 match among other objects.",
  :hit-in-sports-sites "1 match among sports facilities.",
  :hits-in-lois "{1} matches among other objects.",

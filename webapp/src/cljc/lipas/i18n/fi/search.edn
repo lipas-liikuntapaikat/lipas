@@ -12,10 +12,6 @@
  :sorted-first "Rivit järjestetään ensin tämän mukaan",
  :sorted-then "Samanarvoiset rivit järjestetään tämän mukaan",
  :filters "Rajaa hakua",
- :filters-apply-to-both
- "Rajaukset koskevat sekä liikuntapaikkoja että muita kohteita.",
- :filters-lois "Rajaa muita kohteita",
- :filters-sports-sites "Rajaa liikuntapaikkoja",
  :hit-in-lois "Muista kohteista löytyi 1 osuma.",
  :hit-in-sports-sites "Liikuntapaikoista löytyi 1 osuma.",
  :hits-in-lois "Muista kohteista löytyi {1} osumaa.",
