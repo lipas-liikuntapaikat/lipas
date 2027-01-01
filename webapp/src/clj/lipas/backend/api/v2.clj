@@ -94,6 +94,11 @@
       {:from 0 :size 0}
       {:from from :size page-size})))
 
+(def statuses-description
+  "`->sports-sites-query` and `->lois-query` filter by status only when asked
+  to, so the parameter has no default to declare."
+  "Return only items with these statuses. If left out, items of every status are returned, including planned and permanently closed ones and ones marked as incorrect data. For those in use or only temporarily closed, ask for active,out-of-service-temporarily.")
+
 (defn ->sports-sites-query
   [{:keys [page page-size statuses type-codes city-codes admins owners activities]
     :or {page 1
@@ -148,7 +153,7 @@ Access to the hierarchical type classification system used for categorizing spor
 **Locations of Interest**
 Additional non-facility entities in LIPAS, that complement the sports facility data.
 
-**More about the Data Model** [LIPAS Data Model Primer for API V2 Users](https://github.com/lipas-liikuntapaikat/lipas/blob/master/docs/api-v2-data-model-primer.md)"
+**More about the Data Model** [LIPAS Data Model Primer for API V2 Users](https://github.com/lipas-liikuntapaikat/lipas/blob/master/docs/api-v2.md)"
 
               :contact
               {:name "Support, feature requests and bug reports"
@@ -236,7 +241,8 @@ Additional non-facility entities in LIPAS, that complement the sports facility d
                        [:statuses
                         {:optional true
                          :decode/string decode-heisenparam
-                         :json-schema/default #{"active" "out-of-service-temporarily"}}
+                         :description (str statuses-description
+                                           " This is the status of the sports site. It does not tell whether the site's activities are drafts: see the status of each activity.")}
                         #'common-schema/statuses]
 
                        [:city-codes
@@ -264,7 +270,8 @@ Additional non-facility entities in LIPAS, that complement the sports facility d
 
                        [:activities
                         {:optional true
-                         :description (:description (m/properties activities-schema/activities))
+                         :description (str (:description (m/properties activities-schema/activities))
+                                           " Sites whose activity is a draft are returned too.")
                          :decode/string decode-heisenparam}
                         #'activities-schema/activities]]}
 
@@ -322,7 +329,7 @@ Additional non-facility entities in LIPAS, that complement the sports facility d
                             [:statuses
                              {:optional true
                               :decode/string decode-heisenparam
-                              :json-schema/default #{"active" "out-of-service-temporarily"}}
+                              :description statuses-description}
                              #'common-schema/statuses]
 
                             [:categories

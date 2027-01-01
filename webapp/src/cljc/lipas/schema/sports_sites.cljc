@@ -224,7 +224,7 @@
                                           activity
                                           (conj [:activities
                                                  {:optional true
-                                                  :description "Enriched content for Luontoon.fi service."}
+                                                  :description "Enriched content for Luontoon.fi service. Includes drafts, which have the status \"draft\"."}
                                                  [:map
                                                   [activity-key
                                                    {:optional true}

@@ -255,7 +255,37 @@
       (let [resp ((test-app) (mock/request :get "/v2/sports-sites?statuses=active,out-of-service-temporarily"))
             body (parse-json-body resp)]
         (is (= 200 (:status resp)))
-        (is (= 2 (count (:items body))))))))
+        (is (= 2 (count (:items body))))))
+
+    (testing "no filter returns every status, as the documentation says"
+      (create-sports-site! (test-utils/make-point-site 51003 :name "Planned Site" :status "planned"))
+      (create-sports-site! (test-utils/make-point-site 51004 :name "Incorrect Site" :status "incorrect-data"))
+      (let [resp ((test-app) (mock/request :get "/v2/sports-sites"))
+            body (parse-json-body resp)]
+        (is (= 200 (:status resp)))
+        (is (= #{"active" "out-of-service-temporarily" "planned" "incorrect-data"}
+               (set (map :status (:items body)))))))
+
+    (testing "nor do LOIs have a default filter"
+      (is (= [] (-> (v2/->lois-query {}) :query :bool :must))))))
+
+(deftest draft-activities-are-public-and-marked-test
+  ;; On purpose. The form and the API's documentation tell people so: if this
+  ;; changes, change them too (`lipas.data.activities/common-props`,
+  ;; docs/api-v2.md).
+  (create-sports-site!
+    (assoc (test-utils/make-point-site 52001 :name "Fishing Site" :type-code 201)
+           :activities {:fishing {:status "draft"
+                                  :description-short {:fi "Kesken"}}}))
+  (let [draft {:status "draft" :description-short {:fi "Kesken"}}
+        get-body (fn [uri] (parse-json-body ((test-app) (mock/request :get uri))))]
+    (testing "in the list, also when filtering by activity"
+      (doseq [uri ["/v2/sports-sites" "/v2/sports-sites?activities=fishing"]]
+        (is (= [draft] (map (comp :fishing :activities) (:items (get-body uri)))) uri)))
+    (testing "by lipas-id"
+      (is (= draft (-> (get-body "/v2/sports-sites/52001") :activities :fishing))))
+    (testing "the statuses filter is about the site and has no draft"
+      (is (= 400 (:status ((test-app) (mock/request :get "/v2/sports-sites?statuses=draft"))))))))
 
 ;;; Tests for GET /v2/sports-sites/:lipas-id ;;;
 
