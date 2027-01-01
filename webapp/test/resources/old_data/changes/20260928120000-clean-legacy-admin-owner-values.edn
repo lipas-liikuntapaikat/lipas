@@ -1,0 +1,14 @@
+{:why
+ "The interface offered no-information for a while. It means unknown."
+
+ :why-history-is-rewritten
+ "The history interface checks old versions too and failed on this value. Both spellings mean the same, so nothing is lost."
+
+ :changes
+ [{:changed "sports_site",
+   :row {"id" "00000000-0000-4000-8000-000000100901", "lipas_id" 1009},
+   :version :old,
+   :values
+   {"document.admin" ["no-information" "unknown"], "document.owner" ["no-information" "unknown"]}}
+  {:view "sports_site_by_year",
+   :changed [{"id" "00000000-0000-4000-8000-000000100901", "lipas_id" 1009}]}]}

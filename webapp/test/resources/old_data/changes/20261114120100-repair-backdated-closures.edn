@@ -1,0 +1,43 @@
+{:why
+ "Closings dated to the past didn't take. New versions close those sites, and every closed site gets a closing year."
+
+ :why-history-is-rewritten
+ "The year is added to the current version of closed sites, which can't be saved without one. Nothing else in it changes."
+
+ :changes
+ [{:changed "loi",
+   :row
+   {"created_at" "2025-01-15T10:00:00+00:00",
+    "event_date" "2025-01-15T10:00:00+00:00",
+    "id" "00000000-0000-4000-8000-000000d00002"},
+   :version :current,
+   :values {"document.decommission-year" [:absent 2023]}}
+  {:changed "sports_site",
+   :row {"id" "00000000-0000-4000-8000-000000101302", "lipas_id" 1013},
+   :version :current,
+   :values {"document.decommission-year" [:absent 2019]}}
+  {:changed "sports_site",
+   :row {"id" "<new id 1>", "lipas_id" 1010},
+   :version :current,
+   :values {"document.decommission-year" [:absent 2026]}}
+  {:added "sports_site",
+   :row {"id" "<new id 2>", "lipas_id" 1012},
+   :compared-to {"id" "00000000-0000-4000-8000-000000101202", "lipas_id" 1012},
+   :values
+   {"author_id" ["00000000-0000-4000-8000-000000a00002" "00000000-0000-4000-8000-000000a00001"],
+    "created_at" ["2020-08-12T10:00:00+00:00" "<time of migration>"],
+    "document.decommission-year" [:absent 2018],
+    "document.status" ["incorrect-data" "out-of-service-permanently"]}}
+  {:view "loi_current", :changed [{"id" "00000000-0000-4000-8000-000000d00002"}]}
+  {:view "sports_site_by_year",
+   :gone [{"id" "00000000-0000-4000-8000-000000101202", "lipas_id" 1012}],
+   :new [{"id" "<new id 2>", "lipas_id" 1012}],
+   :changed
+   [{"id" "00000000-0000-4000-8000-000000101302", "lipas_id" 1013}
+    {"id" "<new id 1>", "lipas_id" 1010}]}
+  {:view "sports_site_current",
+   :gone [{"id" "00000000-0000-4000-8000-000000101202", "lipas_id" 1012}],
+   :new [{"id" "<new id 2>", "lipas_id" 1012}],
+   :changed
+   [{"id" "00000000-0000-4000-8000-000000101302", "lipas_id" 1013}
+    {"id" "<new id 1>", "lipas_id" 1010}]}]}

@@ -1,0 +1,13 @@
+{:why
+ "A change request without the text it was about could never be seen as fixed. A new version of the audit has the text."
+
+ :changes
+ [{:added "ptv_site_audit",
+   :row {"id" "<new id 1>", "lipas_id" 1007},
+   :compared-to {"id" "00000000-0000-4000-8000-000000910001", "lipas_id" 1007},
+   :values
+   {"created_at" ["2026-09-18T11:00:00+00:00" "<time of migration>"],
+    "document.summary.audited-content" [:absent {"en" "", "fi" "Uimahalli", "se" "Simhall"}]}}
+  {:view "ptv_site_audit_current",
+   :gone [{"id" "00000000-0000-4000-8000-000000910001", "lipas_id" 1007}],
+   :new [{"id" "<new id 1>", "lipas_id" 1007}]}]}

@@ -1,0 +1,22 @@
+{:why
+ "The interface had emptied these properties of floorball halls on every edit. Empty ones get back their value from the fields or an earlier version."
+
+ :why-history-is-rewritten
+ "Written before this check existed. It fills only empty values, in the current version."
+
+ :changes
+ [{:changed "sports_site",
+   :row {"id" "00000000-0000-4000-8000-000000100202", "lipas_id" 1002},
+   :version :current,
+   :values
+   {"document.properties.area-m2" [nil 800],
+    "document.properties.field-length-m" [nil 40],
+    "document.properties.floorball-fields-count" [:absent 1],
+    "document.properties.height-m" [0 7.25M],
+    "document.properties.stand-capacity-person" [0 150],
+    "document.properties.surface-material" [[] ["synthetic"]],
+    "document.properties.surface-material-info" ["" "Matto X"]}}
+  {:view "sports_site_by_year",
+   :changed [{"id" "00000000-0000-4000-8000-000000100202", "lipas_id" 1002}]}
+  {:view "sports_site_current",
+   :changed [{"id" "00000000-0000-4000-8000-000000100202", "lipas_id" 1002}]}]}

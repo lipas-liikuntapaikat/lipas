@@ -1,0 +1,22 @@
+;; Audits in their own table: one as they are saved now, and one that lost the
+;; version it was about.
+[["ptv_site_audit"
+  {:id "00000000-0000-4000-8000-000000910001"
+   :created_at "2026-09-18T11:00:00Z"
+   :event_date "2026-09-18T11:00:00Z"
+   :lipas_id 1007
+   :site_revision_id "00000000-0000-4000-8000-000000100702"
+   :status "active"
+   :auditor_id "00000000-0000-4000-8000-000000a00007"
+   :document {:timestamp "2026-09-18T11:00:00.000Z"
+              :auditor-id "00000000-0000-4000-8000-000000a00007"
+              :summary {:status "changes-requested" :feedback "Lyhennä."}}}
+  {:id "00000000-0000-4000-8000-000000910002"
+   :created_at "2026-09-18T11:00:00Z"
+   :event_date "2026-09-18T11:00:00Z"
+   :lipas_id 1002
+   :site_revision_id nil
+   :status "active"
+   :auditor_id nil
+   :document {:timestamp "2026-09-18T11:00:00.000Z"
+              :summary {:status "changes-requested" :feedback "" :audited-content nil}}}]]

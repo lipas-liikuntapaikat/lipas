@@ -1,0 +1,10 @@
+{:why
+ "Impersonation events held the other person's email address, where a removal request couldn't reach it. The ids stay."
+
+ :changes
+ [{:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00002"},
+   :values {"history.events[1].impersonator-email" ["paakayttaja@example.fi" :absent]}}
+  {:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00007"},
+   :values {"history.events[0].target-email" ["maija@example.fi" :absent]}}]}

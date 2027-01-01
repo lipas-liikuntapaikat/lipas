@@ -218,6 +218,8 @@ cd webapp && npx shadow-cljs watch app
 - **Clojure backend**: Eval changed forms in REPL, or `(user/reset)` to reload all namespaces
 - **ClojureScript frontend**: Hot-reloaded automatically by shadow-cljs
 - **Database schema**: Add migration in `resources/migrations/`, then `(user/run-db-migrations!)`
+  The backend tests run it on a made-up old database and fail if it changes data without saying so,
+  see [test/resources/old_data](webapp/test/resources/old_data/README.md)
 
 ### Useful REPL Functions
 

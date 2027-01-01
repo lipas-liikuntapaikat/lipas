@@ -1,0 +1,8 @@
+{:why
+ "Accounts from before address verification are marked as such."
+
+ :why-no-row-is-changed
+ "Every account there is gets the same value in the new column. Nothing else is meant to change."
+
+ :changes
+ [{:new-column "account.email_verified_via", :in-every-row "legacy"}]}

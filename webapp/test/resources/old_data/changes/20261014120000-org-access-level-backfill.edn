@@ -1,0 +1,24 @@
+{:why
+ "Every organization gets an explicit access level."
+
+ :why-history-is-rewritten
+ "The level didn't exist before and everyone had this one, so it fills an empty place in every version."
+
+ :changes
+ [{:changed "org",
+   :row {"id" "00000000-0000-4000-8000-000000b00101"},
+   :version :old,
+   :values {"document.access-level" [:absent "ptv-only"]}}
+  {:changed "org",
+   :row {"id" "00000000-0000-4000-8000-000000b00102"},
+   :version :current,
+   :values {"document.access-level" [:absent "ptv-only"]}}
+  {:changed "org",
+   :row {"id" "00000000-0000-4000-8000-000000b00103"},
+   :version :old,
+   :values {"document.access-level" [:absent "ptv-only"]}}
+  {:changed "org",
+   :row {"id" "00000000-0000-4000-8000-000000b00201"},
+   :version :current,
+   :values {"document.access-level" [:absent "ptv-only"]}}
+  {:view "org_current", :changed [{"id" "00000000-0000-4000-8000-000000b00102"}]}]}

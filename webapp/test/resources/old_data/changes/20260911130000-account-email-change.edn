@@ -1,0 +1,14 @@
+{:why
+ "Two accounts can't have the same address in different case any more. The one that logged in last keeps it."
+
+ :changes
+ [{:changed "account",
+   :row {"id" "00000000-0000-4000-8000-000000a00003"},
+   :values
+   {"email" ["Maija@Example.fi" "case_duplicate_00000000-0000-4000-8000-000000a00003@lipas.fi"],
+    "history.events"
+    [[{"event" "login", "event-date" "2022-03-01T09:00:00.000Z"}]
+     [{"event" "login", "event-date" "2022-03-01T09:00:00.000Z"}
+      {"event" "archived-as-case-duplicate", "event-date" "<time of migration>"}]],
+    "status" ["active" "archived"],
+    "tokens_valid_from" ["2026-07-31T10:00:00+00:00" "<time of migration>"]}}]}

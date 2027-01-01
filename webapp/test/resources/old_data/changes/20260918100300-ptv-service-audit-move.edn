@@ -1,0 +1,17 @@
+{:why
+ "Audits move to a table of their own."
+
+ :changes
+ [{:added "ptv_service_audit",
+   :row {"id" "<new id 1>"},
+   :compared-to {"id" "00000000-0000-4000-8000-000000920003"},
+   :values
+   {"created_at" ["2026-09-18T12:30:00+00:00" "<time of migration>"],
+    "document.auditor-id" [:absent "00000000-0000-4000-8000-000000a00007"],
+    "document.summary.audited-content" [{"fi" "Kentät"} :absent],
+    "document.summary.feedback" ["Tarkenna." :absent],
+    "document.summary.status" ["changes-requested" "approved"],
+    "document.timestamp" ["2026-09-18T12:30:00.000Z" "2026-07-16T10:00:00.000Z"],
+    "event_date" ["2026-09-18T12:30:00+00:00" "2026-07-16T10:00:00+00:00"],
+    "service_revision_id"
+    ["00000000-0000-4000-8000-000000c00102" "00000000-0000-4000-8000-000000c00101"]}}]}

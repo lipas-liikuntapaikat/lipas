@@ -535,6 +535,47 @@
                                                        m)]))
                                    indices)))))
 
+(defn create-db!
+  "Creates the database of `db-config` with the extensions and functions
+  LIPAS needs, unless it exists. Runs no migrations."
+  [db-config]
+  ;; Create database if it doesn't exist
+  (try
+    (jdbc/db-do-commands (-> db-config (assoc :dbname ""))
+                         false
+                         [(str "CREATE DATABASE " (:dbname db-config))])
+    (catch Exception e
+      (when-not (str/includes? (-> e .getCause .getMessage str/lower-case)
+                               "already exists")
+        (throw e))))
+
+  ;; Install extensions
+  (jdbc/db-do-commands db-config
+                       false
+                       [(str "CREATE EXTENSION IF NOT EXISTS postgis")
+                        (str "CREATE EXTENSION IF NOT EXISTS postgis_topology")
+                        (str "CREATE EXTENSION IF NOT EXISTS citext")
+                        (str "CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\"")])
+
+  ;; Install PostGIS legacy function shims (st_force_2d -> st_force2d, etc.)
+  ;; PostGIS 3.x renamed these functions without underscores
+  (jdbc/db-do-commands db-config
+                       false
+                       ["CREATE OR REPLACE FUNCTION public.st_force_2d(geom public.geometry)
+                         RETURNS public.geometry AS $$
+                         BEGIN
+                           RETURN public.st_force2d(geom);
+                         END;
+                         $$ LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
+                         SET search_path = public"
+                        "CREATE OR REPLACE FUNCTION public.st_force_3d(geom public.geometry)
+                         RETURNS public.geometry AS $$
+                         BEGIN
+                           RETURN public.st_force3d(geom);
+                         END;
+                         $$ LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
+                         SET search_path = public"]))
+
 ;; Enhanced database initialization with migration status checking
 (defn init-db!
   "Initialize test database with all extensions and current migrations.
@@ -545,42 +586,7 @@
    (let [migratus-opts {:store :database
                         :migration-dir "migrations"
                         :db db-config}]
-     ;; Create database if it doesn't exist
-     (try
-       (jdbc/db-do-commands (-> db-config (assoc :dbname ""))
-                            false
-                            [(str "CREATE DATABASE " (:dbname db-config))])
-       (catch Exception e
-         (when-not (str/includes? (-> e .getCause .getMessage str/lower-case)
-                                  "already exists")
-           (throw e))))
-
-     ;; Install extensions
-     (jdbc/db-do-commands db-config
-                          false
-                          [(str "CREATE EXTENSION IF NOT EXISTS postgis")
-                           (str "CREATE EXTENSION IF NOT EXISTS postgis_topology")
-                           (str "CREATE EXTENSION IF NOT EXISTS citext")
-                           (str "CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\"")])
-
-     ;; Install PostGIS legacy function shims (st_force_2d -> st_force2d, etc.)
-     ;; PostGIS 3.x renamed these functions without underscores
-     (jdbc/db-do-commands db-config
-                          false
-                          ["CREATE OR REPLACE FUNCTION public.st_force_2d(geom public.geometry)
-                            RETURNS public.geometry AS $$
-                            BEGIN
-                              RETURN public.st_force2d(geom);
-                            END;
-                            $$ LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
-                            SET search_path = public"
-                           "CREATE OR REPLACE FUNCTION public.st_force_3d(geom public.geometry)
-                            RETURNS public.geometry AS $$
-                            BEGIN
-                              RETURN public.st_force3d(geom);
-                            END;
-                            $$ LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
-                            SET search_path = public"])
+     (create-db! db-config)
 
      ;; Initialize and run migrations
      (try

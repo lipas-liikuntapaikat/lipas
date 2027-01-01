@@ -1,0 +1,73 @@
+;; Rows as they were saved by the end of 2026, for the migrations after that.
+[["sports_site"
+  ;; 1019: closed the way it is done now. The closing is dated back to 2020,
+  ;; so the later version has a closed copy with the same date.
+  {:id "00000000-0000-4000-8000-000000101901"
+   :created_at "2022-05-01T10:00:00Z"
+   :event_date "2022-05-01T10:00:00Z"
+   :lipas_id 1019
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1019 :event-date "2022-05-01T10:00:00.000Z" :status "active"
+              :name "Purettu kenttä" :type {:type-code 1340} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901} :address "Testitie 19" :postal-code "99010"
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature"
+                                                  :id "00000000-0000-4000-8000-000000f01901"
+                                                  :geometry {:type "Point" :coordinates [25.1 65.1]}}]}}
+              :properties {:area-m2 2500 :surface-material ["sand"]}}}
+  {:id "00000000-0000-4000-8000-000000101902"
+   :created_at "2026-12-01T10:00:00Z"
+   :event_date "2020-12-31T23:59:59.999Z"
+   :lipas_id 1019
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1019 :event-date "2020-12-31T23:59:59.999Z"
+              :status "out-of-service-permanently" :decommission-year 2020
+              :name "Purettu kenttä" :type {:type-code 1340} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901} :address "Testitie 19" :postal-code "99010"
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature"
+                                                  :id "00000000-0000-4000-8000-000000f01901"
+                                                  :geometry {:type "Point" :coordinates [25.1 65.1]}}]}}
+              :properties {:area-m2 2500 :surface-material ["sand"]}}}
+  {:id "00000000-0000-4000-8000-000000101903"
+   :created_at "2026-12-01T10:00:00Z"
+   :event_date "2022-05-01T10:00:00Z"
+   :lipas_id 1019
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1019 :event-date "2022-05-01T10:00:00.000Z"
+              :status "out-of-service-permanently" :decommission-year 2020
+              :name "Purettu kenttä" :type {:type-code 1340} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901} :address "Testitie 19" :postal-code "99010"
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature"
+                                                  :id "00000000-0000-4000-8000-000000f01901"
+                                                  :geometry {:type "Point" :coordinates [25.1 65.1]}}]}}
+              :properties {:area-m2 2500 :surface-material ["sand"]}}}]
+ ["loi"
+  ;; Two versions with the same date; the one saved last counts.
+  {:id "00000000-0000-4000-8000-000000d00003"
+   :created_at "2025-05-01T10:00:00Z"
+   :event_date "2025-05-01T10:00:00Z"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :status "published"
+   :loi_type "fishing-pier"
+   :document {:id "00000000-0000-4000-8000-000000d00003" :event-date "2025-05-01T10:00:00.000Z"
+              :status "active" :loi-type "fishing-pier" :name {:fi "Vanha laituri"}}}
+  {:id "00000000-0000-4000-8000-000000d00003"
+   :created_at "2026-12-02T10:00:00Z"
+   :event_date "2025-05-01T10:00:00Z"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :status "published"
+   :loi_type "fishing-pier"
+   :document {:id "00000000-0000-4000-8000-000000d00003" :event-date "2025-05-01T10:00:00.000Z"
+              :status "out-of-service-permanently" :decommission-year 2024
+              :loi-type "fishing-pier" :name {:fi "Vanha laituri"}}}]]
