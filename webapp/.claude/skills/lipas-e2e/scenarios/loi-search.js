@@ -115,11 +115,11 @@ async page => {
   const panelLines = async (re) => (await panel(re).innerText()).split('\n').map(x => x.trim()).filter(Boolean);
   const panel = (re) => page.locator('.MuiAccordion-root', {hasText: re}).locator('.MuiAccordionDetails-root');
   const openPanel = async (name) => {
-    const b = page.getByRole('button', {name, exact: true});
+    const b = page.getByRole('button', {name: new RegExp('^' + name)});
     if ((await b.getAttribute('aria-expanded')) !== 'true') { await b.click(); await sleep(500); }
   };
   const closePanel = async (name) => {
-    const b = page.getByRole('button', {name, exact: true});
+    const b = page.getByRole('button', {name: new RegExp('^' + name)});
     if ((await b.getAttribute('aria-expanded')) === 'true') { await b.click(); await sleep(400); }
   };
   // MUI Autocomplete: the option's accessible name is the DOM text, which
@@ -309,8 +309,8 @@ async page => {
     await clearAll();
     await tab(/Muut kohteet/);
     await openPanel('Rajaa hakua');
-    ok('S6 caption', (await panel(/Rajaukset koskevat/).innerText()).includes('Rajaukset koskevat sekä liikuntapaikkoja että muita kohteita.'));
-    await pick(panel(/Rajaukset koskevat/), 0, REGION.label, REGION.label);
+    ok('S6 one filters box', (await page.getByRole('button', {name: /^Rajaa/}).count()) === 1);
+    await pick(panel(/Rajaa hakua/), 1, REGION.label, REGION.label);
     const ts = await tabs(), s = await st(), l = await layers();
     ok('S6 both counts drop', tabCount(ts, 0) < initial.sites && tabCount(ts, 1) < initial.lois, ts.map(t => t.label));
     ok('S6 every LOI in the region', s.results.length > 0 && s.results.every(r => JSON.stringify(r.cities) === JSON.stringify([REGION.code])));
@@ -331,12 +331,12 @@ async page => {
   await step('S7 LOI types', async () => {
     await clearAll();
     await tab(/Muut kohteet/);
-    await openPanel('Rajaa muita kohteita');
-    await pick(panel(/Rajaa muita kohteita/i), 0, LOI_TYPE.label);
+    await openPanel('Rajaa hakua');
+    await pick(panel(/Rajaa hakua/), 0, LOI_TYPE.label);
     let s = await st(), ts = await tabs();
     ok('S7 only the picked type', s.results.length > 0 && s.results.every(r => r.type === LOI_TYPE.value), s.loiTotal);
     ok('S7 dot on Muut kohteet', dot(ts, 1) && !dot(ts, 0), ts.map(t => t.label));
-    await pick(panel(/Rajaa muita kohteita/i), 0, CATEGORY.label);
+    await pick(panel(/Rajaa hakua/), 0, CATEGORY.label);
     s = await st();
     ok('S7 category selects its types', s.loiTypes.length === CATEGORY.types + 1, s.loiTypes);
     await tab(/Liikuntapaikat/);
@@ -347,10 +347,13 @@ async page => {
 
   await step('S8 status', async () => {
     await clearAll();
+    await tab(/Liikuntapaikat/);
     await openPanel('Rajaa hakua');
-    const lines = await panelLines(/Rajaukset koskevat/);
+    ok('S8 the sites\' status field is labelled "Tila" too', (await panelLines(/Rajaa hakua/)).includes('Tila'));
+    await tab(/Muut kohteet/);
+    const lines = await panelLines(/Rajaa hakua/);
     ok('S8 shared status field is labelled "Tila"', lines.includes('Tila') && !lines.includes('Liikuntapaikan tila'), lines);
-    await pick(panel(/Rajaukset koskevat/), 1, 'Vedos');
+    await pick(panel(/Rajaa hakua/), 2, 'Vedos');
     const s = await st();
     ok('S8 Vedos adds LOIs', s.loiTotal > initial.lois, [initial.lois, s.loiTotal]);
     if (EXPECT_WITH_PLANNING !== null) ok('S8 total = backend', s.loiTotal === EXPECT_WITH_PLANNING, s.loiTotal);
@@ -371,6 +374,7 @@ async page => {
     await tab(/Muut kohteet/);
     await page.evaluate((z) => { const v = window.__olmap.getView(); v.setCenter(z.center); v.setZoom(z.zoom); }, ZOOM_TO);
     await settleMap();
+    await openPanel('Rajaa hakua');
     await page.getByRole('checkbox', {name: 'Hae kartan alueelta'}).click(); await settle();
     const s = await st(), l = await layers();
     ok('S10 LOIs limited to the map area', s.loiTotal > 0 && s.loiTotal < initial.lois && l.lois.inView === l.lois.features, [s.loiTotal, l.lois]);
@@ -389,6 +393,7 @@ async page => {
     const s = await st();
     ok('S19 zooming in never leaves an empty page', s.results.length > 0 || s.loiTotal === 0, [await range(), s.loiTotal]);
     await page.getByRole('checkbox', {name: 'Hae kartan alueelta'}).click(); await settle();
+    await closePanel('Rajaa hakua');
   });
 
   await step('S11 open a LOI', async () => {

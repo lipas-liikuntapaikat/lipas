@@ -329,7 +329,9 @@ for (const [deviceName, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     const name = 'Selaintesti pikamuokkaus';
     await newPage(device);
     await page.goto(BASE + '/liikuntapaikat');
-    if (touch) await page.locator('button[aria-label="Hae"]').tap(); // the search starts folded
+    // The search folds as the page loads. Its magnifier, also named Hae, is
+    // still there for a moment, so tell the opening button by its text.
+    if (touch) await page.locator('button[aria-label="Hae"]', { hasText: 'LIPAS' }).tap();
     await press(page.getByLabel('Näytä hakutulokset taulukossa'));
     await page.locator('tr', { hasText: name }).waitFor();
     for (const column of ['Markkinointinimi', 'Katuosoite', 'Web-sivu', 'Nimi englanniksi', 'Puhelinnumero']) {

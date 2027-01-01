@@ -12,10 +12,6 @@
  :sorted-first "Raderna sorteras först efter den här kolumnen",
  :sorted-then "Lika rader sorteras efter den här kolumnen",
  :filters "Filtrera sökning",
- :filters-apply-to-both
- "Filtren gäller både idrottsplatser och andra objekt.",
- :filters-lois "Filtrera andra objekt",
- :filters-sports-sites "Filtrera idrottsplatser",
  :hit-in-lois "1 träff bland andra objekt.",
  :hit-in-sports-sites "1 träff bland idrottsplatser.",
  :hits-in-lois "{1} träffar bland andra objekt.",

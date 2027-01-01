@@ -31,6 +31,7 @@
             [lipas.ui.components.selects :as selects]
             [lipas.ui.components.tables :as tables]
             [lipas.ui.components.text-fields :as text-fields]
+            [lipas.ui.mui :as mui]
             [lipas.ui.reports.views :as reports]
             [lipas.ui.search.events :as events]
             [lipas.ui.search.subs :as subs]
@@ -360,9 +361,7 @@
           :direction (if (= "large" size) "row" "column")}]
         children))
 
-(defn filters
-  "Every filter in one box: the search without the Muut kohteet tab."
-  [props]
+(defn sports-site-filters [props]
   [filter-grid props
    [permissions-filter props]
    [types-filter props]
@@ -373,26 +372,11 @@
    [statuses-filter props]
    [property-filters props]])
 
-(defn shared-filters
-  "The filters that apply to both tabs."
-  [{:keys [tr] :as props}]
-  [filter-grid props
-   [regions-filter props]
-   ;; Not "Liikuntapaikan tila": it filters LOIs too.
-   [statuses-filter (assoc props :label (tr :search/status-filter))]])
-
-(defn sports-site-filters [props]
-  [filter-grid props
-   [permissions-filter props]
-   [types-filter props]
-   [admins-filter props]
-   [owners-filter props]
-   [construction-year-filter props]
-   [property-filters props]])
-
 (defn loi-filters [props]
   [filter-grid props
-   [loi-types-filter props]])
+   [loi-types-filter props]
+   [regions-filter props]
+   [statuses-filter props]])
 
 (defn pagination
   [{:keys [tr page page-size page-sizes total change-page-size?] :as props}]
@@ -668,6 +652,12 @@
           :on-item-click (fn [{:keys [id]}]
                            (==> [:lipas.ui.map.events/show-loi id]))}])]]))
 
+(defn- filters-dot [{:keys [tr]}]
+  [:> Box {:component "span"
+           :title (tr :search/tab-filters-active)
+           :sx {:width 8 :height 8 :border-radius "50%"
+                :bgcolor "secondary.main" :display "inline-block"}}])
+
 (defn- tab-label [{:keys [tr label total filters-active?]}]
   ;; On a phone the count and the dot wrap under the label together instead
   ;; of overflowing it.
@@ -682,10 +672,7 @@
       [:> Typography {:variant "body2" :component "span" :sx {:opacity 0.7}}
        total])
     (when filters-active?
-      [:> Box {:component "span"
-               :title (tr :search/tab-filters-active)
-               :sx {:width 8 :height 8 :border-radius "50%"
-                    :bgcolor "secondary.main" :display "inline-block"}}])]])
+      [filters-dot {:tr tr}])]])
 
 (defn search-tabs
   "Liikuntapaikat | Muut kohteet, each with its hit count, so the user sees
@@ -706,10 +693,11 @@
       :variant "fullWidth"
       :indicator-color "secondary"
       :text-color "inherit"
-      :sx {:width "100%"}}
+      ;; Not equal halves: sports sites are the main thing
+      :sx {:width "100%" :border-bottom 1 :border-color "divider"}}
      [:> Tab
       {:value "sports-site"
-       :sx {:min-width 0 :px 1}
+       :sx {:min-width 0 :px 1 :flex "2 1 auto" :font-size "1.1rem" :font-weight 700}
        :aria-label (aria-label (tr :search/tab-sports-sites) sports-site-total sports-site-filters?)
        :label (r/as-element
                 [tab-label {:tr tr
@@ -718,7 +706,7 @@
                             :filters-active? sports-site-filters?}])}]
      [:> Tab
       {:value "loi"
-       :sx {:min-width 0 :px 1}
+       :sx {:min-width 0 :px 1 :flex "1 1 auto" :font-size "0.8rem" :font-weight 400}
        :aria-label (aria-label (tr :search/tab-lois) loi-total loi-filters?)
        :label (r/as-element
                 [tab-label {:tr tr
@@ -765,26 +753,39 @@
                    (tr :search/show-hits)])}
        (tr msg n)])))
 
+(def ^:private search-input-sx
+  "As on lvv.fi: a dark blue outline, rounded but for the lower right corner."
+  {"& .MuiOutlinedInput-root"
+   {:height 44 :pl 1 :pr 0.5 :border-radius "22px 22px 0 22px" :bgcolor "background.paper"}
+   "& .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline"
+   {:border-width 2 :border-color "primary.main"}
+   ;; The outline is as thick without focus, so focus needs a mark of its own
+   "& .MuiOutlinedInput-root.Mui-focused"
+   {:box-shadow (str "0 0 0 4px " mui/turquoise)}})
+
 (defn search-input
   [{:keys [max-width]}]
   (let [tr (<== [:lipas.ui.subs/translator])
-        search-str (<== [::subs/search-string])]
-
-    [:div {:style (merge {:width "100%"} (when max-width {:max-width max-width}))}
-     [:> Stack {:direction "row"}
-      [text-fields/text-field
-       {:value search-str
-        :placeholder (tr :search/placeholder)
-        :fullWidth true
-        :defer-ms 10
-        :on-change #(==> [::events/update-search-string %])
-        :on-key-press (fn [e]
-                        (when (= 13 (.-charCode e)) ; Enter
-                          (==> [::events/search-with-keyword :fit-view])))}]
-
-      [:> Button {:on-click #(==> [::events/search-with-keyword :fit-view])}
-       [:> Icon "search"]
-       (tr :search/search)]]]))
+        search-str (<== [::subs/search-string])
+        search #(==> [::events/search-with-keyword :fit-view])]
+    [:> Box {:sx (merge {:width "100%"} (when max-width {:max-width max-width}))}
+     [text-fields/text-field
+      {:value search-str
+       :placeholder (tr :search/placeholder)
+       :variant "outlined"
+       :size "small"
+       :sx search-input-sx
+       :fullWidth true
+       :defer-ms 10
+       :adornment [:> IconButton {:color "primary"
+                                  :aria-label (tr :search/search)
+                                  :title (tr :search/search)
+                                  :on-click search}
+                   [:> Icon "search"]]
+       :on-change #(==> [::events/update-search-string %])
+       :on-key-press (fn [e]
+                       (when (= 13 (.-charCode e)) ; Enter
+                         (search)))}]]))
 
 (defn save-dialog []
   (r/with-let [name' (r/atom nil)]
@@ -924,41 +925,41 @@
       (when filters-active?
         [clear-filters-button {:tr tr}])]]))
 
-(defn- tabbed-filters
-  "The filters with the Muut kohteet tab: those for both kinds above the
-  tabs, each tab's own below them."
-  [{:keys [tr size]}]
-  (let [tab (<== [::subs/tab])]
-    [:<>
-     [layouts/expansion-panel
-      {:label (tr :search/filters)
-       :style {:width "100%"}
-       :default-expanded false}
-      [:> Typography {:variant "caption" :component "p" :sx {:mb 2}}
-       (tr :search/filters-apply-to-both)]
-      [shared-filters {:tr tr :size size}]]
+(defn- bounding-box-filter
+  "Only from the area visible on the map"
+  [{:keys [tr]}]
+  [checkboxes/checkbox
+   {:label (tr :map/bounding-box-filter)
+    :disabled (not (<== [::subs/allow-changing-bounding-box-filter?]))
+    :value (<== [::subs/bounding-box-filter])
+    :on-change #(==> [::events/set-bounding-box-filter %])}])
 
-     [search-tabs {:tr tr}]
-
+(defn- filters-box
+  "The filters of the open tab. Closed it tells by a dot that some are on:
+  the hits they leave out would seem to be missing."
+  [{:keys [tr size result-view lois?]}]
+  (let [tab (<== [::subs/active-tab])
+        props (cond-> {:tr tr :size size}
+                ;; Not "Liikuntapaikan tila": it filters LOIs too.
+                lois? (assoc :label (tr :search/status-filter)))]
+    [layouts/expansion-panel
+     {:label (r/as-element
+               [:> Stack {:component "span" :direction "row" :align-items "center"
+                          :sx {:column-gap 1}}
+                [:span (tr :search/filters)]
+                (when (<== [::subs/open-tab-filters-active?])
+                  [filters-dot {:tr tr}])])
+      :style {:width "100%"}
+      :default-expanded false}
+     (when (= :list result-view)
+       [:> Box {:sx {:mb 2}}
+        [bounding-box-filter {:tr tr}]])
      (case tab
-       :sports-site
-       [layouts/expansion-panel
-        {:label (tr :search/filters-sports-sites)
-         :style {:width "100%"}
-         :default-expanded false}
-        [sports-site-filters {:tr tr :size size}]]
-
-       :loi
-       [layouts/expansion-panel
-        {:label (tr :search/filters-lois)
-         :style {:width "100%"}
-         :default-expanded false}
-        [loi-filters {:tr tr :size size}]])]))
+       :sports-site [sports-site-filters props]
+       :loi [loi-filters props])]))
 
 (defn search-view [{:keys [tr on-result-click]}]
   (let [result-view (<== [::subs/shown-results-view])
-        bbox-only? (<== [::subs/bounding-box-filter])
-        bbox-enabled? (<== [::subs/allow-changing-bounding-box-filter?])
         ;; Users who may see LOIs search them on a tab of their own. Everyone
         ;; else gets the sports-site search alone, as before.
         tabs? (<== [:lipas.ui.user.subs/can-view-lois?])
@@ -981,27 +982,20 @@
        :align-items "flex-start"
        :direction "column"}
 
+      (when tabs?
+        [:> Box {:sx {:width "100%" :pb 1.5}}
+         [search-tabs {:tr tr}]])
+
       ;; Search input and button: full width like the list view; capped in
       ;; the wide table view so the field doesn't stretch across the screen.
       (if (= :list result-view)
         [search-input]
         [search-input {:max-width "800px"}])
 
-      ;; Search only from area visible on map
-      (when (= result-view :list)
-        [checkboxes/checkbox
-         {:label (tr :map/bounding-box-filter)
-          :disabled (not bbox-enabled?)
-          :value bbox-only?
-          :on-change #(==> [::events/set-bounding-box-filter %])}])
-
-      (if tabs?
-        [tabbed-filters {:tr tr :size filter-size}]
-        [layouts/expansion-panel
-         {:label (tr :search/filters)
-          :style {:width "100%"}
-          :default-expanded false}
-         [filters {:tr tr :size filter-size}]])
+      [filters-box {:tr tr
+                    :size filter-size
+                    :result-view result-view
+                    :lois? tabs?}]
 
       (case tab
         :sports-site [sports-site-results-header {:tr tr}]
