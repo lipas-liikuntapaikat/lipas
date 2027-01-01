@@ -14,6 +14,10 @@
    :version :current,
    :values {"document.access-level" [:absent "ptv-only"]}}
   {:changed "org",
+   :row {"id" "00000000-0000-4000-8000-000000b00103"},
+   :version :old,
+   :values {"document.access-level" [:absent "ptv-only"]}}
+  {:changed "org",
    :row {"id" "00000000-0000-4000-8000-000000b00201"},
    :version :current,
    :values {"document.access-level" [:absent "ptv-only"]}}

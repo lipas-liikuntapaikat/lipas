@@ -30,6 +30,11 @@
 
 (def dir "test/resources/old_data")
 
+(def ^:private allowed-gaps
+  "{\"table\" or \"table.column\" reason}: what the made-up rows don't have to
+  cover. Only for what can't be: a table that may have one row, for example."
+  {})
+
 (def ^:private history-tables
   "Tables whose rows are versions or log entries that are only ever added to,
   with the columns that say which thing a row is a version of. A table with an
@@ -92,16 +97,17 @@
 
 (defn- rows-sql
   "One JSON object per row. The JSON of a geometry leaves out some of it, so
-  geometries are taken as they are stored."
+  geometries are taken as they are stored. `.*` means the row even if it has a
+  column by the same name."
   [sql-name columns]
   (let [geometries (filter #(#{"geometry" "geography"} (:type %)) columns)]
-    (str "SELECT (to_jsonb(t)"
+    (str "SELECT (to_jsonb(relation_row.*)"
          (when (seq geometries)
            (str " || jsonb_build_object("
                 (str/join ", " (for [{:keys [name]} geometries]
-                                 (format "'%s', t.\"%s\"::text" name name)))
+                                 (format "'%s', relation_row.\"%s\"::text" name name)))
                 ")"))
-         ")::text AS row FROM " sql-name " t")))
+         ")::text AS row FROM " sql-name " relation_row")))
 
 (defn snapshot
   "Everything in the database: {:relations {name {:kind :columns :rows}},
@@ -117,8 +123,11 @@
                    :let [cols (columns oid)]]
                [name {:kind (if (#{"r" "p"} relkind) :table :view)
                       :columns cols
-                      :rows (mapv (comp parse-json :row)
-                                  (query conn [(rows-sql sql_name cols)]))}]))
+                      :rows (try
+                              (mapv (comp parse-json :row)
+                                    (query conn [(rows-sql sql_name cols)]))
+                              (catch Exception e
+                                (throw (ex-info (str name " can't be read after this migration") {} e))))}]))
        :sequences
        (into (sorted-map)
              (map (juxt :name :value))
@@ -196,6 +205,21 @@
            (into {} (remove (fn [[k v]] (and (nil? v) (not (columns k))))) row))
          rows)))
 
+(defn- new-column-changes
+  "The values in columns that `before` didn't have."
+  [table key-columns before after]
+  (for [column (remove (set (column-names before)) (column-names after))
+        :let [values (map #(get % column) (:rows after))]
+        :when (some some? values)]
+    (if (apply = values)
+      {:new-column (str table "." column) :in-every-row (first values)}
+      {:new-column (str table "." column)
+       :values (vec (for [row (:rows after) :when (some? (get row column))]
+                      [(label key-columns row) (get row column)]))})))
+
+(defn- without-new-columns [rows before]
+  (map #(select-keys % (column-names before)) rows))
+
 (defn- unmatched
   "`rows` without those in `others`, each counted once."
   [rows others]
@@ -230,7 +254,7 @@
                         (column-names before))
         history (history-key table (column-names before))
         before-rows (without-empty-columns (:rows before) after)
-        after-rows (without-empty-columns (:rows after) before)
+        after-rows (without-new-columns (:rows after) before)
         [changed removed added] (pair-rows key-columns history
                                            (unmatched before-rows after-rows)
                                            (unmatched after-rows before-rows))
@@ -243,6 +267,7 @@
     (concat
       (for [column (remove (set (column-names after)) (column-names before))]
         {:dropped-column (str table "." column)})
+      (new-column-changes table key-columns before after)
       (for [[row now] changed]
         (merge {:changed table :row (label key-columns row)}
                (version row)
@@ -259,10 +284,10 @@
           {:added table :values (into (sorted-map) row)})))))
 
 (defn- view-changes
-  "Which rows come and go in a view. What is in them is told by the changes to
-  its tables. They are recorded because a migration can hide rows by changing
-  only the view."
-  [view before after]
+  "Which rows come, go and change in a view. `told` has the values that the
+  changes to the tables tell already, as [id path values]. What is shown
+  differently without that, because the view itself changed, is told here."
+  [view before after told]
   (let [ids (map #(get % "id") (:rows before))
         key-columns (if (and (seq ids) (every? some? ids) (apply distinct? ids))
                       ["id"]
@@ -270,46 +295,66 @@
                            (remove #(#{"json" "jsonb" "geometry"} (:type %)))
                            (map :name)))
         before-rows (without-empty-columns (:rows before) after)
-        after-rows (without-empty-columns (:rows after) before)
-        labels (fn [rows] (set (map #(label key-columns %) rows)))
-        lost (labels (unmatched before-rows after-rows))
-        found (labels (unmatched after-rows before-rows))
+        after-rows (without-new-columns (:rows after) before)
+        by-label (fn [rows] (group-by #(label key-columns %) rows))
+        lost (by-label (unmatched before-rows after-rows))
+        found (by-label (unmatched after-rows before-rows))
+        changed (for [l (keys lost) :when (found l)
+                      :let [values (when (= 1 (count (lost l)) (count (found l)))
+                                     (differences (first (lost l)) (first (found l))))]]
+                  (if (every? (fn [[path v]] (told [(get l "id") path v])) values)
+                    l
+                    {:row l :values values}))
         rows (fn [k labels] (when (seq labels) {k (vec labels)}))
-        change (merge (rows :gone (remove found lost))
-                      (rows :new (remove lost found))
-                      (rows :changed (filter found lost)))]
+        change (merge (rows :gone (remove found (keys lost)))
+                      (rows :new (remove lost (keys found)))
+                      (rows :changed changed))]
     (concat
       (for [column (remove (set (column-names after)) (column-names before))]
         {:dropped-column (str view "." column)})
       (when (seq change)
         [(merge {:view view} change)]))))
 
+(defn- changed-values
+  "Every value that `table-changes` tell, as [id path values]."
+  [table-changes]
+  (set (for [{:keys [changed row values]} table-changes
+             :when changed
+             [path v] values]
+         [(get row "id") path v])))
+
 (defn changes
   "What differs between two snapshots, as a list of maps. New empty tables,
   new empty columns and new views aren't listed: they change nothing that was
   there."
   [before after]
-  (concat
-    (for [[name relation] (:relations before)
-          :let [now (get-in after [:relations name])]
-          change (cond
-                   (nil? now)
-                   [(if (= :view (:kind relation))
-                      {:dropped-view name}
-                      {:dropped-table name :rows (count (:rows relation))})]
-
-                   (= :view (:kind relation)) (view-changes name relation now)
-                   :else (table-changes name relation now))]
-      change)
-    (for [[name relation] (:relations after)
-          :when (and (= :table (:kind relation))
-                     (not (get-in before [:relations name])))
-          row (:rows relation)]
-      {:added name :values (into (sorted-map) row)})
-    (for [[name value] (:sequences before)
-          :let [now (get-in after [:sequences name] :dropped)]
-          :when (not= value now)]
-      {:sequence name :values [value now]})))
+  (let [now #(get-in after [:relations %])
+        of-kind (fn [kind] (filter (comp #{kind} :kind val) (:relations before)))
+        in-tables (for [[name relation] (of-kind :table)
+                        change (if (now name)
+                                 (table-changes name relation (now name))
+                                 [(cond-> {:dropped-table name :rows (count (:rows relation))}
+                                    (history-key name (column-names relation))
+                                    (assoc :history true))])]
+                    change)
+        told (changed-values in-tables)
+        in-views (for [[name relation] (of-kind :view)
+                       change (if (now name)
+                                (view-changes name relation (now name) told)
+                                [{:dropped-view name}])]
+                   change)]
+    (concat
+      in-tables
+      in-views
+      (for [[name relation] (:relations after)
+            :when (and (= :table (:kind relation))
+                       (not (get-in before [:relations name])))
+            row (:rows relation)]
+        {:added name :values (into (sorted-map) row)})
+      (for [[name value] (:sequences before)
+            :let [now (get-in after [:sequences name] :dropped)]
+            :when (not= value now)]
+        {:sequence name :values [value now]}))))
 
 ;;; Values that are different on every run ;;;
 
@@ -350,8 +395,8 @@
                        (str/replace s time-re
                                     (fn [[t]] (if (during? period t) "<time of migration>" t)))))
         blank (fn [s] (str/replace s uuid-re #(if (known-ids %) % "<new id>")))
-        kinds [:view :dropped-table :dropped-view :dropped-column :removed :changed
-               :added :sequence]
+        kinds [:view :dropped-table :dropped-view :dropped-column :new-column :removed
+               :changed :added :sequence]
         kind (fn [change] (first (keep-indexed #(when (contains? change %2) %1) kinds)))
         sort-labels (fn [change]
                       (reduce (fn [m k] (cond-> m (m k) (update k #(vec (sort-by (comp blank pr-str) %)))))
@@ -371,20 +416,30 @@
 ;;; Made-up rows ;;;
 
 (defn- edn-files
-  "{migration-id file} of the EDN files in old_data/`subdir`."
+  "{migration-id contents} of the EDN files in old_data/`subdir`."
   [subdir]
-  (into (sorted-map)
-        (for [f (.listFiles (io/file dir subdir))
-              :let [[_ id] (re-matches #"(\d+).*\.edn" (.getName ^java.io.File f))]
-              :when id]
-          [(parse-long id) f])))
+  (let [files (for [^java.io.File f (.listFiles (io/file dir subdir))
+                    :let [[_ id] (re-matches #"(\d+).*\.edn" (.getName f))]
+                    :when id]
+                [(parse-long id) f])]
+    (doseq [[id same] (group-by first files) :when (next same)]
+      (throw (ex-info (str "There are two files for migration " id ": "
+                           (str/join ", " (sort (map (comp str second) same)))
+                           ". Remove the one that is out of date.")
+                      {})))
+    (into (sorted-map)
+          (for [[id f] files]
+            [id (try (edn/read-string (slurp f))
+                     (catch Exception e
+                       (throw (ex-info (str f " can't be read: " (ex-message e)
+                                            ". Is a quote or a bracket missing?")
+                                       {} e))))]))))
 
 (defn made-up-rows
   "{migration-id [[table row ...] ...]}: the rows to put in after each
   migration."
   []
-  (update-vals (edn-files "rows")
-               #(edn/read-string (slurp %))))
+  (edn-files "rows"))
 
 (defn- insert-rows! [db groups]
   (with-open [conn (jdbc/get-connection db)]
@@ -393,7 +448,7 @@
             :let [sql-name (str/join "." (map #(str "\"" % "\"") (str/split table #"\.")))
                   columns (str/join ", " (map #(str "\"" (name %) "\"") (keys row)))]]
       (try
-        (jdbc/execute! conn [(format "INSERT INTO %s (%s) SELECT %s FROM jsonb_populate_record(NULL::%s, ?::jsonb)"
+        (jdbc/execute! conn [(format "INSERT INTO %s (%s) OVERRIDING SYSTEM VALUE SELECT %s FROM jsonb_populate_record(NULL::%s, ?::jsonb)"
                                      sql-name columns columns sql-name)
                              (json/generate-string row)])
         (catch Exception e
@@ -457,15 +512,23 @@
        distinct
        (str/join "\n")))
 
+(defn- own-output
+  "What a migration itself wrote to the log: what it skipped, for example."
+  [log]
+  (->> (str/split-lines (str log))
+       (remove #(or (str/blank? %) (str/includes? % "[migratus.")))
+       (str/join "\n")))
+
 (defn- step
   "What `migration` did, from the snapshots around it."
-  [migration {:keys [before after known-ids period error result]}]
+  [migration {:keys [before after known-ids period error result log]}]
   {:id (migratus-proto/id migration)
    :name (migratus/migration-name migration)
    :type (migratus-proto/migration-type migration)
    :sql (:up migration)
    :error error
    :result result
+   :output (own-output log)
    :changes (stable known-ids period (changes before after))})
 
 (defn- quietly
@@ -474,6 +537,28 @@
   (binding [*out* (java.io.StringWriter.)
             *err* (java.io.PrintWriter. (java.io.StringWriter.))]
     (f)))
+
+(defn- risks
+  "What the schema allows that could remove or change stored versions later."
+  [db {:keys [relations]}]
+  (let [history? (set (for [[name relation] relations
+                            :when (and (= :table (:kind relation))
+                                       (history-key name (column-names relation)))]
+                        name))]
+    (concat
+      (for [{:keys [name table]}
+            (query db ["SELECT conname::text AS name, conrelid::regclass::text AS table
+                        FROM pg_constraint
+                        WHERE contype = 'f' AND confdeltype IN ('c', 'n', 'd')
+                        ORDER BY 2, 1"])
+            :when (history? table)]
+        (str table ": removing a row of another table would remove or empty stored versions\n"
+             "    (foreign key " name "). Leave out ON DELETE."))
+      (for [{:keys [name table]}
+            (query db ["SELECT DISTINCT tgname::text AS name, tgrelid::regclass::text AS table
+                        FROM pg_trigger WHERE tgenabled = 'D' ORDER BY 2, 1"])]
+        (str table ": trigger " name " is switched off. Switch it on again at the end of the\n"
+             "    migration.")))))
 
 (defn walk!
   "Builds the made-up old database and migrates it to the newest version.
@@ -501,14 +586,19 @@
                 watched (->Watched (migratus-proto/id migration)
                                    (migratus-proto/name migration)
                                    migration cause)
-                [result error] (try [(up* store watched) nil]
-                                    (catch Throwable e [nil e]))
-                after (snapshot db)]
+                log (java.io.StringWriter.)
+                [result error] (binding [*out* log]
+                                 (try [(up* store watched) nil]
+                                      (catch Throwable e [nil (or @cause e)])))
+                [after error] (try [(snapshot db) error]
+                                   ;; A view that stumbles on an old row.
+                                   (catch Exception e [before (or error e)]))]
             (swap! steps conj (step migration {:before before
                                                :after after
                                                :known-ids known-ids
                                                :period (period)
-                                               :error (when error (or @cause error))
+                                               :error error
+                                               :log log
                                                :result result}))
             (reset! state after)
             (when error (throw error))
@@ -531,6 +621,7 @@
                    :result result
                    :pending (quietly #(vec (migratus/pending-list migratus-config)))
                    :snapshot @state
+                   :risks (risks db @state)
                    :rows rows}]
       (tu/drop-db! db)
       (some-> @rows-error throw)
@@ -541,7 +632,7 @@
 (defn recorded-changes
   "{migration-id contents} of the files in old_data/changes/."
   []
-  (update-vals (edn-files "changes") #(edn/read-string (slurp %))))
+  (edn-files "changes"))
 
 (defn- changes-file [{:keys [name]}]
   (str dir "/changes/" name ".edn"))
@@ -555,7 +646,7 @@
   "Whether a stored version of a site, organization or the like was changed or
   removed."
   [changes]
-  (boolean (some #(and (:version %) (or (:changed %) (:removed %))) changes)))
+  (boolean (some #(or (:version %) (:history %)) changes)))
 
 (defn- summary
   "One line for each table, view and sequence that changed."
@@ -563,7 +654,7 @@
   (let [thing (fn [change]
                 (or (:view change) (:changed change) (:removed change) (:added change)
                     (:sequence change) (:dropped-table change) (:dropped-view change)
-                    (:dropped-column change)))
+                    (:dropped-column change) (:new-column change)))
         old #(count (filter (comp #{:old} :version) %))
         rows (fn [n verb changes]
                (when (pos? n)
@@ -580,6 +671,10 @@
                      (str "table dropped, with " (:rows (first changes)) " rows"))
                    (when (some :dropped-view changes) "view dropped")
                    (when (some :dropped-column changes) "column dropped")
+                   (when-let [change (some #(when (:new-column %) %) changes)]
+                     (if (contains? change :in-every-row)
+                       (str "new column, with " (pr-str (:in-every-row change)) " in every row")
+                       (str "new column, with values in " (count (:values change)) " rows")))
                    (when (some :sequence changes) "sequence set to another value")
                    (if (seq views)
                      (str/join "; " (remove nil? [(rows (in-views :gone) "gone from the view" nil)
@@ -591,29 +686,6 @@
                   (remove str/blank?)
                   (str/join "; "))
              "\n")))))
-
-(defn changes-file-text
-  "The contents of the file that allows the changes of `step`, with the reasons
-  of `record`, the present file."
-  [step record]
-  (let [reason #(or (get record %) "")]
-    (str "{:why\n " (pr-str (reason :why)) "\n\n"
-         (when (rewrites-history? (:changes step))
-           (str " :why-history-is-rewritten\n "
-                (pr-str (reason :why-history-is-rewritten)) "\n\n"))
-         " :changes\n "
-         (str/replace (str/trimr (pretty (:changes step))) "\n" "\n ")
-         "}\n")))
-
-(defn record-changes!
-  "Writes the changes of `steps` to old_data/changes/. The reasons are left for
-  a person to write."
-  [steps]
-  (let [recorded (recorded-changes)]
-    (doseq [{:keys [id changes error] :as step} steps
-            :when (and (not error)
-                       (not= changes (vec (:changes (recorded id)))))]
-      (spit (changes-file step) (changes-file-text step (recorded id))))))
 
 (defn changes-rows?
   "Whether the migration is written to change rows: a code migration, or SQL
@@ -628,58 +700,110 @@
            (some #(re-find #"(?i)^\s*(with|update|delete|insert|truncate|merge|do|call|select|copy)\b" %))
            boolean)))
 
+(defn- untested?
+  "Whether the migration is written to change rows, but changed none of the
+  made-up ones. A new column with the same value everywhere doesn't tell that
+  anything was found."
+  [{:keys [changes] :as step}]
+  (and (changes-rows? step)
+       (every? #(contains? % :in-every-row) changes)))
+
+(defn changes-file-text
+  "The contents of the file that allows the changes of `step`, with the reasons
+  of `record`, the present file."
+  [step record]
+  (let [reason #(or (get record %) "")]
+    (str "{:why\n " (pr-str (reason :why)) "\n\n"
+         (when (rewrites-history? (:changes step))
+           (str " :why-history-is-rewritten\n "
+                (pr-str (reason :why-history-is-rewritten)) "\n\n"))
+         (when (untested? step)
+           (str " :why-no-row-is-changed\n "
+                (pr-str (reason :why-no-row-is-changed)) "\n\n"))
+         " :changes\n "
+         (str/replace (str/trimr (pretty (:changes step))) "\n" "\n ")
+         "}\n")))
+
+(defn record-changes!
+  "Writes the changes of `steps` to old_data/changes/. The reasons are left for
+  a person to write."
+  [steps]
+  (let [recorded (recorded-changes)]
+    (doseq [{:keys [id changes error] :as step} steps
+            :when (and (not error)
+                       (or (not= changes (vec (:changes (recorded id))))
+                           (and (untested? step) (not (recorded id)))))]
+      (spit (changes-file step) (changes-file-text step (recorded id))))))
+
 (def ^:private how-to-record
   "bb record-migration-changes")
 
-(defn- step-problems [{:keys [id name changes error] :as step} record]
+(defn- output-text [{:keys [output]}]
+  (when-not (str/blank? output)
+    (let [lines (str/split-lines output)]
+      (str "\nIt wrote this to the log:\n\n"
+           (str/join (map #(str "  " % "\n") (take 30 lines)))
+           (when (next (drop 29 lines)) "  ...\n")))))
+
+(def ^:private no-row-is-changed
+  (str "It looks like it changes existing rows, but it found none among the made-up ones, so\n"
+       "nothing here tests that. Add a row that it should change, and one much like it that it\n"
+       "should leave alone, to " dir "/rows/ (README.md there says how)."))
+
+(defn- step-problems [{:keys [name type changes error] :as step} record]
   (let [file (changes-file step)
         blank? (fn [k] (str/blank? (get record k)))]
     (cond
       error
       [(str "Migration " name " fails on old data:\n\n"
             (str/replace (error-text error) #"(?m)^" "  ") "\n\n"
-            "The rows are made up, but old databases have rows like them, and the deploy would stop\n"
-            "here. Make the migration cope with them."
+            "If the migration itself is right, it met a row that it doesn't expect. The rows are\n"
+            "made up, but old databases have rows like them, so it would fail in production too.\n"
             (when (seq changes)
-              (str "\n\nIt also left changes behind when it failed. Use the :conn that Migratus gives\n"
-                   "to migrate-up for everything, not :db, so that a failure undoes all of it. Left behind:\n\n"
-                   (summary changes))))]
+              (str "\nIt also left changes behind when it failed. "
+                   (if (= :edn type)
+                     (str "Use the :conn that Migratus gives to\n"
+                          "migrate-up for everything, not :db, so that a failure undoes all of it.")
+                     (str "It runs without a transaction, so\n"
+                          "make it possible to run it again, or split it."))
+                   " Left behind:\n\n" (summary changes))))]
 
-      (and (empty? changes) (nil? record) (not (changes-rows? step)))
+      (and (nil? record) (empty? changes) (not (untested? step)))
       nil
 
-      (and (empty? changes) (nil? record))
-      [(str "Migration " name " looks like it changes existing rows, but it changed none of\n"
-            "the made-up ones, so nothing here tests it.\n\n"
-            "Add a row that it should change, and one much like it that it should leave alone, to\n"
-            dir "/rows/ (README.md there says how). If it isn't meant to change any, write\n"
-            file " with\n\n  {:why \"<why it finds nothing to change>\" :changes []}")]
-
-      (and (seq changes) (nil? record))
-      [(str "Migration " name " changes or adds data:\n\n"
-            (summary changes) "\n"
-            "This is all it did to the made-up old rows:\n\n" (pretty changes) "\n"
+      (nil? record)
+      [(str "Migration " name
+            (if (seq changes)
+              (str " changes or adds data:\n\n"
+                   (summary changes) "\n"
+                   "This is all it did to the made-up old rows:\n\n" (pretty changes) "\n")
+              " changed no data.\n\n")
             (when (rewrites-history? changes)
-              (str "It rewrites stored versions (:version). LIPAS keeps every version as it was saved:\n"
-                   "add a new version instead, unless you have a very good reason.\n\n"))
+              (str "It rewrites stored versions (:version or :history). LIPAS keeps every version as it\n"
+                   "was saved: add a new version instead, unless you have a very good reason.\n\n"))
+            (when (untested? step) (str no-row-is-changed "\n\n"))
             "If any of this isn't what you meant, fix the migration. If all of it is, run\n\n"
             "  " how-to-record "\n\n"
-            "and write the reason in " file ".")]
+            "and write the reason in " file ".\n"
+            (output-text step))]
 
       (not= changes (vec (:changes record)))
-      [(str "Migration " name " no longer does what " file "\nsays.\n\n"
+      [(str "Migration " name " no longer does what\n" file " says.\n\n"
             "Missing now:\n\n" (pretty (vec (remove (set changes) (:changes record)))) "\n"
             "Not in the file:\n\n" (pretty (vec (remove (set (:changes record)) changes))) "\n"
-            "If you are still writing this migration or added made-up rows, look through the\n"
+            "If you are still writing this migration or changed the made-up rows, look through the\n"
             "difference and run\n\n  " how-to-record "\n\n"
             "If the migration has been released, it won't run again in production. Then you have\n"
             "changed it, or code that it uses. Put that back, or give the migration its own copy\n"
-            "of the old code.")]
+            "of the old code. If nobody changed anything, the result depends on today's date.")]
 
       :else
       (concat
         (when (blank? :why)
-          [(str file " has no :why. Write there why migration " id "\nmay change this data.")])
+          [(str file " has no :why.\nWrite there why the migration may change this data.")])
+        (when (and (untested? step) (blank? :why-no-row-is-changed))
+          [(str "Migration " name " changed none of the made-up rows.\n" no-row-is-changed "\n"
+                "If it isn't meant to change any, write why in :why-no-row-is-changed in\n" file ".")])
         (when (and (rewrites-history? changes) (blank? :why-history-is-rewritten))
           [(str "Migration " name " rewrites stored versions, which LIPAS otherwise never does.\n"
                 "Add a new version instead. If that really won't do, write why not in\n"
@@ -691,8 +815,10 @@
 (defn- missing-rows
   "What the made-up rows of `table` don't cover, as text, or nil."
   [table {:keys [columns rows]}]
-  (if (empty? rows)
-    [(str table ": no rows")]
+  (cond
+    (allowed-gaps table) nil
+    (empty? rows) [(str table ": no rows")]
+    :else
     (for [{:keys [name type required in_unique_index]} columns
           :let [values (values-of rows name)
                 comparable (map #(if (string? %) (str/lower-case (str/trim %)) %) values)]
@@ -705,7 +831,7 @@
                               (#{"text" "integer" "bigint" "uuid" "character varying" "citext"} type)
                               (apply distinct? comparable))
                      "no two rows have the same value")]
-          :when problem]
+          :when (and problem (not (allowed-gaps (str table "." name))))]
       (str table "." name ": " problem))))
 
 (defn coverage-problems
@@ -718,18 +844,62 @@
                           seq)]
     [(str "The made-up old database is missing something that the next migrations should meet:\n\n"
           (str/join "\n" (map #(str "  " %) missing)) "\n\n"
-          "Did you add a table or a column? Then add rows for it in\n"
+          "If you dropped a key or a NOT NULL, did you mean to? If you added a table or a column,\n"
+          "add rows for it in\n"
           dir "/rows/<number of the migration that adds it>.edn, for example\n"
           "  " dir "/rows/" (:id (last steps)) ".edn\n"
           "Two rows are usually enough: one with everything, and a copy with another id and\n"
           "NULL wherever it is allowed. README.md there says more.")]))
 
+(defn- migration-files []
+  (sort (map #(.getName ^java.io.File %) (.listFiles (io/file "resources/migrations")))))
+
+(defn- file-id [file]
+  (some-> (re-matches #"(\d+)-[^.]+(\.up\.sql|\.down\.sql|\.edn)" file) second parse-long))
+
+(defn numbering-problems
+  "Migrations that production would run at another point than this test does,
+  or not at all. known-migrations.txt has the numbers that production has run
+  for certain."
+  ([] (numbering-problems (migration-files)
+                          (->> (str/split-lines (slurp (str dir "/known-migrations.txt")))
+                               (map parse-long))))
+  ([files known]
+   (let [ids (set (keep file-id files))
+         newest (apply max known)]
+     (concat
+       (for [file files :when (not (file-id file))]
+         (str "resources/migrations/" file " isn't named like a migration, so it never runs.\n"
+              "The name is <number>-<name>.up.sql, .down.sql or .edn."))
+       (for [id (sort ids) :when (and (< id newest) (not ((set known) id)))]
+         (str "Migration " id " has a lower number than migration " newest ", which production has\n"
+              "run already. So production would run it last, on all the data, but here it runs\n"
+              "earlier and misses rows, or runs on none at all. Give it a number later than every\n"
+              "other migration, and rename its files in " dir " too."))
+       (for [id known :when (not (ids id))]
+         (str "Migration " id " is gone, but production has run it. If you gave it another number,\n"
+              "production would run it a second time. Put the file back as it was."))))))
+
+(defn- this-years-rows
+  "Made-up versions from the current year. What a migration does to them can
+  be different next year: sports_site_by_year has one version for each year."
+  [rows]
+  (let [this-year (str (.getYear (LocalDate/now (ZoneId/of "UTC"))) "-")]
+    (for [[id groups] rows
+          [table & rows] groups
+          row rows
+          :when (str/starts-with? (str (:event_date row)) this-year)]
+      (str dir "/rows/" id "*: the row " (:id row) " of " table " has an event_date\n"
+           "from this year, so the result would change next year. Give it an earlier year."))))
+
 (defn problems
   "Everything that is wrong, as messages for the person who has to fix it."
-  [{:keys [steps result pending rows] :as outcome} recorded]
+  [{:keys [steps result pending rows risks] :as outcome} recorded]
   (let [ran (set (map :id steps))
         failed? (some :error steps)]
     (concat
+      (numbering-problems)
+      (this-years-rows rows)
       (mapcat #(step-problems % (recorded (:id %))) steps)
       (when (and (not failed?) (or (not= :success result) (seq pending)))
         [(str "migrate! returned " result " and left these migrations undone: " (pr-str pending))])
@@ -741,4 +911,6 @@
           (for [id (keys rows) :when (not (or (= start id) (ran id)))]
             (str dir "/rows/" id "* belongs to no migration after " start
                  ", so its rows are never used. Rename it."))
+          (for [risk risks]
+            (str "The migrations leave stored versions at risk:\n\n  " risk))
           (coverage-problems outcome))))))

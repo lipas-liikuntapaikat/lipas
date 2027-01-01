@@ -5,6 +5,10 @@
 ;; The oddest sites have the same oddities in an old version and in the current
 ;; one, so that a change to either shows.
 ;;
+;; A site can have two versions with the same event_date: an ordinary save
+;; and a correction. They differ, and the one saved last counts. Some pairs
+;; here are at the site's newest date, some at an older one.
+;;
 ;; Ids end in what they belong to: ...a00001 is account 1, ...100102 is
 ;; version 2 of site 1001.
 [["account"
@@ -239,6 +243,21 @@
               :properties {:area-m2 1100 :height-m 7.5 :field-length-m 40 :field-width-m 20
                            :surface-material ["synthetic"] :surface-material-info "Matto X"
                            :stand-capacity-person 150 :floorball-fields-count 1}}}
+  {:id "00000000-0000-4000-8000-000000100203"
+   :created_at "2020-01-10T10:30:00Z"
+   :event_date "2020-01-10T10:00:00Z"
+   :lipas_id 1002
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 2240
+   :city_code "9902"
+   :document {:lipas-id 1002 :event-date "2020-01-10T10:00:00.000Z" :status "active"
+              :name "Mallilan palloiluhalli" :type {:type-code 2240}
+              :admin "private-company" :owner "company-ltd"
+              :location {:city {:city-code 9902} :address "Mailatie 2 A" :postal-code "99020"}
+              :properties {:area-m2 1100 :height-m 7.5 :field-length-m 40 :field-width-m 20
+                           :surface-material ["synthetic"] :surface-material-info "Matto X"
+                           :stand-capacity-person 150 :floorball-fields-count 1}}}
   {:id "00000000-0000-4000-8000-000000100202"
    :created_at "2026-05-10T10:00:00Z"
    :event_date "2026-05-10T10:00:00Z"
@@ -286,6 +305,19 @@
               :location {:city {:city-code 9901}}
               :properties {:surface-material ["resin" "synthetic" "natural-surface"]
                            :surface-material-info "kaksi kerrosta"}}}
+  {:id "00000000-0000-4000-8000-000000100402"
+   :created_at "2024-02-28T10:00:00Z"
+   :event_date "2024-03-01T10:00:00Z"
+   :lipas_id 1004
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1310
+   :city_code "9901"
+   :document {:lipas-id 1004 :event-date "2024-03-01T10:00:00.000Z" :status "active"
+              :name "Hartsikenttä, väärä nimi" :type {:type-code 1310} :admin "other" :owner "city"
+              :comment "ensimmäinen tallennus"
+              :location {:city {:city-code 9901} :postal-code "99010"}
+              :properties {:surface-material ["resin"] :light? true}}}
   {:id "00000000-0000-4000-8000-000000100501"
    :created_at "2024-03-02T10:00:00Z"
    :event_date "2024-03-02T10:00:00Z"
@@ -512,6 +544,17 @@
               :status "out-of-service-permanently"
               :name "Purettu leikkipaikka" :type {:type-code 1110} :admin "city-sports" :owner "city"
               :location {:city {:city-code 9902}}}}
+  {:id "00000000-0000-4000-8000-000000101303"
+   :created_at "2019-04-30T10:00:00Z"
+   :event_date "2019-05-01T10:00:00Z"
+   :lipas_id 1013
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 1110
+   :city_code "9902"
+   :document {:lipas-id 1013 :event-date "2019-05-01T10:00:00.000Z" :status "active"
+              :name "Leikkipaikka" :type {:type-code 1110} :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9902}}}}
   {:id "00000000-0000-4000-8000-000000101302"
    :created_at "2021-05-01T10:00:00Z"
    :event_date "2021-05-01T10:00:00Z"
@@ -562,6 +605,26 @@
                                                                           :coordinates [[25.0 65.0] [25.1 65.0]]}}]}}]}
                            :cycling {:routes []}
                            :fishing nil}}}
+  {:id "00000000-0000-4000-8000-000000101402"
+   :created_at "2022-05-01T09:00:00Z"
+   :event_date "2022-05-01T10:00:00Z"
+   :lipas_id 1014
+   :status "published"
+   :author_id "00000000-0000-4000-8000-000000a00002"
+   :type_code 4402
+   :city_code "9901"
+   :document {:lipas-id 1014 :event-date "2022-05-01T10:00:00.000Z" :status "active"
+              :name "Testilän latu, ensimmäinen tallennus" :type {:type-code 4402}
+              :admin "city-sports" :owner "city"
+              :location {:city {:city-code 9901}
+                         :geometries {:type "FeatureCollection"
+                                      :features [{:type "Feature" :id "1014-0"
+                                                  :geometry {:type "LineString"
+                                                             :coordinates [[25.0 65.0] [25.05 65.0]]}}]}}
+              :properties {:route-length-km 2.5}
+              :activities {:outdoor-recreation-routes
+                           {:status "active"
+                            :routes [{:route-name {:fi "Lyhyt lenkki"} :fids ["1014-0"]}]}}}}
 
   ;; 1015: planned, dated in the future, an area with a hole.
   {:id "00000000-0000-4000-8000-000000101501"
@@ -659,7 +722,19 @@
                                                           :geometries {}}
               :properties {:area-m2 "1 200" :surface-material "gravel" :light? "kyllä"
                            :height-m -1 :stand-capacity-person 12345678901234567890}
-              :activities {} :fields {} :ptv {}}}]
+              :activities {} :fields {} :ptv {}}}
+  ;; 1020: only ever a draft.
+  {:id "00000000-0000-4000-8000-000000102001"
+   :created_at "2025-03-01T10:00:00Z"
+   :event_date "2025-03-01T10:00:00Z"
+   :lipas_id 1020
+   :status "draft"
+   :author_id "00000000-0000-4000-8000-000000a00006"
+   :type_code 1340
+   :city_code "9901"
+   :document {:lipas-id 1020 :event-date "2025-03-01T10:00:00.000Z" :status "active"
+              :name "Pelkkä luonnos" :type {:type-code 1340}
+              :location {:city {:city-code 9901}}}}]
 
  ["loi"
   {:id "00000000-0000-4000-8000-000000d00001"
@@ -729,6 +804,14 @@
               :ownership {:city-codes [9901] :owners ["city"]}
               :members [{:user-id "00000000-0000-4000-8000-000000a00002" :roles ["admin" "editor"]}
                         {:user-id "00000000-0000-4000-8000-000000a00005" :roles []}]}}
+  ;; The same event_date as the one before, saved earlier.
+  {:id "00000000-0000-4000-8000-000000b00103"
+   :org_id "00000000-0000-4000-8000-000000b00001"
+   :event_date "2026-07-10T10:00:00Z"
+   :created_at "2026-07-10T09:00:00Z"
+   :author_id "00000000-0000-4000-8000-000000a00007"
+   :status "active"
+   :document {:name "Testilän kaupunkki" :type "city" :role-templates {} :members []}}
   {:id "00000000-0000-4000-8000-000000b00201"
    :org_id "00000000-0000-4000-8000-000000b00002"
    :event_date "2026-07-11T10:00:00Z"

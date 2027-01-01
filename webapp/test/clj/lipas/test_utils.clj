@@ -535,7 +535,6 @@
                                                        m)]))
                                    indices)))))
 
-;; Enhanced database initialization with migration status checking
 (defn create-db!
   "Creates the database of `db-config` with the extensions and functions
   LIPAS needs, unless it exists. Runs no migrations."
@@ -577,6 +576,7 @@
                          $$ LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
                          SET search_path = public"]))
 
+;; Enhanced database initialization with migration status checking
 (defn init-db!
   "Initialize test database with all extensions and current migrations.
    Optionally accepts a custom db config."
