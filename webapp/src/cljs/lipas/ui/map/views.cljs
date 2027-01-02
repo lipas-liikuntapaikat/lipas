@@ -1,9 +1,6 @@
 (ns lipas.ui.map.views
   (:require ["@mui/material/Alert$default" :as Alert]
             ["@mui/material/Badge$default" :as Badge]
-            ;; clj-kondo takes `Box` for cljs.core/Box, as `List` below
-            #_{:clj-kondo/ignore [:unused-namespace]}
-            ["@mui/material/Box$default" :as Box]
             ["@mui/material/Button$default" :as Button]
             ["@mui/material/Checkbox$default" :as Checkbox]
             ["@mui/material/Drawer$default" :as Drawer]
@@ -2392,15 +2389,14 @@
        ;; Content
        [map-contents-view {:tr tr :logged-in? logged-in? :width width}]]]
 
-     ;; On phones the bottom right controls have no room for the ruler
+     ;; On phones the ruler's help goes above the scale line, which is right
+     ;; above the bottom right controls
      (when phone?
        [layouts/floating-container
-        {:bottom "6.5em"
+        {:bottom "7.5em"
          :left "0.5em"
          :background-color "transparent"}
-        [ruler-help {:tr tr}]
-        [:> Box {:sx #js {:width "fit-content"}}
-         [ruler-btn {:tr tr}]]])
+        [ruler-help {:tr tr}]])
 
      ;; Floating container (bottom right)
      [layouts/floating-container
@@ -2414,22 +2410,39 @@
       [:> Stack
        {:direction "row"
         :spacing 1
-        :alignItems "center"}
+        :alignItems "center"
+        ;; The container's :right, and a margin on the left
+        :sx (when phone? {:max-width "calc(100vw - 4em)"
+                          "& > .MuiFab-root" {:flex-shrink 0}})}
 
        [:> Grid2
         {:container true
-         :spacing 1
+         :spacing (if phone? 0 1)
          ;; White, square, indigo icons (green while a
          ;; tool's panel is open)
-         :sx {:bgcolor "#fff"
-              :padding 1
-              :justify-content "center"
-              :align-items "center"
-              :box-shadow 2
-              "& .MuiPaper-root" {:box-shadow "none"}
-              "& .MuiIconButton-root" mui/icon-hover-sx
-              "& .MuiIconButton-root:not(.MuiIconButton-colorSecondary)" {:color mui/primary}
-              "& .MuiIcon-root:not(.MuiIcon-colorSecondary)" {:color mui/primary}}
+         :sx (cond-> {:bgcolor "#fff"
+                      :padding 1
+                      :justify-content "center"
+                      :align-items "center"
+                      :box-shadow 2
+                      "& .MuiPaper-root" {:box-shadow "none"}
+                      "& .MuiIconButton-root" mui/icon-hover-sx
+                      "& .MuiIconButton-root:not(.MuiIconButton-colorSecondary)" {:color mui/primary}
+                      "& .MuiIcon-root:not(.MuiIcon-colorSecondary)" {:color mui/primary}}
+               ;; All the tools have to fit beside the zoom buttons: 44 px
+               ;; buttons, and a basemap menu that gives way when it must
+               phone? (merge {:padding "6px 0"
+                              :min-width 0
+                              "& > :last-child" {:min-width 0}
+                              "& > :last-child .MuiGridLegacy-container" {:flex-wrap "nowrap"}
+                              ;; Green shows that the ruler is on, also while
+                              ;; the button stays hovered after a tap
+                              "& .MuiIconButton-root" (-> mui/icon-hover-sx
+                                                          (update "&:hover, &.Mui-focusVisible" dissoc :color)
+                                                          (assoc :padding "10px"))
+                              "& .MuiIconButton-colorSecondary .MuiIcon-root:not(.MuiIcon-colorSecondary)" {:color "inherit"}
+                              "& .MuiSelect-select" {:font-size "0.875rem"}
+                              "& .MuiTypography-caption" {:display "block" :line-height 1.2}}))
          :wrap "nowrap"}
 
         ;; Feedback btn
@@ -2443,9 +2456,8 @@
           [user-location-btn {:tr tr}]]]
 
         ;; Ruler
-        (when-not phone?
-          [:> Grid
-           [ruler-btn {:tr tr}]])
+        [:> Grid
+         [ruler-btn {:tr tr}]]
 
         ;; Overlay selector
         [:> Grid
@@ -2463,7 +2475,7 @@
           {:elevation 1
            :style
            {:background-color "rgba(255,255,255,0.9)"
-            :padding-left "0.5em" :padding-right "0.5em"}}
+            :padding-left (if phone? 0 "0.5em") :padding-right "0.5em"}}
           [layer-switcher {:tr tr}]]]]
 
        ;; AI assistant launcher — next to (not inside) the control
